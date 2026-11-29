@@ -63,10 +63,34 @@ discrete GPU I can run the examples on before M5's budget review.
 
 ## 6. Optional tooling, nice to have and not blocking
 
-- `glslc` (convenience; `glslangValidator -V` is present and is what §8.11 actually uses)
-- `spirv-cross` (reading someone else's SPIR-V while debugging; nothing in the engine needs it)
-- `dxc` (only if HLSL ever becomes a shader input)
-- `vulkan-tools` is installed (`vulkaninfo` works) — no action, recorded so the §3 table is auditable
-- `VK_LAYER_KHRONOS_validation` is installed at
-  `/usr/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json` — no action, and §8.15
-  depends on it
+Not blocking, recorded so `DESIGN.md` §3's tool table is auditable and so nobody re-checks:
+
+| Item | Status | Wanted? |
+|---|---|---|
+| `glslangValidator -V`, `spirv-val` | installed, both used by §8.11 | no action |
+| `glslc` | absent | nice to have; `glslangValidator` is what the build script calls |
+| `spirv-cross` | absent | only for reading someone else's SPIR-V while debugging |
+| `dxc` | absent | only if HLSL ever becomes an input |
+| `vulkan-tools` (`vulkaninfo`) | installed and working | no action |
+| `VK_LAYER_KHRONOS_validation` at `/usr/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json` | installed | no action, and §8.15 depends on it |
+
+## 7. Session length: this work keeps hitting the 200k window
+
+Three interruptions in two days, all the same cause — `DESIGN.md` is 112 KB and I read and rewrite
+large spans of it:
+
+| Log evidence | What happened |
+|---|---|
+| `23:52:17 · response truncated at max_tokens` → `23:55:07 · compacted 218 messages (~165231 → ~23309)` → `! model API returned 400: … Failed to parse tool call arguments as JSON` | one 34 KB `write` of `DESIGN.md` ran past `max_tokens: 16384`, so the tool call entered the history as half-written JSON and every later request was rejected by the chat template |
+| `2026-11-29 02:05:39 · response truncated at max_tokens` → `02:06:53 · compacted 47 messages` | same shape, recovered |
+| `2026-11-29 03:53:16 · context overflow` → `03:58:52 · compacted 322 messages (~160229 → ~23425)` | 160k tokens against a 200k window, spent re-reading the document to verify it |
+| the third one, ~04:06 | no `!` line at all — the request was refused before any response came back, so nothing was logged |
+
+What I can do and will: read by line range instead of whole-file, patch with targeted edits instead
+of rewriting the document, and commit every step — which is why none of these crashes lost work.
+
+What would help from you, if it is easy: a larger `max_model_len` on the inference server (it
+reports 200000 today), or a larger `max_tokens` in `~/.config/rho/config.yaml` (16384 today) so a
+long file-writing turn cannot be cut mid-JSON. Neither is required — the work is committed and the
+sessions restart — but M0 touches many files in `~/repos/duxlang` and I would rather not spend three
+compactions doing it. Gates: nothing; it costs restarts and compactions rather than correctness.
