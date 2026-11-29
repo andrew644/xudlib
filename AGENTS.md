@@ -3,4 +3,4 @@ Write unit tests for code where possible.
 Commit work as each step is complete. Only commit when all tests pass and ensure that no unfinished work is included.
 Don't modify AGENTS.md. Delete items from todo.md when you finish them, don't add anything to it.
 If duxlang doesn't have a feature you need, or has a bug. You should fix the issue in duxlang first than continue with the current item.
-If you need the user to add a program or do admin tasks for you, put the request in ADMIN.md. Even if you worked around the issue, if it would make your future tasks easier add it to ADMIN.md.
+If you need the user to add a program or do admin tasks for you, put the request in ADMIN.md. Even if you worked around the issue, if it would make your future tasks easier add it to ADMIN.md. You are allowed to recompile duxlang and make sure it's linked in ~/bin/duxc. You can also export DUX_STDLIB yourself.
