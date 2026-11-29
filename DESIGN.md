@@ -1,11 +1,29 @@
 # xudlib — Design Document
 
-Status: **draft, for the owner's review.** Everything below is a proposal with a reason behind
-it; the ones that genuinely need the owner's ruling are collected in
-[§17 Open questions](#17-open-questions--grill-me) as `[Q-nn]`, and the language work that gates
-the first milestones is in [§15](#15-what-xudlib-needs-from-duxlang-measured-on-this-box).
-Code samples are written in the surface syntax of Dux as it exists today
-(`~/repos/duxlang/example/*.dux` is normative); a `⚑` marks a line that needs an item from §15.
+Status: **the seven load-bearing questions were ruled on 2026-11-28 (R1–R7 below); §17 holds the
+14 that remain.** The rulings and what they change are collected directly below and in §18; the
+proposals that remain are marked as such. Code samples are written in the surface syntax of Dux as
+it exists today (`~/repos/duxlang/example/*.dux` is normative); a `⚑` marks a line that needs an
+item from §15 — and because of ruling R2, every ⚑ is scheduled to land before the code that needs
+it.
+
+### Rulings received
+
+| # | Ruling | What it changes in this document |
+|---|---|---|
+| **R1** | **Independent of xudlibc.** `[Q-01]` closed; D1 stands as written | §2 unchanged; xudlibc stays an API-shape reference and a source of examples, never a dependency |
+| **R2** | **The duxlang work comes first.** `[Q-03]` closed with the strongest answer available | The language gaps become **M0**, a milestone in `~/repos/duxlang`, before any engine code (§16). Every C-side workaround in this document is **deleted, not deferred**: no flag shim (§8.4), no `render_shim.h` (§8.6), no "direct calls because proc addresses do not cross" (§8.2), no generated-C-header SPIR-V (§8.11). Door 2 can be thin from the first commit, which was the whole design argument |
+| **R3** | **Vendor `cgltf` and `miniaudio` under `src/native/`.** `[Q-08]` closed | §9.1 updated; `ADMIN.md` no longer asks for them. The repo is self-contained: clone and build |
+| **R4** | **Both doors are public at once.** `[Q-02]` closed against the doc's preference | The separate "door 2 goes public" milestone is gone; every milestone documents what it builds in both doors. §8's surface is a published API from the first commit, and §13's gate grows a documentation check |
+| **R5** | **64 point lights, 16 spots, 1 directional** (`[Q-06]`) | §8.13's big-number table is the spec, not an ambition; the light-cull compute pass moves from "later" into M5 |
+| **R6** | **Ray tracing, mesh shaders, deferred and GI stay out of v1** (`[Q-13]`) | §8.16 is design-for, not a roadmap; §1.1 unchanged |
+| **R7** | **Audio is in v1, on `miniaudio`** (`[Q-19]`) | §12 is a v1 subsystem; streaming music is *in*, because R2 lands the callback item that gated it |
+
+**One boundary I have assumed for R2, and you should overrule me if it is wrong:** "the duxlang
+work" means the items the engine actually needs — L-1, L-2, L-3, L-4, L-5, L-6, L-8, L-9, L-10,
+L-11, L-13 — and **not** L-7 (SIMD) or L-12 (operator overloading), which §15 marks as not needed
+and which would make M0 a language project instead of a prerequisite. If you meant all thirteen,
+say so and M0 grows.
 
 ---
 
@@ -75,7 +93,8 @@ Each of these is a project in disguise. They are out, not "out for now":
 - **No physics engine.** Transforms, AABB/sphere/capsule queries, ray casts against meshes,
   and a swept-sphere resolution helper — that is the whole of it (§10.4).
 - **No OpenGL/EGL fallback, no Vulkan 1.1/1.2 path.** 1.3 or the engine says so at startup.
-- **No ray tracing, no mesh shaders, no deferred G-buffer, no GI in v1.** §8.16 and `[Q-13]`.
+- **No ray tracing, no mesh shaders, no deferred G-buffer, no GI in v1.** R6 confirms it; §8.16 is
+  the evidence that v1's shapes do not foreclose them.
 - **No package registry, no engine-side build system, no code generation step for games.**
   `dux.mod`'s `[deps]` is the dependency mechanism; `duxc` is the build.
 - **No `unsafe`-free guarantees theatre.** No borrow checker exists to switch off; the pointer
@@ -124,7 +143,7 @@ Everything in this table was run, not assumed. It constrains §8, §13 and §16.
 | Function-pointer typedefs | **all 1 812 skipped**; `vkGetInstanceProcAddr`/`vkGetDeviceProcAddr` do not cross | no proc-address loading, no C callbacks → §15 L-3 |
 | C unions | "unions are still waiting"; `VkClearColorValue`, `VkClearValue`, and therefore **`VkRenderingAttachmentInfo` do not cross** | blocks clearing an attachment → §15 L-2 |
 | Bitwise operators | `\|`, `&`, `^`, `<<`, `>>`, `~` are **not in the language** | cannot build a `VkImageUsageFlags` → §15 L-1 (the blocker) |
-| C callbacks into Dux | fn-pointer values cannot be cast to/from `rawptr` | debug messenger, allocator hooks, GLFW callbacks are all out → §15 L-3 |
+| C callbacks into Dux | fn-pointer values cannot be cast to/from `rawptr`, and a C function taking a callback does not cross at all (a 6-line repro in Appendix A) | the debug messenger, GLFW callbacks, cgltf's allocator and audio streaming are blocked **today** and are M0's L-3, per R2 |
 | Record layout | a Dux record filled by a C `static inline` at C offsets read back field-for-field (`c size=40 off_d=16 off_e=24` → identical) | Dux records are C-layout today: byte blobs to the GPU are safe; `#[repr(C)]` is hygiene, not a blocker |
 | `duxc test` | `#[test]` + `assert`, one process per test, leak report in the verdict | the test strategy in §13 is the harness as it ships |
 | `[deps]` + `import "xud/game"` | a game in one directory compiled and ran against an engine in another (`1280x720 len_sq=9`) | §5's layout is verified, not sketched |
@@ -135,7 +154,7 @@ Everything in this table was run, not assumed. It constrains §8, §13 and §16.
 | Shader tools | `glslangValidator`, `spirv-val` present; no `glslc`, no `spirv-cross`, no `dxc` | GLSL 450 → SPIR-V with `glslangValidator -V`, validated in CI (§8.11) |
 | Windowing | `glfw3` 3.4.0 (headers + pkg-config) **imports and runs from Dux** (`glfw 3.4.0`); `sdl3`/`sdl2-compat` also present | GLFW is the v1 platform layer (§7); the seam is kept so SDL3 can replace it |
 | Display server | none in this session (`DISPLAY`/`WAYLAND_DISPLAY` unset, `XDG_SESSION_TYPE=tty`) | automated tests must be windowless; `ADMIN.md` asks for a session for the interactive examples |
-| Single-header C libs | `stb_image.h`, `stb_image_write.h`, `stb_truetype.h` in `/usr/include`; **no `cgltf.h`, no `volk.h`, no `vk_mem_alloc.h`, no `spirv_reflect.h`, no `miniaudio.h`** | `[Q-08]` + `ADMIN.md`: install them, or approve vendoring under `native/` |
+| Single-header C libs | `stb_image.h`, `stb_image_write.h`, `stb_truetype.h` in `/usr/include`; **no `cgltf.h`, no `volk.h`, no `vk_mem_alloc.h`, no `spirv_reflect.h`, no `miniaudio.h`** | R3: `cgltf` and `miniaudio` are vendored under `src/native/` (§9.1); `volk` and VMA are unusable regardless (L-3 aside, VMA is C++) |
 
 ---
 
@@ -175,7 +194,7 @@ fn main() {
 
     while !g.should_close() {
         dt := g.frame_time()
-        hero.animate(dt)                       ⚑ vertex skinning is M6; today: rigid nodes only
+        hero.animate(dt)                       ⚑ vertex skinning is M7; today: rigid nodes only
         cam.update(g.input(), dt)
 
         g.begin_frame()
@@ -229,9 +248,10 @@ Two consequences worth stating because they are what "simple" buys and costs:
 | fallible call | returns `Result<T, E>`; **never** an out-param | `fn load(path: string) -> Result<Model, LoadError>` |
 | builder-ish option | method on a pointer receiver, returns nothing | `sun.cast_shadow = true`, `m.set_roughness(0.4)` |
 
-Dux has no `pub` (a known language open item), so visibility is by **directory**: anything under
-`xud/` is engine-public, anything under `src/internal/` is engine-private and documented as such.
-`[Q-05]` asks whether `pub` should be a duxlang prerequisite instead.
+Dux grows `pub` in M0 (§15 L-4, R2), so from the first engine commit the door-1/door-2 boundary is
+enforced by the compiler rather than by convention: what is not `pub` in `xud/` is not reachable by
+a game. The directory split stays anyway (§5) because it is also the documentation of intent — a
+reader should be able to see which modules are the engine's promises without reading attributes.
 
 ### 4.4 Errors
 
@@ -398,7 +418,7 @@ game engine, because games read as *transform this, aim that, draw this* — not
 | Headless | a platform backend with **no window and no surface**: `vkCreateInstance` + an offscreen target only | this is what the test harness uses (§13.3); a laptop with no display server must run the whole suite |
 | Polling | `poll_events` once per frame, from the engine | GLFW's callback API needs function pointers, which do not cross (§15 L-3). Polling is also what an engine does anyway |
 | Input | `xud/input`: key/mouse/gamepad states as `Pressed / Held / Released / Repeat`, axis pairs, dead-zone config | states, not events: a frame-skipping game cannot afford to miss an edge |
-| Time | `clock()` from `clock_gettime(CLOCK_MONOTONIC)` through cinterop; `frame_time()` capped at 0.25 s | no `std/time` exists; a tabbed-out game must not teleport physics |
+| Time | `clock_gettime(CLOCK_MONOTONIC)` through cinterop today, `std/time` after M0; `frame_time()` capped at 0.25 s | no `std/time` exists yet (§15 L-8); a tabbed-out game must not teleport physics, and a monotonic clock must not be a wall clock |
 | Clipboard, cursor, icon, DPI | GLFW calls, door 1 | DPI-aware extents (framebuffer size, not window size) drive the swapchain extent |
 | Wayland / X11 | whatever GLFW picks | `[Q-09]` — raw Wayland later, if a game needs something GLFW will not expose |
 
@@ -420,22 +440,31 @@ Assumed-present 1.3 core and used unconditionally: **dynamic rendering**, **sync
 Optionally enabled when advertised: `VK_KHR_present_wait`, `VK_EXT_swapchain_maintenance1`,
 `VK_EXT_private_data`, `VK_KHR_descriptor_buffer` (much later, `[Q-14]`).
 
-### 8.2 Entry points
+### 8.2 Entry points: loaded tables, from the first commit
 
-Today: link the loader (`#[c_link("vulkan")]`) and call the exported symbols directly. Verified
-on this box: an instance create + physical-device enumerate + destroy, from Dux, against
-llvmpipe.
+Under R2 the function-pointer item (L-3) lands in M0, so there is no reason to call through the
+loader's trampolines and no reason to write a shim farm either. The design is the boring, correct
+one:
 
-The cost of the loader's device-function trampolines is real but small, and the mitigation is not
-available yet (all `PFN_vk*` typedefs and both `vkGet*ProcAddr` entry points are skipped by the
-C importer — §15 L-3), so the design does this:
+- `src/vk/fns.dux` declares one Dux `fn` type per entry point the engine uses, and a
+  `InstanceFns` / `DeviceFns` record holding them.
+- `vkGetInstanceProcAddr` is the only symbol the program links against (`#[c_link("vulkan")]`),
+  plus `vkCreateInstance` and the four enumeration/instance calls needed before it can be called —
+  the same bootstrap volk performs, in about thirty lines.
+- Instance-level functions are loaded after `vkCreateInstance`; device-level ones after
+  `vkCreateDevice`, from `vkGetDeviceProcAddr`, which is what removes the loader's per-call
+  dispatch through the instance.
+- Every door-2 call takes the table (or the `Gfx` that owns it) explicitly, so a second device in
+  one process — which the test harness wants for the multi-adapter case — is a second table and not
+  a refactor.
+- A missing entry point is `Error::Unsupported(name)` at load time, never a null dereference at
+  draw time: the table constructor is the one place that decides what the engine can do.
 
-- **v1: direct calls.** No hand-written function table, no `#[c_name]` shim farm, no volk. One
-  less thing to be wrong about.
-- The call sites live behind `src/vk/cmd.dux`, so a per-device table becomes a mechanical change
-  (`gfx.cmd_bind_pipeline(cmd, ..)` today, `d.fns.bind_pipeline(..)` later).
-- The duxlang item lands, then §8.2 gets rewritten to `vkGetInstanceProcAddr`-loaded tables and
-  the trampolines disappear. Until then xudlib does not claim per-device dispatch.
+`§15 L-13` is the one thing that still bites here: the handle typedefs cross as values, not types,
+so the table's fields are typed with Dux signatures written by hand rather than spelled from the
+header. That is a maintenance burden with a known end — it is the same list of names, and a
+test (§13.2) diffs it against `cimports`' output so a renamed entry point is a failing build rather
+than a segfault.
 
 ### 8.2b The Dux ↔ Vulkan spelling that works today
 
@@ -486,7 +515,7 @@ Six rules fell out of it, and `src/vk/` encodes all six so no one rediscovers th
 | `VkXxx *` out-parameter of a function | `Option<*VkXxx>` → `Some(&x)`; but check the header: some are plain `*T` |
 | A handle (`VkInstance`, `VkDevice`, …) | `Option<rawptr>` — the typedef crosses as a *value*, so `new(vk.VkInstance)` and `make(vk.VkPhysicalDevice, 1)` are both errors (L-13) |
 | A `char[N]` field (`deviceName`) | `&props.deviceName[0]` then `std/c.to_string` |
-| A structure with a union anywhere in it | not available (L-2), hence `render_shim.h` (§8.6) |
+| A structure with a union anywhere in it | not available until M0 (L-2) — there is no Dux spelling for it today |
 
 ### 8.3 Instance, device, queues
 
@@ -504,7 +533,8 @@ Six rules fell out of it, and `src/vk/` encodes all six so no one rediscovers th
 
 ### 8.4 Swapchain
 
-`VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT` ⚑ (needs L-1), chosen
+`VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT` ⚑ (needs L-1, delivered by
+M0 — the operator, not a workaround), chosen
 format preferring `B8G8R8A8_UNORM` + `SRGB_NONLINEAR` (the engine renders HDR to its own target
 and tonemaps into the swapchain image in linear, so the swapchain colour space is `SRGB`),
 present mode preference `FIFO` → `FIFO_RELAXED` → `MAILBOX` (`vsync: false` asks for mailbox).
@@ -540,11 +570,11 @@ resize, `VK_SUBPASS_EXTERNAL` disappears, and the whole "what are my attachments
 is answered by reading the frame graph instead of by grep. This is the single biggest reason the
 backend can be small.
 
-`VkRenderingAttachmentInfo.clearValue` needs a union (§15 L-2). Until the importer can spell
-one, `src/vk/render_shim.h` — a header the program itself names, compiled into the program like
-`example/glite.h` already proves — carries the attachment-info builders in C. That is a *bridge*,
-annotated as temporary, not an architecture: when L-2 lands, the shim and the `extern "C"`
-declarations around it are deleted in one commit.
+`VkRenderingAttachmentInfo.clearValue` is a union, and under R2 the importer grows them in M0 (§15
+L-2) so the attachment builders are ordinary Dux. There is deliberately **no C shim here**: an
+earlier draft of this document carried a `src/vk/render_shim.h` to bridge the missing union, and it
+is deleted rather than deferred, because a bridge that survives into M4 is how a thin Vulkan layer
+becomes a C engine with a Dux skin. If L-2 slips, the honest consequence is that M2 waits.
 
 ### 8.7 Memory
 
@@ -596,8 +626,8 @@ Three sets, and a plan to make them boring:
   S3.1), plus one pool per frame with a fixed layout. `vkUpdateDescriptorSets` runs on load, not
   per draw.
 - A `layout.dux` builds set layouts from a Dux-side description list so no call site hand-writes
-  a `VkDescriptorSetLayoutBinding` ⚑ (those are fine today; the *union*-typed writes
-  (`VkWriteDescriptorSet`) are the ones waiting on L-2).
+  a `VkDescriptorSetLayoutBinding` ⚑ — and because M0 delivers the union item (L-2), the
+  union-typed writes (`VkWriteDescriptorSet`) are built by that same module rather than by a shim.
 
 ### 8.10 Buffers, images, samplers
 
@@ -611,9 +641,10 @@ Three sets, and a plan to make them boring:
   row padding recomputed on the CPU (the classic 4-byte alignment bug gets a test, §13.2).
 - Samplers: three hand-made objects (linear-clamp, nearest-clamp, linear-repeat-aniso16) plus a
   per-texture override slot. Filter/wrap are door-1 setters.
-- Every resource gets a debug name through `VK_EXT_debug_utils` once §15 L-3 lands; until then
-  the validation layer's own object addresses are the only handle identity, which is the honest
-  cost of not having callbacks (§8.15).
+- Every resource gets a debug name through `VK_EXT_debug_utils` ⚑ (L-3, in M0), so RenderDoc and
+  the validation layer speak in `tex:hero_armor` and `pass:main` instead of object addresses. This
+  is one of the concrete reasons R2 puts the language work first: the debuggability of the whole
+  engine depends on it.
 
 ### 8.11 Shaders
 
@@ -634,26 +665,24 @@ No runtime compilation, no `VK_EXT_shader_object`, no GLSL→SPIR-V inside the e
 uses them, so a shader's binding numbers are a source file's fact and not a header's guess
 (that is also why a missing `spirv_reflect.h` is not a blocker in §3).
 
-Where the SPIR-V bytes live is `[Q-10]`. The options, in the order the doc prefers them:
+Where the SPIR-V bytes live was `[Q-10]`; **R2 settles it** — the language item that made option (1)
+impossible is delivered by M0, so the preferred answer is now simply the answer. Recorded with the
+alternatives, because the reasoning is the interesting part:
 1. **A generated Dux source file** (`spirv_table.dux`: `const MODEL_PBR: [u32; N] = &[…]`),
-   produced by `shaders/build.sh` from the `.spv` files → zero file-system dependency at run
-   time, one binary, tests can't forget to copy a directory. It needs L-5 (`const` arrays) to
-   compile.
+   produced by `shaders/build.sh` from the `.spv` files → zero file-system dependency at run time,
+   one binary, tests cannot forget to copy a directory. Needs L-5 (`const`/`global` arrays), which
+   M0 delivers. **← v1 takes this.**
 2. **Runtime load from a directory** (`assets/shaders/`) resolved relative to the executable —
-   works today (verified: reading a file through C stdio into a `[]u8` and slicing it), and stays
-   as the fallback/debug path so a shader can be swapped without a rebuild — the flag
-   `--shader-dir` and the `XUD_SHADER_DIR` environment variable.
-3. **A generated C header** (`spirv_gen.h`: `static const uint32_t MODEL_PBR[] = { … }` plus a
-   `static inline const uint32_t* xud_spirv_model_pbr(void)` accessor) named by `#[c_include]`, so
-   it is compiled into the program the way `example/glite.h` is. **Verified on this box**: the
-   accessor crosses as `Option<*u32>`, `*(r + 3)` reads the right word, and the word count comes
-   from `sizeof` so it cannot drift from the data (`magic=119734787 word3=3735928559 words=4`).
-
-**v1 takes (3)** — it is proven today, it keeps the "one binary, no assets to copy" property, and
-it is a 40-line generator in `shaders/build.sh`. (2) stays as the debug override. When L-5 lands,
-the generator emits (1) instead and the C path is deleted in the same commit; nothing above
-`src/vk/shader.dux` changes either way, because that module hands out `ShaderModule`s and does not
-care where the words came from.
+   works today (verified: reading a file through C stdio into a `[]u8` and slicing it), and kept as
+   the *debug override* so a shader can be swapped without a rebuild: the `--shader-dir` flag and
+   the `XUD_SHADER_DIR` environment variable.
+3. **A generated C header** (`spirv_gen.h` with `static const uint32_t MODEL_PBR[]` and a
+   `static inline` accessor) — the workaround this document originally chose, and **deleted by R2**.
+   Kept here as evidence of what the workaround cost, and because the probe that validated it
+   (`magic=119734787 word3=3735928559 words=4`) is the same probe that now checks the Dux-side
+   table's first word (§13.2). If L-5 slips inside M0, this route is a two-hour retreat, not a
+   redesign: `src/vk/shader.dux` hands out `ShaderModule`s and does not care where the words came
+   from.
 
 Specialisation constants carry the variants that are not worth a second shader source: alpha mode,
 has-skinning, has-normal-map, cascade count, light count. One source, a family of pipelines —
@@ -720,10 +749,13 @@ needs no translation table.
 | Point | `light.point(color, intensity, pos, radius)` | position + range, packed `vec4` | 64 |
 | Spot | `light.spot(color, intensity, pos, dir, inner, outer, range)` | two `vec4` + cone cosines | 16 |
 
-Lights are a plain array in a per-frame storage buffer with a used-count; culling lights per tile
-is a later compute pass (xudlibc's S3.2 lesson: do it when the frame time says so). Shadows are
-2-cascade CSM with a fixed distribution and PCF 3×3; a light asks for a shadow and the shadow pass
-builds the map, no user code in between.
+Lights are a plain array in a per-frame storage buffer with a used-count, and **the per-tile light
+cull is a compute pass inside v1, not a later idea** — ruling R5 picked the big numbers, and 64
+point lights evaluated per fragment across an HDR target is exactly the case where an unculled loop
+loses the frame budget. The cull pass runs after the depth pre-pass, before opaque draws, into the
+cluster grid in descriptor set 2; it is small, it is the first compute code in the engine, and it
+gets its own headless test (§13.3). Shadows are 2-cascade CSM with a fixed distribution and PCF
+3×3; a light asks for a shadow and the shadow pass builds the map, no user code in between.
 
 Material features, and the shader keywords they cost:
 
@@ -741,8 +773,9 @@ Two rules: alpha-blended geometry is drawn in a separate, back-to-front pass aft
 `blend_enabled` implies the depth pre-pass is skipped for that draw. Both are engine policy, so a
 game cannot accidentally get sorting wrong in a way that looks like an engine bug.
 
-`[Q-06]` asks whether clustered/forward with 64 point lights is the right v1 ambition, or whether
-the honest v1 is 8 lights and a smaller shader.
+R5 settled the ambition: the table above **is** the v1 light model — 1 directional, 64 point, 16
+spot, clustered — and the cost it buys (the cull pass, the light grid, the shader variants) is in
+M5 rather than in a footnote.
 
 ### 8.14 Threading, stated before it is needed
 
@@ -774,17 +807,21 @@ barriers a race.
 | Mechanism | Debug build | Release build |
 |---|---|---|
 | Validation layers | all advertised layers enabled, `VK_LAYER_KHRONOS_validation` expected present (verified installed) | none |
-| `VK_EXT_debug_utils` messenger | **cannot be installed today** — a callback is a function pointer, which does not cross (L-3). Until it lands, validation output is whatever the layer writes to stderr, and the loader's `VK_LOADER_LAYERS_ENABLE` / `VK_LAYER_ENABLE_MESSAGE_SEVERITY` env vars are the knob | n/a |
-| Object names | also L-3 (`vkSetDebugUtilsObjectNameEXT` takes a struct, not a callback — the *naming* call itself is fine; what is missing is a typed declaration of it, since it is a `PFN_`-adjacent entry point in some loaders) | off |
+| `VK_EXT_debug_utils` messenger | **installed**, with the severity bits set to error+warn+perf+validation and the message callback running on the submitting thread (it is a C callback, and M0 delivers that ability: §15 L-3). Messages land in the engine's own ring buffer, counted, and the overlay's last line is `validation: N` | n/a |
+| Object names | `vkSetDebugUtilsObjectNameEXT` on every image, buffer, and pipeline at creation ⚑ (L-3 / M0) — `tex:hero_armor`, `buf:draw_list[2]`, `pass:main` | off |
 | Debug markers | `vkCmdBeginDebugUtilsLabelEXT` per pass, so RenderDoc/validation output reads `pass: main`, not `#1247` | off |
 | Stats | draw calls, triangles, pipelines, instanced batches, descriptor updates, arena bytes, staging bytes high-water, GPU timestamps where the queue supports `pipelineStatisticsQuery`/timestamp queries | a one-line `g.stats()` string, always available, zero cost when the overlay is off |
 | Leaks | every handle table reports its live count at `g.close()`; a non-zero count is a test failure (§13.4) | off |
 | Device lost | one error, one message, and the honest advice: check the overlay log, or the ICD version | same |
 
-Two standing rules. First: **no validation error is allowed to be ignored** — CI fails on the
-string `Validation` in stderr of any render test (§13.3), which is the only way to catch what the
-missing callback cannot. Second: every subsystem's `stats()` string is machine-parseable
+Two standing rules. First: **no validation error is allowed to be ignored.** The messenger counts
+them, and CI *also* greps stderr for the string `Validation` in any render test (§13.3) — two
+independent paths, because a validation layer that cannot be silenced is the cheapest correctness
+feature a renderer has. Second: every subsystem's `stats()` string is machine-parseable
 (`key=value` pairs), because the tests diff them and the overlay prints them verbatim.
+
+A third, from R4: a door-2 call with no doc comment is a build failure. Door 2 is public from the
+first commit, so "documented" cannot be a later milestone.
 
 ### 8.16 The road past v1 (so it is designed-for, not improvised)
 
@@ -799,8 +836,9 @@ Nothing here is v1; the point is that the v1 shapes do not block it.
 | Vulkan 1.4 / `VK_KHR_no_fragment_coverage` etc. | the version floor is one constant in `src/vk/instance.dux` | one line |
 | A second backend | **not planned.** The `src/vk` seam is real, but a second backend is a second engine | — |
 
-`[Q-13]` asks for a ruling: confirm ray tracing and mesh shaders stay out of v1, or name the
-milestone where one of them becomes in scope.
+`[Q-13]` is closed by ruling R6: **ray tracing, mesh shaders, deferred and GI are out of v1.** The
+table above is not a roadmap, it is the evidence that the v1 shapes do not foreclose them — which is
+the only sense in which a non-goal can be designed-for.
 
 ---
 
@@ -810,20 +848,26 @@ milestone where one of them becomes in scope.
 
 The engine is 3D, so glTF is the document format and everything else is a texture or a sound.
 
-| Kind | Formats in v1 | Decoder | On this box |
+| Kind | Formats in v1 | Decoder | Where it comes from |
 |---|---|---|---|
-| Model | **glTF 2.0** (`.gltf` + sidecars, `.glb`) | `cgltf` (single header, MIT) | **missing** → §9.2, `[Q-08]`, `ADMIN.md` |
-| Texture | PNG, TGA, HDR, BMP, JPG, PSD, PIC, PNM | `stb_image` | present (`/usr/include/stb_image.h`) |
-| Texture write (screenshots, golden images) | PNG, TGA, BMP | `stb_image_write` | present |
-| Font | TTF (and OTF with truetype glyf tables) | `stb_truetype` | present |
-| Sound | WAV (uncompressed) in v1; OGG/Opus when audio lands | engine-side WAV header parse, then `miniaudio` | `miniaudio.h` **missing** |
+| Model | **glTF 2.0** (`.gltf` + sidecars, `.glb`) | `cgltf` (single header, MIT) | **vendored**: `src/native/cgltf.h` (R3) |
+| Texture | PNG, TGA, HDR, BMP, JPG, PSD, PIC, PNM | `stb_image` | system (`/usr/include/stb_image.h`, verified present) |
+| Texture write (screenshots, golden images) | PNG, TGA, BMP | `stb_image_write` | system (verified present) |
+| Font | TTF (and OTF with truetype glyf tables) | `stb_truetype` | system (verified present) |
+| Sound | WAV (uncompressed), OGG/Vorbis and FLAC through the backend | `miniaudio` | **vendored**: `src/native/miniaudio.h` (R3, R7) |
 | Later | KTX2 + Basis Universal, `.mesh` (cooked), `.xudasset` | a tool (§9.4) | out of v1 |
 
-The single-header decision is not style. Dux's C interop crosses functions, structs, enums and
-`static inline` code; it does not cross C++ (which rules out VMA and any ImGui build) and does not
-cross unions or function-pointer typedefs (which rules out parts of SDL, miniaudio's backend
-tables, and cgltf's `free_func`/`malloc_func` callbacks — see §9.2). A header that is C11, uses no
-unions in the API you call, and takes no callbacks is a header xudlib can use *today*.
+R3 makes the repo self-contained for the two things a game cannot work around: a model file and a
+sound device. Cloning xudlib and running `duxc build` needs no package manager, which is the same
+argument §1 makes for "no asset pipeline required" applied to headers. `ADMIN.md` no longer asks for
+`cgltf` or `miniaudio`; it still records what is installed, because §3 is a measurement and not a
+wish.
+
+The single-header constraint is not style. Dux's C interop crosses functions, structs, enums and
+`static inline` code; it does not cross C++ (which rules out VMA and any ImGui build) whatever the
+milestone. Unions and function-pointer typedefs are the two things M0 adds to the importer (§15
+L-2, L-3), and after M0 a header may use both — which is why §9.2's cgltf allocator callback becomes
+an option rather than a blocker.
 
 ### 9.2 glTF: the mapping, and the one callback problem
 
@@ -837,18 +881,20 @@ unions in the API you call, and takes no callbacks is a header xudlib can use *t
 | `texture` + `sampler` | `TexHandle` (mips generated once at upload) + one of the three samplers, or a per-texture override |
 | `node` hierarchy | the scene transform tree (§10.1): TRS or a `matrix`, local, right-handed |
 | `scene` / default scene | `Scene` — a flat drawable list plus the node tree it indexes |
-| `skin` + `joint` + `animation` | M6: joint matrices into a per-model storage buffer, skinning in the vertex shader, `LINEAR`/`STEP`/`CUBICSPLINE` input samplers |
+| `skin` + `joint` + `animation` | M7: joint matrices into a per-model storage buffer, skinning in the vertex shader, `LINEAR`/`STEP`/`CUBICSPLINE` input samplers |
 | `extensions` | `KHR_texture_transform` (subset), `KHR_materials_emissive_strength`, `KHR_materials_ior`; anything else is a warning, not a failure |
 | `bufferView` pointing at a `.bin` | resolved relative to the document; a `.glb` needs no second file |
 
-**The callback problem, and its cheap fix.** `cgltf_set_allocator`/`cgltf_free` want function
-pointers, which do not cross (L-3). xudlib therefore does not use them: it calls
-`cgltf_parse` with the default allocator, walks the tree into engine-owned records inside the
-frame's arena, and calls `cgltf_free` once at the end of `model.load`. The consequence is one
-extra copy of the *parsed metadata* (not the pixel or vertex bytes, which go straight from the file
-buffer into staging) — invisible next to the file read, and it keeps the loader inside the arena
-discipline. `src/load/gltf.dux` is the only file that names cgltf, and the day the C importer
-crosses typedefs, this paragraph gets shorter, not longer.
+**Allocating inside the parse.** After M0, `cgltf_set_allocator` is reachable (L-3 gives Dux the
+function-pointer type and the cast), so the parse can allocate out of the frame's arena instead of
+the C heap. That is the plan, with two constraints that survive the language fix: the allocator pair
+must be `#[no_context]` (a hidden trailing context parameter would make the signature one pointer
+wider than the C type), and it must be installed and unwound around one `cgltf_parse` call on one
+thread, because a process-global allocator that points into a dead arena is a use-after-free with a
+very late birthday. If that pairing turns out to fight the arena discipline, the fallback is the
+cheap one this section used to mandate: default allocator, walk into arena-owned records,
+`cgltf_free` once — one extra copy of the parsed *metadata*, never of the pixel or vertex bytes.
+`src/load/gltf.dux` is the only file that names cgltf either way.
 
 ### 9.3 The asset cache
 
@@ -883,13 +929,16 @@ the game's build:
 The reason to insist on "never required": the anchor sample in §1 has no build step beyond
 `duxc build`. A game must be cloneable and runnable without a converter.
 
-### 9.5 Files, bytes, and time today (the C shim that works)
+### 9.5 Files, bytes, and time
 
-Dux ships no `std/fs`, no `std/time`, no `std/threads`. Verified on this box, and used by every
-milestone until L-8 lands:
+Dux ships no `std/fs`, no `std/time`, no `std/threads` today (§15 L-8), and M0 adds the first two.
+So `xud/fs` is a thin façade — `fs.read_file(path) -> Result<[]u8, Error>`, `fs.write_file`,
+`fs.exists`, `fs.join`, `fs.exe_dir` — implemented on `std/fs` once M0 lands and on C stdio until
+then. Keeping that seam inside xudlib costs ten lines and buys two things: the fallback below
+already works and is proven on this box, and a game never learns which implementation it got.
 
-This is the version that compiles and runs here today (`read 382 bytes first=35`), with the three
-places a C programmer gets surprised marked:
+The stdio version that compiles and runs today (`read 382 bytes first=35`), with the places a C
+programmer gets surprised marked:
 
 ```dux
 #[c_include("stdio.h")]
@@ -1054,45 +1103,47 @@ rules exclude (§9.1), and a stat line does not need a widget library (`[Q-20]`)
 
 ## 12. Audio
 
-Audio is the last subsystem in §16 and the one most likely to change the plan, so the design is
-small on purpose.
+Audio is in v1 (R7) on `miniaudio` (R3 vendors the header). It is still the last milestone — it is
+the subsystem a game can go a week without and the one nobody wants to debug at 2 a.m. — but nothing
+in it is provisional any more, and the callback that used to gate streaming exists once M0 lands.
 
 | Piece | v1 decision |
 |---|---|
-| Backend | `miniaudio` (MIT, single header) through cinterop — it is C11, it needs no callbacks for the simple path (`ma_engine_init` + `ma_sound`), and it picks ALSA/PipeWire/JACK/Pulse off this box |
-| Fallback | none. No device is a `Error::Unsupported("audio")` from `audio.init`, and the game runs silently |
-| Sounds | `audio.load("shoot.wav") -> Result<SndHandle, Error>` → a decoded PCM buffer in one device-local buffer, played through a descriptor-free mixer owned by the engine |
-| Streaming | a ring of N PCM blocks and a callback from the mixer thread — **needs L-3** (the callback), so streaming music is after the language item; v1 is "whole files in memory" |
-| Spatial | `sound.play_at(handle, position, gain)`, listener = camera; distance attenuation `1/(1+d²/r²)`, an optional low-pass on the far distance |
-| Music/bus | two buses: `sfx` and `music`, each with a master gain, set once at start |
-| Door-1 API | `audio.start()`, `snd := audio.load(..)`, `g.play(snd)`, `g.play_at(snd, pos)`, `g.set_gain(snd, 0.5)`, `g.stop(snd)`, `audio.close()` |
+| Backend | `miniaudio` through cinterop; `ma_engine_init` picks ALSA/PipeWire/JACK/Pulse off this box |
+| Fallback | none. No device is an `Error::Unsupported("audio")` from `audio.start()`, and the game runs silently |
+| Sounds | `audio.load("shoot.wav") -> Result<SndHandle, Error>` → decoded PCM in one device-local buffer, played on the `sfx` bus |
+| Streaming | a ring of PCM blocks refilled by a data callback — **in v1**, because M0 delivers the callback item. Music does not have to fit in memory |
+| Spatial | `sound.play_at(handle, position, gain)`, listener = camera; distance attenuation `1/(1+d²/r²)`, an optional low-pass at range |
+| Buses | three: `sfx`, `music`, `ui`, each with a master gain and a mute (`g.set_bus_gain(..)`) |
+| Door-1 API | `audio.start()`, `snd := audio.load(..)`, `g.play(snd)`, `g.play_at(snd, pos)`, `g.set_gain(snd, 0.5)`, `g.stop(snd)`, `g.play_music(path)`, `audio.close()` |
 
-`[Q-19]` asks the owner's ruling on scope: is audio in v1 at all, and is `miniaudio` acceptable
-(vendored under `src/native/`, or installed) given that streaming needs a language item anyway?
-The alternative — ALSA or PipeWire directly — is 300 lines of Dux-plus-cinterop that only has to
-work on Linux, and it stays open as the answer if vendoring is refused.
+Two rules. Audio runs on its own thread inside miniaudio, so §8.14's single-thread rule is written
+as *recording and submission* — audio is the acknowledged exception and it never touches a
+`VkDevice`. And `audio.close()` runs before the graphics teardown in `g.close()`, because a mixer
+callback that outlives the buffers it reads is a crash on the player's machine rather than in the
+debugger.
 
 ---
 
 ## 13. Testing: an engine is only "simple" if a mistake is cheap to find
 
 `AGENTS.md` says write unit tests where possible and do not commit unless they pass. For a renderer
-that rule needs a definition of "possible", so here it is, in four rings.
+that rule needs a definition of "possible", so here it is, in five rings.
 
 ### 13.1 The gate
 
 ```
-duxc test                    # every *_test.dux, pure CPU, no device   → must pass
-shaders/build.sh && shaders/validate.sh                                  → must pass
-tests/render/run.sh          # headless frames on llvmpipe + golden diff → must pass
-duxc build --target release examples/*.dux                               → must compile
+duxc test                    # ring 1: pure-CPU unit tests, no device              → must pass
+shaders/build.sh && shaders/validate.sh              # ring 2: SPIR-V + spirv-val         → must pass
+tests/render/run.sh          # ring 3: headless frames on llvmpipe + image diff    → must pass
+tools/doccheck               # ring 4: every public decl documented (R4)           → must pass
+duxc build --release examples/*.dux                  # ring 5: the example set, headless → must build and run
 ```
 
-CI runs all four, in rings: **ring 1** is the pure-Dux unit suite (§13.2), **ring 2** is the shader
-table — `build.sh` then `spirv-val` (§8.11), **ring 3** is the headless render harness (§13.3), and
-**ring 4** is the leak gate plus the examples run headless (§13.4, §13.5). Rings 1 and 2 are cheap
-enough to run on every save; ring 3 takes seconds, not minutes, because it renders 1–3 frames per
-case at 256×256.
+CI runs all five. Rings 1 and 2 are cheap enough to run on every save; ring 3 takes seconds, not
+minutes, because it renders 1–3 frames per case at 256×256; ring 4 exists because of R4 — door 2 is
+a published API from the first commit, so "documented" cannot be a later milestone, and a public
+declaration without a doc comment fails the build in the commit that added it.
 
 ### 13.2 Ring 1 — pure functions, no device, no display (the majority of the tests)
 
@@ -1186,19 +1237,27 @@ than "later".
 
 ## 15. What xudlib needs from duxlang (measured on this box)
 
-`AGENTS.md`: if Dux lacks a feature or has a bug, fix it in duxlang first. This section is that
-queue, ordered by what it unblocks, and it is written from probes run here — each "evidence" cell is
-a command whose output is in Appendix A. Dux is at M8 with cinterop, `dux test`, `dux fmt`,
-`dux cimports` and `[deps]` working; what follows is the residue that stands between this design
-and code.
+`AGENTS.md`: if Dux lacks a feature or has a bug, fix it in duxlang first. Ruling R2 makes that
+sentence the schedule rather than a courtesy: **this section is the scope of M0**, and M0 runs in
+`~/repos/duxlang` before engine code exists. Every row is therefore a work item with a home repo and
+an acceptance test rather than a complaint, and each "evidence" cell is a command that was run here,
+with its output in Appendix A. Dux is at M8 with cinterop, `dux test`, `dux fmt`, `dux cimports` and
+`[deps]` working; what follows is the residue between that and engine code.
+
+What R2 deletes from this document is worth naming, because it is the whole reason the question was
+worth asking: the C flag shim (§8.4's `⚑`), `src/vk/render_shim.h` (§8.6), "direct loader calls
+because proc addresses do not cross" (§8.2), the generated-C-header SPIR-V route (§8.11), the
+no-debug-messenger apology (§8.15), whole-files-only audio (§12), and the directory-convention answer
+to visibility (§4.3). Door 2's thinness — the argument for building this engine rather than wrapping
+one — depends on M0 landing first.
 
 | # | Gap | Evidence on this box | Blocks | Fix in duxlang | Severity |
 |---|---|---|---|---|---|
-| **L-1** | **No bitwise operators.** `\|`, `&`, `^`, `<<`, `>>`, `~` do not parse | `x := t.a \| t.b` → `E0008: this statement must be ended before '\|'`; `1 << 3` → `E0005: expected an expression, found '<'` | every `Vk*Flags` argument: image usage, buffer usage, access/stage masks, component swizzles, stencil masks, the whole of §8.4–§8.9 | integer-typed operators with the usual precedence, plus `~`, and `\|` / `&` usable in a struct literal. `checked_shl/shr/rotl/rotr` are **not** a substitute: they read as function calls and the Vulkan calls want a value | **Blocker.** Nothing in door 2 can be written. Workaround today: a `static inline` C shim per flag combination, which turns the engine into a C flag farm and is not a viable architecture |
-| **L-2** | **No C unions** in the importer | `cimports vulkan/vulkan.h`: 15 declarations skipped with "unions are still waiting"; `VkClearValue`, `VkClearColorValue` and therefore `VkRenderingAttachmentInfo`, `VkWriteDescriptorSet`, `VkDescriptorImageInfo`-carrying writes do not cross | clearing an attachment, i.e. **every pass** (§8.6), and every descriptor write (§8.9) | `union` in the importer: an anonymous union becomes a struct with the largest member's size/align plus `as_<member>` accessors; a named union becomes a record wrapping it. Layout must match C exactly (the record-layout probe in A shows the compiler already gets this right for structs) | **Blocker.** Workaround: `src/vk/render_shim.h` (§8.6), acceptable for M1–M2, deleted when L-2 lands |
-| **L-3** | **No function-pointer typedefs, no C callbacks** | a 6-line header (`typedef int (*CbInt)(int); static inline int call_it(CbInt f, int x)`) yields *two* skips: `CbInt` → "the typedef's target has no Dux shape", `call_it` → "the signature has no Dux spelling"; and `&my_fn as rawptr` → `E0201: cannot 'as' a 'fn(i32) -> i32' into a 'rawptr'`. Vulkan's 1 812 skips are the same shape at scale, among them every `PFN_vk*`, `vkGetInstanceProcAddr`, `vkGetDeviceProcAddr` | proc-address loading (§8.2), the debug messenger (§8.15), debug object names, GLFW key/mouse/resize callbacks (§7), `miniaudio` streaming (§12), `vkDeferredHostOperations` for ray tracing (§8.16), `cgltf_set_allocator` (§9.2) | import `PFN_*` as a Dux `fn` type; allow `fn` ↔ `rawptr` conversions both ways; `fn` values callable through a loaded table. `#[no_context]` already makes a Dux `fn` C-ABI-clean, so the calling-convention half is done — it is the *type* and the *cast* that are missing | **Major.** Everything it blocks has a workaround; the workarounds are why v1 has no debug messenger and polls instead of subscribing |
-| **L-4** | **No `pub` / visibility.** Every declaration in a package is visible | no `pub` keyword in `duxc`; the doc's door-1/door-2 boundary is therefore a directory convention (§4.3) | the door-2 guarantee is documentation, not enforcement: a game can `import "xud/gfx"` and reach into the allocator | `pub` on items, or package-private-by-default with `#[package]` escape hatch | **Major for API hygiene**, none for function. `[Q-05]` asks whether it gates v1 |
-| **L-5** | **No `const`/`global` arrays** | `const A: [u32; 3] = &[1,2,3]` → `E0201: expected '[u32]', found '[]i32'`; a top-level `global` array fails to parse (the parse error is confusing, which is its own bug) | a generated SPIR-V table in Dux (§8.11 option 1), compile-only data tables (sin tables, the default font's glyph bitmaps §11, the packed stat strings) | fixed-size arrays as `const`/`global` with an array-literal initialiser; a byte-string literal form so a generator can emit `#[0x00, 0x01, …]` without 4 000 `u8` tokens | **Major.** Workaround today: the generated-C-header route (§8.11 option 3), which is proven and is what v1 uses |
+| **L-1** | **No bitwise operators.** `\|`, `&`, `^`, `<<`, `>>`, `~` do not parse | `x := t.a \| t.b` → `E0008: this statement must be ended before '\|'`; `1 << 3` → `E0005: expected an expression, found '<'` | every `Vk*Flags` argument: image usage, buffer usage, access/stage masks, component swizzles, stencil masks, the whole of §8.4–§8.9 | integer-typed operators with the usual precedence, plus `~`, and `\|` / `&` usable in a struct literal. `checked_shl/shr/rotl/rotr` are **not** a substitute: they read as function calls and the Vulkan calls want a value | **Blocker, and M0's first item.** Nothing in door 2 can be written without it, and under R2 there is **no workaround**: the C flag shim an earlier draft proposed is deleted, so M1 waits rather than building a C flag farm |
+| **L-2** | **No C unions** in the importer | `cimports vulkan/vulkan.h`: 15 declarations skipped with "unions are still waiting"; `VkClearValue`, `VkClearColorValue` and therefore `VkRenderingAttachmentInfo`, `VkWriteDescriptorSet`, `VkDescriptorImageInfo`-carrying writes do not cross | clearing an attachment, i.e. **every pass** (§8.6), and every descriptor write (§8.9) | `union` in the importer: an anonymous union becomes a struct with the largest member's size/align plus `as_<member>` accessors; a named union becomes a record wrapping it. Layout must match C exactly (the record-layout probe in A shows the compiler already gets this right for structs) | **Blocker, and M0's second item.** No shim — R2 deletes `render_shim.h`; if this slips, M2 waits and says so |
+| **L-3** | **No function-pointer typedefs, no C callbacks** | a 6-line header (`typedef int (*CbInt)(int); static inline int call_it(CbInt f, int x)`) yields *two* skips: `CbInt` → "the typedef's target has no Dux shape", `call_it` → "the signature has no Dux spelling"; and `&my_fn as rawptr` → `E0201: cannot 'as' a 'fn(i32) -> i32' into a 'rawptr'`. Vulkan's 1 812 skips are the same shape at scale, among them every `PFN_vk*`, `vkGetInstanceProcAddr`, `vkGetDeviceProcAddr` | proc-address loading (§8.2), the debug messenger (§8.15), debug object names, GLFW key/mouse/resize callbacks (§7), `miniaudio` streaming (§12), `vkDeferredHostOperations` for ray tracing (§8.16), `cgltf_set_allocator` (§9.2) | import `PFN_*` as a Dux `fn` type; allow `fn` ↔ `rawptr` conversions both ways; `fn` values callable through a loaded table. `#[no_context]` already makes a Dux `fn` C-ABI-clean, so the calling-convention half is done — it is the *type* and the *cast* that are missing | **Major.** Gates four subsystems at once (§7, §8.2, §8.15, §12), and under R2 none of them carries a workaround any more |
+| **L-4** | **No `pub` / visibility.** Every declaration in a package is visible | no `pub` keyword in `duxc`; the doc's door-1/door-2 boundary is therefore a directory convention (§4.3) | the door-2 guarantee is documentation, not enforcement: a game can `import "xud/gfx"` and reach into the allocator | `pub` on items, or package-private-by-default with `#[package]` escape hatch | **Major for API hygiene**, none for function. R2 answers `[Q-05]`: it is in M0, so the door boundary is compiler-enforced from the first commit |
+| **L-5** | **No `const`/`global` arrays** | `const A: [u32; 3] = &[1,2,3]` → `E0201: expected '[u32]', found '[]i32'`; a top-level `global` array fails to parse (the parse error is confusing, which is its own bug) | a generated SPIR-V table in Dux (§8.11 option 1), compile-only data tables (sin tables, the default font's glyph bitmaps §11, the packed stat strings) | fixed-size arrays as `const`/`global` with an array-literal initialiser; a byte-string literal form so a generator can emit `#[0x00, 0x01, …]` without 4 000 `u8` tokens | **Major, and M0's item** — it is the difference between a Dux table and a generated C header (§8.11) |
 | **L-6** | **No `#[repr(C)]` / explicit layout attributes** | layout is already C-compatible (probe: `c size=40 off_d=16 off_e=24` matches C exactly) — there is just no way to *say* so, and no way to ask for alignment | §6's `Mat4` uniform arrays want `align 16`; a reader cannot tell which records are ABI-bound and which are free to reorder | `#[repr(C)]` and `#[align(N)]` as a promise from the compiler, checked by a static assert against C | **Minor.** A test in §13.2 pins the layouts; this makes the promise explicit |
 | **L-7** | **No SIMD / vector types** | `std/math` is `sqrtf`-per-function; no `f32x4`; no `-msimd` switch to make codegen deterministic | a fast `Mat4`/`Vec3` (§6) and the cull inner loop (§10.3) — both are scalar today and both are within budget at 2 000 objects | `f32x4`/`i32x4` with splat/swizzle/arith, and a documented deterministic fallback so golden tests stay stable | **Later.** Correctness first; §14's budgets are met scalar |
 | **L-8** | **Stdlib has no `fs`, `time`, `threads`** | `ls ~/repos/duxlang/std`: `ascii automem bigint cstrings c datetime hashmaps lists math rand strings unicode` (no fs/time/threads) | §9.5's file reading, §7's clock, §8.14's workers — all hand-rolled on libc through cinterop | `std/fs` (`read`, `write`, `exists`, `join`, `cwd`, `exe_dir`), `std/time` (monotonic + wall), `std/threads` (spawn, channels or scoped threads). Until then `ADMIN.md` should note that `DUX_STDLIB` must be set, because a missing stdlib is a confusing error | **Major ergonomics**, not a blocker: the libc path works and is documented in §9.5 |
@@ -1215,61 +1274,78 @@ that catches leaks, which is the whole §4.2 frame model), and **no module-syste
 C-interop and expression surface — narrow, well-specified, and each one testable in duxlang's own
 suite without a GPU.
 
-The order xudlib should push for: **L-1 → L-2 → L-9(bug) → L-5 → L-3 → L-4 → L-8 → L-6 →
-L-10 → L-11 → L-13 → L-7 → L-12.**
+**The M0 order**, which is a dependency order and not a preference: **L-1 → L-2 → L-9(the bug) →
+L-5 → L-3 → L-13 → L-4 → L-8 → L-6 → L-10 → L-11**, and then M1 starts. L-9's precedence fix goes
+early because it is a small parser change that every probe in this document currently has to step
+over.
+
+**The cut line.** L-7 (SIMD) and L-12 (operator overloading) are **not** in M0: §14's budgets are
+met scalar, §6 argues method style reads better in game code, and either one turns a prerequisite
+into a language project. They are listed here so the cut is visible instead of silent — and if the
+boundary assumed in the ruling table at the top of this document is wrong, this is the paragraph to
+overrule.
+
+Every M0 item ships with (a) tests in duxlang's own suite, (b) an `example/*.dux` entry where the
+feature is teachable, and (c) one probe from Appendix A converted into a `#[test]` that would have
+failed before the change — the cheapest possible proof that xudlib's prerequisite really arrived.
 ---
 
 ## 16. Milestones
 
-Each milestone ends with something a person can run and a test that proves it. The "language gate"
-column is what AGENTS.md forces: when the gate is not open, the milestone either works around it
-(the workaround is written above, in the section it affects) or it waits.
+Each milestone ends with something a person can run and a test that proves it. R2 puts the language
+work first, so **M0 happens in `~/repos/duxlang`** and every engine milestone after it is written
+against a compiler that already has what it needs — no shim milestones, no "land when L-x does".
 
-| # | Milestone | Ships | Language gate | Proof |
-|---|---|---|---|---|
-| **M0** | Skeleton that builds | `dux.mod`, the §5 tree, `xud/math` + tests, `shaders/build.sh`, CI running the §13.1 gate | none | `duxc test` green, `xud-shaders` builds and `spirv-val` passes |
-| **M1** | A device, a target, a triangle | `src/vk/{instance,device,swapchain,cmd,alloc}.dux` (thin), one offscreen target, one draw, readback to a PNG | L-1, L-2 (shimmed: `render_shim.h`, C flag helpers) | `tests/render/case_triangle.dux`: centre pixel is red, corner is the clear colour, no `Validation` in stderr |
-| **M2** | Window and swapchain | GLFW platform, surface, swapchain, resize, `should_close`, the §4.2 frame loop | L-3 (poll instead of callbacks) | `examples/hello_window.dux`; on a box with no display, the headless variant proves the same code path minus the surface |
-| **M3** | Door 1 exists | `xud/game`, `xud/shapes`, `xud/camera`, `xud/math`, depth, MSAA, the frame arena, the overlay | L-1 (real flags — M1's shim deleted) | **§1's anchor sample compiles and runs unchanged.** `case_cull.dux` green |
-| **M4** | Materials and lights | PBR + unlit, 1 directional + 64 point + 16 spot, 2-cascade CSM, HDR target, tonemap | none | `case_shadow.dux` green; `examples/models_lighting.dux` |
-| **M5** | Assets | `cgltf` + `stb_image`, the asset cache, `model.load`, textures with mips, the pipeline cache blob | L-5 optional (C-header SPIR-V already works) | `examples/hello_model.dux`, `examples/hello_textured_model.dux`; `gltf` fixtures green |
-| **M6** | Skinning and animation | joints in a storage buffer, skinning VS, sampler/step/linear animation | none | a `hello_model` variant whose vertex moves between frames, asserted by pixel diff |
-| **M7** | The post chain and text | bloom, FXAA, render-to-texture targets, `xud/text`, the overlay's full stat line | none | `case_text.dux`, `core_rendertarget` ported headless |
-| **M8** | Door 2 made public | `xud/gfx` + `xud/pass` documented, user passes inserted, `gfx.*` raw recording, `xud-inspect` | L-3 (debug names) | an example that records its own pass, reviewed against §8.12's rules |
-| **M9** | Input, audio, polish | `xud/input` complete, `miniaudio`, spatial sound, screenshots, `--headless` on all examples | L-3 (streaming callback) | the ported example set from xudlibc runs; leak gate zero; §14 budgets measured |
+R4 changes the shape of every row: a milestone is not done when the code works, it is done when the
+code works **and** both doors it touched are documented, because door 2 is public from the first
+commit. That is the `doccheck` line in §13.1, not a review-time promise.
 
-Then 1.0 is: all 24 xudlibc examples ported or explicitly dropped with a reason, the §14 budgets
-met on one real GPU, `DESIGN.md`'s ⚑ marks gone because L-1/L-2/L-3 landed, and the anchor sample
-still the first thing a new user types.
+| # | Where | Milestone | Ships | Needs from M0 | Proof |
+|---|---|---|---|---|---|
+| **M0** | `~/repos/duxlang` | **The language floor** | L-1 bitwise ops; L-2 C unions in the importer; L-3 fn-pointer typedefs + `fn ↔ rawptr`; L-4 `pub`; L-5 `const`/`global` arrays; L-6 `#[repr(C)]`/`#[align]`; L-8 `std/fs`, `std/time`; L-9 `.data`/`.offset` + the `&x as T` precedence fix; L-10 the plain-string hole + the misleading-operator diagnostics; L-11 `?` error coercion; L-13 handle typedefs as types | — | duxlang's own suite gains a test per item, and the three probes in Appendix A compile and run: `v8.dux` building flags with `\|`, a `VkClearValue` written from Dux, a messenger callback installed from Dux |
+| **M1** | xudlib | Skeleton that builds | `dux.mod`, the §5 tree, `xud/math` + its tests, `shaders/build.sh` emitting the **Dux** SPIR-V table, CI running the §13.1 gate | L-5 | `duxc test` green; `spirv-val` passes; `xud/math` layouts match C |
+| **M2** | xudlib | A device, a target, a triangle | `src/vk/{fns,instance,device,cmd,alloc}.dux`, loaded entry-point tables, one offscreen target, one draw, readback to PNG; **`xud/gfx` documented as published API** | L-1, L-2, L-3 | `tests/render/case_triangle.dux`: centre pixel red, corner the clear colour, validation count 0 |
+| **M3** | xudlib | Window and swapchain | GLFW platform, surface, swapchain, resize, `should_close`, the §4.2 frame loop, `xud/input` states | L-3 (GLFW callbacks, debug messenger) | `examples/hello_window.dux`; the headless variant proves the same path minus the surface |
+| **M4** | xudlib | Door 1 exists | `xud/game`, `xud/shapes`, `xud/camera`, depth, MSAA, the frame arena, the overlay; door-2 pass/target/buffer handles with their docs | L-4 (`pub`), L-6, L-9, L-10, L-11 | **§1's anchor sample compiles and runs unchanged**; `case_cull.dux` green; `doccheck` passes |
+| **M5** | xudlib | Materials, lights, shadows | PBR + unlit, 1 directional + 64 point + 16 spot (R5), the **light-cull compute pass**, 2-cascade CSM, HDR target, tonemap; `xud/material`, `xud/light` | — | `case_shadow.dux`; `case_light_cull.dux` (a light behind the camera is absent from its cluster); `examples/models_lighting.dux` |
+| **M6** | xudlib | Assets | vendored `cgltf` + system `stb_image`, the asset cache, `model.load`, textures with mips, the pipeline-cache blob | L-8 (`std/fs`) | `examples/hello_model.dux`, `hello_textured_model.dux`; the `gltf` fixtures green |
+| **M7** | xudlib | Skinning and animation | joints in a storage buffer, skinning VS, linear/step/cubic animation | — | a `hello_model` variant whose vertex moves between frames, asserted by pixel diff |
+| **M8** | xudlib | Post chain, text, the escape hatch | bloom, FXAA, render-to-texture targets, `xud/text`, the full overlay; `pass.insert_after` so a game can record its own pass | — | `case_text.dux`; `core_rendertarget` ported headless; an example that records its own pass, reviewed against §8.12 |
+| **M9** | xudlib | Audio and polish | vendored `miniaudio` with streaming (R7), spatial sound, screenshots, `--headless` on every example, `xud-inspect` | — | the ported example set runs; leak gate zero; §14's budgets measured |
+
+Then 1.0 is: all 24 xudlibc examples ported or explicitly dropped with a reason, the §14 budgets met
+on one real GPU, no `⚑` left in this document because M0 landed what they marked, and the anchor
+sample still the first thing a new user types.
 
 ---
 
 ## 17. Open questions — grill me
 
-Every one of these is a decision the document cannot make alone, with the default the doc assumes
-if the answer is "you choose". They are in the order that would change the design most.
+Seven of these were answered on 2026-11-28 (R1–R7 at the top of the document, rows marked **CLOSED**
+below). The rest are still open, each with the default the document assumes if the answer is "you
+choose", ordered by how much the answer would change the design.
 
 | # | Question | Why it matters | Default if unanswered |
 |---|---|---|---|
-| **[Q-01]** | **Is xudlib independent of xudlibc, or does it replace it?** D1 says: no link, no wrap, xudlibc stays the C teaching library and the API-shape reference. The alternative — a C core shared by both — is a different document. | It decides whether the whole backend is written in Dux (this document) or in C behind a Dux facade | D1 as written: independent, sharing decisions and examples only |
-| **[Q-02]** | **Which door is the priority for the first release?** Door 1 complete and door 2 "present but undocumented", or both public at once? M3 (door 1 usable) and M8 (door 2 public) are 5 milestones apart on purpose | A door-2-first plan would need L-1/L-2/L-3 landed before any game runs | Door 1 first, door 2 documented by M8 |
-| **[Q-03]** | **How much duxlang work do you want me to do, and in what order?** §15's order (L-1 → L-2 → L-9bug → L-5 → L-3) is xudlib-centric. L-1 (bitwise ops) is a compiler-wide feature whose precedence and typing you would have to bless | AGENTS.md makes duxlang the place to fix gaps, so this is a scope question about *your* language roadmap vs *this* engine's schedule | I implement L-1 and L-2 in duxlang first, with tests in duxlang's suite, and keep working around them in xudlib only until they land |
+| **[Q-01]** | **Is xudlib independent of xudlibc, or does it replace it?** D1 says: no link, no wrap, xudlibc stays the C teaching library and the API-shape reference. The alternative — a C core shared by both — is a different document. | It decides whether the whole backend is written in Dux (this document) or in C behind a Dux facade | **CLOSED by R1:** see the ruling table at the top and §18 |
+| **[Q-02]** | ~~Which door is the priority for the first release?~~ *Asked as: door 1 complete with door 2 "present but undocumented", or both public at once.* | The answer sets how much documentation each milestone owes, and whether door 2 users get a stable surface before 1.0 | **CLOSED by R4:** see the ruling table at the top and §18 |
+| **[Q-03]** | **How much duxlang work do you want me to do, and in what order?** §15's order (L-1 → L-2 → L-9bug → L-5 → L-3) is xudlib-centric. L-1 (bitwise ops) is a compiler-wide feature whose precedence and typing you would have to bless | AGENTS.md makes duxlang the place to fix gaps, so this is a scope question about *your* language roadmap vs *this* engine's schedule | **CLOSED by R2:** see the ruling table at the top and §18 |
 | **[Q-04]** | **Methods forever, or fund operator overloading (L-12)?** §6 chose `a.cross(b)`, `m.point(v)`, `mat.mul(other)` | It is the difference between `Vec3` code that reads like raylib and code that reads like a shader | Method style, permanently |
-| **[Q-05]** | **Is `pub` (L-4) a prerequisite for v1?** Without it the door-1/door-2 boundary is a directory convention plus review | If yes, M1 does not start until duxlang grows visibility | Not a prerequisite; directory convention + a `xud/` grep gate in CI |
-| **[Q-06]** | **Light ambition:** 1 directional + 64 point + 16 spot forward-clustered (§8.13), or the honest small engine: 1 + 8 + 4 and no clustering? | The big numbers cost a storage buffer, a light-cull path, and shader variants; the small numbers cost a game that cannot light a dungeon | The big numbers, with the cull pass deferred until §14's budget is at risk |
+| **[Q-05]** | **Is `pub` (L-4) a prerequisite for v1?** Without it the door-1/door-2 boundary is a directory convention plus review | If yes, M1 does not start until duxlang grows visibility | **answered by R2:** see the ruling table at the top and §18 |
+| **[Q-06]** | **Light ambition:** 1 directional + 64 point + 16 spot forward-clustered (§8.13), or the honest small engine: 1 + 8 + 4 and no clustering? | The big numbers cost a storage buffer, a light-cull path, and shader variants; the small numbers cost a game that cannot light a dungeon | **CLOSED by R5:** see the ruling table at the top and §18 |
 | **[Q-07]** | **Which platform is the floor — Linux/X11, Linux/Wayland, or both?** GLFW picks, and both work in principle, but this box has no display server so neither has been proven here | It decides what "the examples run" means, and whether raw Wayland (§7, Q-09) matters | Both, GLFW-mediated; Wayland-only machines get a documented `GDK_BACKEND`/`WAYLAND_DISPLAY` note |
-| **[Q-08]** | **Install the missing single-header libraries, or vendor them under `src/native/`?** Missing today: `cgltf.h`, `miniaudio.h` (`stb_*` are already installed) | Vendoring makes the repo self-contained and reviewable; installing keeps the tree clean and follows the xudlibc pattern | **Vendor** `cgltf.h` + `miniaudio.h` under `src/native/` with their license headers, and `ADMIN.md` asks for the packages anyway so the choice stays open |
+| **[Q-08]** | **Install the missing single-header libraries, or vendor them under `src/native/`?** Missing today: `cgltf.h`, `miniaudio.h` (`stb_*` are already installed) | Vendoring makes the repo self-contained and reviewable; installing keeps the tree clean and follows the xudlibc pattern | **CLOSED by R3:** see the ruling table at the top and §18 |
 | **[Q-09]** | **Raw Wayland later, or never?** GLFW gives a surface and 90 % of what is needed; the other 10 % is fractional scale, HDR/DRM formats, and IME | A second platform backend is a project | Never in v1; revisit when a game needs what GLFW will not expose |
-| **[Q-10]** | **Where do SPIR-V bytes live: generated C header (works today), generated Dux table (needs L-5), or a directory loaded at run time?** | Binary layout, "one binary" packaging, and whether `assets/` must ship with a game | Generated C header for v1 (§8.11 option 3), Dux table when L-5 lands, directory as a debug override |
+| **[Q-10]** | **Is the generated Dux SPIR-V table (§8.11 option 1) acceptable as the shipping form, or do you want the bytes in a data section generated from C?** R2 made the Dux table the default; the question left is whether you like it | Binary layout, "one binary" packaging, and whether `assets/` must ship with a game | Generated `src/gen/shaders_spv.dux`, directory override for debug only |
 | **[Q-11]** | **How eager is the pipeline cache?** Fully lazy (hitch on first sight of a material), or warm-from-manifest at load (slower start, no hitch)? | It is the difference between "the game stutters when the first orc appears" and "the game takes 400 ms longer to start" | Lazy in v1 + the overlay's `pipelines created this frame` line so the symptom is visible; warm-from-manifest behind a door-1 flag |
 | **[Q-12]** | **Is the pass set in §8.12 the right v1 set** — shadow, main+resolve, bloom ×2, tonemap, overlay — **or is bloom cut** so the frame is shadow, main, tonemap, overlay? | Three passes and two mip chains is the bulk of the post code; cutting bloom removes ~600 lines and an HDR-format argument | Keep bloom; it is the cheapest visible win a 3D engine gets |
-| **[Q-13]** | **Confirm ray tracing, mesh shaders, deferred and GI are out of v1** (§8.16), or name the milestone where one becomes in scope | xudlibc's roadmap puts RT last with "most memory, most new code"; if you want it early, §8.9's descriptor plan and §8.12's pass list change now | Out of v1, designed-for per §8.16's table |
+| **[Q-13]** | **Confirm ray tracing, mesh shaders, deferred and GI are out of v1** (§8.16), or name the milestone where one becomes in scope | xudlibc's roadmap puts RT last with "most memory, most new code"; if you want it early, §8.9's descriptor plan and §8.12's pass list change now | **CLOSED by R6:** see the ruling table at the top and §18 |
 | **[Q-14]** | **`VK_KHR_descriptor_buffer`: adopt when it is core/promoted, or stay with descriptor sets?** | Bindless-by-address would delete §8.9's set 0 and §8.10's buffer binding, which is a lot of the engine's middle | Descriptor sets in v1; revisit at 1.4+ with the extension widespread |
 | **[Q-15]** | **`u32` indices always, or `u16` when a mesh fits?** (§8.10) | `u16` halves index bandwidth for the 90 % of meshes under 65 k vertices, at the cost of a second pipeline-adjacent fact (index type) in the vertex-layout key | `u32` in v1; `u16` as a `mesh.set_index_format` opt-in once §14's budget shows index bandwidth mattering |
 | **[Q-16]** | **How far does text have to go?** §11 is ASCII+BMP, no shaping, no bidi, no fallback fonts. Real shaping is HarfBuzz (C, but big) or a font atlas from a tool | Localisation is a product decision, not an engine one | ASCII + Latin-1 in v1, an explicit `xud/text/shaping` later item; `[ADMIN.md]` note if you want HarfBuzz now |
 | **[Q-17]** | **Is the loop contract in §4.2 right — `begin_frame()`/`end_frame(cam)`, with the arena rebinding that implies?** Alternatives: a closure taking a closure (`g.frame(dt, body)`), or the calls spread out (`g.begin(); …; g.submit()`). | It is the one API decision every user touches 60 times a second, and the arena semantics are invisible until they bite | The two-call form, plus `g.frame(dt, body)` as sugar for people who prefer it |
 | **[Q-18]** | **Does the engine own `main`?** `game.start(..)` inside the user's `main` (this doc) vs the engine's `run(desc, callbacks)` owning it | Callback style is easier to teach and harder to grow (state has to live in a captured record); explicit `main` is what L-3's missing callbacks force anyway | Explicit `main`, `game.start` in it |
-| **[Q-19]** | **Audio in v1, and `miniaudio` vendored?** (§12) | It is one milestone of the nine and the only one with a hard language dependency (streaming callback) | Yes, M9, miniaudio vendored; streaming waits for L-3 |
+| **[Q-19]** | **Audio in v1, and `miniaudio` vendored?** (§12) | It is one milestone of the nine and the only one with a hard language dependency (streaming callback) | **CLOSED by R7:** see the ruling table at the top and §18 |
 | **[Q-20]** | **No immediate-mode UI (§11) — confirmed?** A stat line and a HUD are covered; a widget toolkit is not | ImGui is C++, which the interop rules exclude; a Dux-native widget layer is a project | Confirmed no; `xud/ui` is a post-1.0 conversation |
 | **[Q-21]** | **Screenshots and golden images: checked into git, or generated on demand?** | Goldens in git make CI diffable and make every visual change a reviewable diff — and they also make a Mesa upgrade a 40-file commit | Generated on demand + statistical assertions (§13.3); 6 small goldens checked in as fixtures |
 | **[Q-22]** | **Versioning: does door 1 freeze at 1.0 while door 2 keeps moving?** | Door 2 exposes Vulkan, and Vulkan grows; door 1 must not churn | Door 1 frozen at 1.0 (additive only), door 2 additive-with-deprecation, both documented per release |
@@ -1287,7 +1363,7 @@ test target rather than a supported "low spec" — the §14 budgets are never cl
 | D1 | xudlib does not link, include or wrap xudlibc | §2 |
 | D2 | Vulkan 1.3 floor, no 1.1/1.2 path, no OpenGL fallback | dynamic rendering + sync2 are what make the backend small |
 | D3 | Dynamic rendering everywhere; no `VkRenderPass`/`VkFramebuffer` | §8.6 |
-| D4 | Direct loader entry points in v1; no volk, no hand-written dispatch table | L-3 is not landed; one less thing to be wrong about (§8.2) |
+| D4 | Loaded function-pointer tables per instance/device, written in Dux from scratch; no volk | R2 puts L-3 in M0, and a table is what a thin layer needs (§8.2) |
 | D5 | GLFW as the v1 platform layer, behind a `platform.Backend` seam | installed, verified working from Dux, gives the surface for free |
 | D6 | Headless is a first-class platform backend | §1's fourth rule, §13.3, and a laptop with no display server |
 | D7 | Own memory management (dedicated / pool / staging ring / readback ring), no VMA | VMA is C++; the allocator is testable without a device (§8.7, §13.2) |
@@ -1296,7 +1372,7 @@ test target rather than a supported "low spec" — the §14 budgets are never cl
 | D10 | Three descriptor sets; per-draw data in 96 B of push constants | §8.9 |
 | D11 | One interleaved vertex layout, `u32` indices | pipeline-count budget (§8.10, §14) |
 | D12 | GLSL 450 AOT via `glslangValidator`; bindings declared in Dux, no `spirv-reflect` | §8.11 |
-| D13 | SPIR-V embedded via a generated C header until L-5 | §8.11, verified on this box |
+| D13 | SPIR-V embedded as a **generated Dux source file**; runtime directory load kept only as a debug override | R2 puts L-5 in M0, which retires the generated-C-header route (§8.11) |
 | D14 | Right-handed, Y-up, −Z forward, glTF-compatible; the Y-flip lives in the projection matrix | §6 |
 | D15 | Metallic-roughness PBR matching glTF 2.0 | the asset format and the engine agree (§8.13) |
 | D16 | Single-threaded recording in v1, with the three preparatory rules | §8.14 |
@@ -1305,7 +1381,14 @@ test target rather than a supported "low spec" — the §14 budgets are never cl
 | D19 | Collision = shapes, rays, swept sphere; no physics engine | §10.4 |
 | D20 | Validation layers on in debug, and a `Validation` string in stderr fails a render test | §8.15 |
 | D21 | Golden images are statistical, not byte-exact, with 6 checked-in fixtures | §13.3, `[Q-21]` |
-| D22 | Language gaps are fixed in duxlang first (AGENTS.md), and every workaround is named, annotated temporary, and scheduled for deletion | §15 |
+| D22 | Language gaps are fixed in duxlang first (AGENTS.md), and — per R2 — **before** engine code, so no workaround is written at all | §15, §16 M0 |
+| D23 | **R1:** xudlib is independent of xudlibc | owner ruling, `[Q-01]` |
+| D24 | **R2:** M0 is the duxlang work; the engine starts after it. No C shims, no deferred thinness | owner ruling, `[Q-03]`; consequences threaded through §8.2, §8.4, §8.6, §8.11, §8.15, §9.2, §12, §15, §16 |
+| D25 | **R3:** `cgltf` and `miniaudio` are vendored under `src/native/` | owner ruling, `[Q-08]`; §9.1 |
+| D26 | **R4:** both doors are public from the first commit; `doccheck` is a CI ring | owner ruling, `[Q-02]`; §13.1, §16 |
+| D27 | **R5:** 1 directional + 64 point + 16 spot, with the light-cull compute pass in M5 | owner ruling, `[Q-06]`; §8.13 |
+| D28 | **R6:** ray tracing, mesh shaders, deferred and GI are out of v1 | owner ruling, `[Q-13]`; §8.16 |
+| D29 | **R7:** audio is in v1 on `miniaudio`, streaming included | owner ruling, `[Q-19]`; §12 |
 
 ---
 
@@ -1313,16 +1396,17 @@ test target rather than a supported "low spec" — the §14 budgets are never cl
 
 | Risk | Odds | What it does to the plan | Mitigation already in this design |
 |---|---|---|---|
-| **L-1 (bitwise ops) takes longer than the engine needs it to** | medium | door 2 cannot be written in Dux; the C-shim workaround becomes permanent and xudlib turns into a C project with Dux on top | M1 proceeds against a flag shim that is explicitly temporary (§8.4), and `[Q-03]` puts the language work first |
-| **Unions (L-2) reveal a bigger importer problem** | medium | every clear and every descriptor write needs a shim; door 2's thinness dies | `render_shim.h` is scoped to attachment-info builders only, and one commit deletes it (§8.6) |
-| **No callbacks (L-3) means no validation messenger** | high, already true | Vulkan errors are visible only in raw stderr; a barrier bug becomes a 2-hour archaeology dig | CI greps stderr for `Validation` (§8.15); debug labels per pass; the barrier ledger is unit-tested (§13.2) |
-| **llvmpipe is the only device here** | certain | §14's numbers are unverifiable on this box, and driver-specific behaviour (MSAA resolve, formats) is untested | golden tests assert statistics, not pixels; every budget says "on one real GPU"; `ADMIN.md` asks for a machine with a GPU and a session |
-| **No display server** | certain | M2's interactive path cannot be run by me at all | headless parity for every example (§13.5), plus the `ADMIN.md` request |
+| **M0 slips, in whole or in part** | medium | R2 removed every workaround, so a slipped item is now a wait rather than a shim. L-2 (unions) slipping stalls M2 entirely; L-3 slipping costs the messenger, GLFW callbacks and audio streaming at once | M0 is ordered by dependency (§15) so partial delivery is still useful; L-5 has a named two-hour retreat (§8.11); each M0 item is independently testable in duxlang, so "M0 70 %" is a legible state and not a stalled engine |
+| **L-1's design is wrong the first time** (precedence, or `\|` unusable in a struct literal) | medium | door 2's flag arithmetic reads badly or parses ambiguously, and the feature gets reverted after xudlib starts leaning on it | the M0 acceptance test for L-1 is *xudlib's own flag expressions* — §8.4's swapchain usage, the barrier masks, the component swizzle — written as duxlang tests before M1 starts |
+| **The language floor makes duxlang a dependency of a game engine's schedule** | medium | engine progress now waits on language review, and your priorities are not mine | every M0 item is defensible without xudlib (bitwise ops, unions, callbacks, `pub`, `?` coercion are general-purpose), §15 keeps the cut line honest (L-7, L-12 stay out), and the engine's own CI is unaffected once M0 lands |
+| **llvmpipe is the only device here** | certain | §14's numbers are unverifiable on this box, and driver-specific behaviour (MSAA resolve, formats, present modes) is untested | tests assert statistics, not pixels; every budget says "on one real GPU"; `ADMIN.md` asks for a machine with a GPU and a session |
+| **No display server** | certain | M3's interactive path cannot be run by me at all | headless parity for every example (§13.5), plus the `ADMIN.md` request |
 | **Dynamic rendering on an older Mesa/loader** | low | a whole milestone's assumptions | 1.3 floor; the loader here reports 1.4.350 and validation is installed |
 | **Scope creep toward an editor or a 2D path** | high, forever | the design's simplicity argument evaporates | §1.1's non-goals, `[Q-20]`, and tools-as-CLI-only (§9.4) |
-| **Dux's own priorities move away from what a GPU engine needs** | medium | xudlib becomes the language's tail wagging the dog | §15 is written as a *queue with a proposed order*, and every item is defensible without xudlib (bitwise ops, unions, callbacks, `pub` are general-purpose) |
+| **Both doors public at once means door 2 docs lag the code** | medium, by R4's own construction | an undocumented Vulkan surface is worse than a private one: users reach past the engine into something nobody wrote down | `doccheck` fails the build (§13.1), and §8's naming rules are the review checklist; if it hurts, that is information about §8's surface area |
 | **The frame arena makes a long-lived allocation look frame-scoped** | medium | a use-after-free that only appears in release | `game.PERSISTENT` is explicit; the debug allocator guards the arena; the leak gate (§13.4) runs on the same code |
 | **Pipeline creation hitches look like engine bugs** | medium | user reports of stutter during play | `pipelines created this frame` in the overlay, `[Q-11]`, and the §14 budget that no example creates one after frame 3 |
+| **64 lights is more shader work than the budget allows on weak GPUs** | medium, and R5 owns the choice | the light loop is the per-fragment cost a player feels first | the cull pass is in M5 rather than later; the cluster size and light cap are engine constants, so a game can dial 16 lights on a weak device without an API change |
 
 ---
 

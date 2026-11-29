@@ -16,7 +16,9 @@ Please replace the `PATH` entry with a build of current HEAD, e.g.
 cd ~/repos/duxlang && cargo build --release && ln -sf ~/repos/duxlang/target/release/duxc ~/bin/duxc
 ```
 
-Gates: everything. Until then every command in this repo must be written with the long path.
+Gates: everything, and **more than before** — R2 makes M0 work in `~/repos/duxlang`, so the compiler
+I rebuild and re-run all day is the one that must be current on `PATH`, not just convenient.
+Until then every command in this repo must be written with the long path.
 
 ## 2. Set `DUX_STDLIB` in the dev shell profile
 
@@ -30,20 +32,15 @@ export DUX_STDLIB=$HOME/repos/duxlang
 at std/c.dux`, which reads like a missing feature rather than a wrong path. Gates: any program that
 imports `std/c` or `std/mem`, i.e. §9.5 and therefore M1.
 
-## 3. Install the single-header C libraries xudlib needs, or refuse and I will vendor them
+## 3. ~~Install the single-header C libraries~~ — closed, nothing to do
 
-Missing on this box, all four needed by `DESIGN.md` §9.1:
+Ruled on 2026-11-28: `cgltf` and `miniaudio` are **vendored** under `src/native/` with their licence
+headers (R3, `DESIGN.md` §9.1). No packages are needed for them, and `volk` / `vk_mem_alloc.h` are
+not wanted at all — VMA is C++ and volk is exactly the layer §8.2 implements in Dux once M0 lands
+the function-pointer item.
 
-| Header | Used by | Notes |
-|---|---|---|
-| `cgltf.h` | glTF loading (M5) | MIT; `dnf install cgltf-devel` or drop the header in `/usr/include` |
-| `miniaudio.h` | audio (M9, `[Q-19]`) | public domain/MIT |
-| `spirv_reflect.h` | not needed in v1 (§8.11 declares bindings in Dux) — only if you want it later | MIT |
-| `volk.h` / `vk_mem_alloc.h` | **not** wanted: volk is blocked by L-3 (function-pointer typedefs) and VMA is C++, which the Dux interop cannot cross | asking only so the record shows they were considered |
-
-Already installed and used as-is: `stb_image.h`, `stb_image_write.h`, `stb_truetype.h`,
-`vulkan/vulkan.h`, `GLFW/glfw3.h`. `[Q-08]` is the decision to vendor instead of install; if you do
-nothing, I vendor `cgltf.h` and `miniaudio.h` under `src/native/` with their licence headers.
+Still installed and used as-is, no action needed: `stb_image.h`, `stb_image_write.h`,
+`stb_truetype.h`, `vulkan/vulkan.h`, `GLFW/glfw3.h`.
 
 ## 4. Give me a graphical session, or accept headless-only verification
 
@@ -54,7 +51,7 @@ but "the window opens and the cube spins" still needs eyes somewhere.
 
 Any one of these is enough: a Wayland/X11 session I can be pointed at, `dnf install xorg-x11-server-Xvfb`
 so `xvfb-run` can host GLFW's X11 backend, or an explicit instruction that windowed examples are
-verified by you rather than by me.
+verified by you rather than by me. Gates: M3 and every interactive example after it.
 
 ## 5. A real GPU, when there is one to have
 
@@ -62,7 +59,7 @@ The only Vulkan device here is `llvmpipe (LLVM 23.1.5, 256 bits)` — a CPU devi
 correctness target (headless frames, validation, the §13.3 render tests all work on it today) and a
 useless performance target: nothing in `DESIGN.md` §14 can be measured against it, and driver-specific
 behaviour (MSAA resolve, format support, present modes) is untested. Requesting a machine or a
-discrete GPU I can run the examples on before M4's budget review.
+discrete GPU I can run the examples on before M5's budget review.
 
 ## 6. Optional tooling, nice to have and not blocking
 
