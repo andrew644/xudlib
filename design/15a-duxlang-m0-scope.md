@@ -26,11 +26,10 @@ that catches leaks, which is the whole §4.2 frame model), and **no module-syste
 C-interop and expression surface — narrow, well-specified, and each one testable in duxlang's own
 suite without a GPU.
 
-**The M0 order**, which is a dependency order and not a preference: ~~**L-1**~~ **→ L-2 → L-9(the
-bug) → L-5 → L-3 → L-13 → L-4 → L-8 → L-6 → L-10 → L-11**, and then M1 starts. L-1 landed on
-2026-11-29, so the order now opens at L-2 (C unions), which is what the first frame's clear value
-and descriptor writes wait on. L-9's precedence fix goes early because it is a small parser change
-that every probe in this document currently has to step over.
+**The M0 order**, which is a dependency order and not a preference: ~~**L-1 → L-2 → L-9(the
+bug) → L-5 → L-3 → L-13 → L-4**~~ **→ L-8 → L-6 → L-10 → L-11**, and then M1 starts. L-1 landed
+on 2026-11-29 and L-2, L-9, L-5, L-3, L-13 and L-4 the same day, so the order now opens at L-8
+(the stdlib modules a real program imports).
 
 **The cut line.** L-7 (SIMD) and L-12 (operator overloading) are **not** in M0: §14's budgets are
 met scalar, §6 argues method style reads better in game code, and either one turns a prerequisite
