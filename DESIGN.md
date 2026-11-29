@@ -142,7 +142,7 @@ Everything in this table was run, not assumed. It constrains §8, §13 and §16.
 | Creating an instance from Dux | **runs**: `vkCreateInstance=0`, `enumerate=0 devices=1`, `device=llvmpipe (LLVM 23.1.5, 256 bits) type=4 api=4211042` | the M1 milestone is a spelling exercise, not a feasibility question — §8.2b records the spellings that work |
 | Function-pointer typedefs | **all 1 812 skipped**; `vkGetInstanceProcAddr`/`vkGetDeviceProcAddr` do not cross | no proc-address loading, no C callbacks → §15 L-3 |
 | C unions | "unions are still waiting"; `VkClearColorValue`, `VkClearValue`, and therefore **`VkRenderingAttachmentInfo` do not cross** | blocks clearing an attachment → §15 L-2 |
-| Bitwise operators | `\|`, `&`, `^`, `<<`, `>>`, `~` are **not in the language** | cannot build a `VkImageUsageFlags` → §15 L-1 (the blocker) |
+| Bitwise operators | `\|`, `&`, `^`, `<<`, `>>`, `~` **are in the language** since 2026-11-29 (duxlang D30) — they bind tighter than the comparisons, and a shift keeps the width of what it steps | `VkImageUsageFlags` is `A \| B` — §15 L-1, delivered |
 | C callbacks into Dux | fn-pointer values cannot be cast to/from `rawptr`, and a C function taking a callback does not cross at all (a 6-line repro in Appendix A) | the debug messenger, GLFW callbacks, cgltf's allocator and audio streaming are blocked **today** and are M0's L-3, per R2 |
 | Record layout | a Dux record filled by a C `static inline` at C offsets read back field-for-field (`c size=40 off_d=16 off_e=24` → identical) | Dux records are C-layout today: byte blobs to the GPU are safe; `#[repr(C)]` is hygiene, not a blocker |
 | `duxc test` | `#[test]` + `assert`, one process per test, leak report in the verdict | the test strategy in §13 is the harness as it ships |
@@ -533,9 +533,9 @@ Six rules fell out of it, and `src/vk/` encodes all six so no one rediscovers th
 
 ### 8.4 Swapchain
 
-`VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT` ⚑ (needs L-1, delivered by
-M0 — the operator, not a workaround), chosen
-format preferring `B8G8R8A8_UNORM` + `SRGB_NONLINEAR` (the engine renders HDR to its own target
+`VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT` — the operator is in the
+language now (§15 L-1, delivered 2026-11-29), so this is one expression and not a shim.
+Chosen format preferring `B8G8R8A8_UNORM` + `SRGB_NONLINEAR` (the engine renders HDR to its own target
 and tonemaps into the swapchain image in linear, so the swapchain colour space is `SRGB`),
 present mode preference `FIFO` → `FIFO_RELAXED` → `MAILBOX` (`vsync: false` asks for mailbox).
 `frames_in_flight = 3`. Recreation on `OUT_OF_DATE`/`SUBOPTIMAL`/extent-change/`VK_ERROR_FULL_SCREEN_EXCLUSIVE_LOST`, in exactly one place, `swapchain.recreate()`, which re-wraps the
@@ -1253,7 +1253,7 @@ one — depends on M0 landing first.
 
 | # | Gap | Evidence on this box | Blocks | Fix in duxlang | Severity |
 |---|---|---|---|---|---|
-| **L-1** | **No bitwise operators.** `\|`, `&`, `^`, `<<`, `>>`, `~` do not parse | `x := t.a \| t.b` → `E0008: this statement must be ended before '\|'`; `1 << 3` → `E0005: expected an expression, found '<'` | every `Vk*Flags` argument: image usage, buffer usage, access/stage masks, component swizzles, stencil masks, the whole of §8.4–§8.9 | integer-typed operators with the usual precedence, plus `~`, and `\|` / `&` usable in a struct literal. `checked_shl/shr/rotl/rotr` are **not** a substitute: they read as function calls and the Vulkan calls want a value | **Blocker, and M0's first item.** Nothing in door 2 can be written without it, and under R2 there is **no workaround**: the C flag shim an earlier draft proposed is deleted, so M1 waits rather than building a C flag farm |
+| **L-1** | ~~**No bitwise operators.**~~ **Delivered 2026-11-29** — `\|`, `&`, `^`, `<<`, `>>`, `~` and `\|=` `&=` `^=` `<<=` `>>=` are operators (duxlang `4eeba8c`, its D30), the importer spells a function-like macro written with bits (`dfbd3aa`) and folds an object-like one (`410e359`), and `>>` closes two generic argument lists | was: `x := t.a \| t.b` → `E0008: this statement must be ended before '\|'`; `1 << 3` → `E0005: expected an expression, found '<'` | every `Vk*Flags` argument: image usage, buffer usage, access/stage masks, component swizzles, stencil masks, the whole of §8.4–§8.9 | integer-typed operators with the usual precedence, plus `~`, and `\|` / `&` usable in a struct literal. `checked_shl/shr/rotl/rotr` are **not** a substitute: they read as function calls and the Vulkan calls want a value | **Closed.** Dux ruled the ladder **tighter than the comparisons** (Rust's order, not C's), so `flags & MASK != 0` is one question about a bit. A shift keeps the shifted value's width, so a flag stays its own type. A count that reaches the width **traps in debug** and takes the low bits in release — engine code must never lean on `x << 32 == 0`. An untyped `const` folds mathematically and must fit its target, so `const M: u64 = 1 << 40` stands. One style rule falls out: an *untyped* number beside a typed flag meets it at `i64`, so `usage: COLOR \| (1 << 8)` will not fit a `u32` field — **name every flag**, which §12.2's generated alias module does anyway. The probe is `duxlang/tests/e2e/c_flags.dux`: one flag expression computed by clang and by Dux, pinned equal in both builds |
 | **L-2** | **No C unions** in the importer | `cimports vulkan/vulkan.h`: 15 declarations skipped with "unions are still waiting"; `VkClearValue`, `VkClearColorValue` and therefore `VkRenderingAttachmentInfo`, `VkWriteDescriptorSet`, `VkDescriptorImageInfo`-carrying writes do not cross | clearing an attachment, i.e. **every pass** (§8.6), and every descriptor write (§8.9) | `union` in the importer: an anonymous union becomes a struct with the largest member's size/align plus `as_<member>` accessors; a named union becomes a record wrapping it. Layout must match C exactly (the record-layout probe in A shows the compiler already gets this right for structs) | **Blocker, and M0's second item.** No shim — R2 deletes `render_shim.h`; if this slips, M2 waits and says so |
 | **L-3** | **No function-pointer typedefs, no C callbacks** | a 6-line header (`typedef int (*CbInt)(int); static inline int call_it(CbInt f, int x)`) yields *two* skips: `CbInt` → "the typedef's target has no Dux shape", `call_it` → "the signature has no Dux spelling"; and `&my_fn as rawptr` → `E0201: cannot 'as' a 'fn(i32) -> i32' into a 'rawptr'`. Vulkan's 1 812 skips are the same shape at scale, among them every `PFN_vk*`, `vkGetInstanceProcAddr`, `vkGetDeviceProcAddr` | proc-address loading (§8.2), the debug messenger (§8.15), debug object names, GLFW key/mouse/resize callbacks (§7), `miniaudio` streaming (§12), `vkDeferredHostOperations` for ray tracing (§8.16), `cgltf_set_allocator` (§9.2) | import `PFN_*` as a Dux `fn` type; allow `fn` ↔ `rawptr` conversions both ways; `fn` values callable through a loaded table. `#[no_context]` already makes a Dux `fn` C-ABI-clean, so the calling-convention half is done — it is the *type* and the *cast* that are missing | **Major.** Gates four subsystems at once (§7, §8.2, §8.15, §12), and under R2 none of them carries a workaround any more |
 | **L-4** | **No `pub` / visibility.** Every declaration in a package is visible | no `pub` keyword in `duxc`; the doc's door-1/door-2 boundary is therefore a directory convention (§4.3) | the door-2 guarantee is documentation, not enforcement: a game can `import "xud/gfx"` and reach into the allocator | `pub` on items, or package-private-by-default with `#[package]` escape hatch | **Major for API hygiene**, none for function. R2 answers `[Q-05]`: it is in M0, so the door boundary is compiler-enforced from the first commit |
@@ -1274,10 +1274,11 @@ that catches leaks, which is the whole §4.2 frame model), and **no module-syste
 C-interop and expression surface — narrow, well-specified, and each one testable in duxlang's own
 suite without a GPU.
 
-**The M0 order**, which is a dependency order and not a preference: **L-1 → L-2 → L-9(the bug) →
-L-5 → L-3 → L-13 → L-4 → L-8 → L-6 → L-10 → L-11**, and then M1 starts. L-9's precedence fix goes
-early because it is a small parser change that every probe in this document currently has to step
-over.
+**The M0 order**, which is a dependency order and not a preference: ~~**L-1**~~ **→ L-2 → L-9(the
+bug) → L-5 → L-3 → L-13 → L-4 → L-8 → L-6 → L-10 → L-11**, and then M1 starts. L-1 landed on
+2026-11-29, so the order now opens at L-2 (C unions), which is what the first frame's clear value
+and descriptor writes wait on. L-9's precedence fix goes early because it is a small parser change
+that every probe in this document currently has to step over.
 
 **The cut line.** L-7 (SIMD) and L-12 (operator overloading) are **not** in M0: §14's budgets are
 met scalar, §6 argues method style reads better in game code, and either one turns a prerequisite
@@ -1302,7 +1303,7 @@ commit. That is the `doccheck` line in §13.1, not a review-time promise.
 
 | # | Where | Milestone | Ships | Needs from M0 | Proof |
 |---|---|---|---|---|---|
-| **M0** | `~/repos/duxlang` | **The language floor** | L-1 bitwise ops; L-2 C unions in the importer; L-3 fn-pointer typedefs + `fn ↔ rawptr`; L-4 `pub`; L-5 `const`/`global` arrays; L-6 `#[repr(C)]`/`#[align]`; L-8 `std/fs`, `std/time`; L-9 `.data`/`.offset` + the `&x as T` precedence fix; L-10 the plain-string hole + the misleading-operator diagnostics; L-11 `?` error coercion; L-13 handle typedefs as types | — | duxlang's own suite gains a test per item, and the three probes in Appendix A compile and run: `v8.dux` building flags with `\|`, a `VkClearValue` written from Dux, a messenger callback installed from Dux |
+| **M0** | `~/repos/duxlang` | **The language floor** | ~~L-1 bitwise ops~~ **done 2026-11-29**; L-2 C unions in the importer; L-3 fn-pointer typedefs + `fn ↔ rawptr`; L-4 `pub`; L-5 `const`/`global` arrays; L-6 `#[repr(C)]`/`#[align]`; L-8 `std/fs`, `std/time`; L-9 `.data`/`.offset` + the `&x as T` precedence fix; L-10 the plain-string hole + the misleading-operator diagnostics; L-11 `?` error coercion; L-13 handle typedefs as types | — | duxlang's own suite gains a test per item, and the three probes in Appendix A compile and run: `v8.dux` building flags with `\|` (**this one passes, as `duxlang/tests/e2e/c_flags.dux`**), a `VkClearValue` written from Dux, a messenger callback installed from Dux |
 | **M1** | xudlib | Skeleton that builds | `dux.mod`, the §5 tree, `xud/math` + its tests, `shaders/build.sh` emitting the **Dux** SPIR-V table, CI running the §13.1 gate | L-5 | `duxc test` green; `spirv-val` passes; `xud/math` layouts match C |
 | **M2** | xudlib | A device, a target, a triangle | `src/vk/{fns,instance,device,cmd,alloc}.dux`, loaded entry-point tables, one offscreen target, one draw, readback to PNG; **`xud/gfx` documented as published API** | L-1, L-2, L-3 | `tests/render/case_triangle.dux`: centre pixel red, corner the clear colour, validation count 0 |
 | **M3** | xudlib | Window and swapchain | GLFW platform, surface, swapchain, resize, `should_close`, the §4.2 frame loop, `xud/input` states | L-3 (GLFW callbacks, debug messenger) | `examples/hello_window.dux`; the headless variant proves the same path minus the surface |
@@ -1424,8 +1425,8 @@ Every row was run on this box with `DUX_STDLIB=/home/andrew/repos/duxlang` and
 | `vk.dux` instance create/enumerate/destroy against llvmpipe | runs; the device is `llvmpipe (LLVM 23.1.5, 256 bits)` |
 | `glfw.dux` `glfwGetCurrentVersion` | prints `3.4.0` — GLFW crosses and runs from Dux |
 | record layout vs C (`probe.h`, `static inline` `sizeof`/`_Alignof`/offset) | Dux `[f32; 16]` record: `size=64 align=4`, field order and offsets identical to C |
-| struct field `flags: u32`, `x := a \| b` | `E0008: this statement must be ended before '\|'` — **L-1** |
-| `T { flags: (1 << 3) }` | `E0005: expected an expression, found '<'` — **L-1** |
+| struct field `flags: u32`, `x := a \| b` | was `E0008: this statement must be ended before '\|'` — **L-1**; re-run 2026-11-29 both forms print, pinned in `duxlang` by `tests/e2e/bitwise.dux` and by the example |
+| `T { flags: (1 << 3) }` | was `E0005: expected an expression, found '<'` — **L-1**; re-run 2026-11-29 the field takes the shift (`example/bitwise.dux` prints `plain usage=8`) |
 | `const A: [u32; 3] = &[1, 2, 3]` | `E0201: expected '[u32]', found '[]i32'` — **L-5** |
 | top-level `global G: [u32; 3] = &[..]` | parse failure that misreports the *next* line — **L-5** (+ a diagnostic bug) |
 | struct field `m: [f32; 4] = [1.0, 2.0, 3.0, 4.0]`, `t.m[2]` | prints `3` — fixed arrays **inside records** work; it is `const`/`global` at file scope that do not |

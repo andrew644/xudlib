@@ -94,3 +94,30 @@ reports 200000 today), or a larger `max_tokens` in `~/.config/rho/config.yaml` (
 long file-writing turn cannot be cut mid-JSON. Neither is required — the work is committed and the
 sessions restart — but M0 touches many files in `~/repos/duxlang` and I would rather not spend three
 compactions doing it. Gates: nothing; it costs restarts and compactions rather than correctness.
+
+## 8. Confirm which duxlang history is the one to build on
+
+`DESIGN.md` §0 says duxlang is at M7, and `ADMIN.md` §1 says the working build is M8. The checkout I
+was told to work in is neither:
+
+| Measured 2026-11-29 in `~/repos/duxlang` | Result |
+|---|---|
+| `git log --oneline -3` | `12a4c54 Remove done ADMIN items` → `8ef4e52 The window opens: raylib verified…` → `7d72113 Speak to the editor: duxc lsp`; `origin/main` is `12a4c54` |
+| `duxc --version` | `dux 0.1.0 (LLVM 23.1, inkwell feature llvm23-1)` — the same version string §0 quotes for M7 |
+| the M7 commit §0 names | `8ef4e52f92b… M7: the release binary starts clean, runs clean and stops clean` is **not an object here**: `git cat-file -t` fails, `git log --all` has no M7, a fresh `git fetch origin` brings nothing, and `git fsck --lost-found` finds no such dangling commit. `crates/duxfmt/` — the crate that commit's diff touched — does not exist, and neither do M7's e2e test names |
+| the raylib commit §0 names | `8149222` is not an object either; the same-subject commit in this tree is `8ef4e52`, a different full hash |
+| this tree's own `docs/status.md` | its milestone table still ends at "M5 complete", with LSP, cross-compilation and raylib as unnumbered rows above it |
+
+Why it matters now rather than later: I built `L-1` there, so four commits of the language floor
+(`4eeba8c` the operators, `dfbd3aa` and `410e359` the importer, `72d39eb` the example and docs) sit
+on `12a4c54`. If the M7/M8 line is real and lives on another machine or another checkout, those four
+need rebasing onto it and `docs/status.md` will conflict by hand, not by patch. If instead M7/M8 was
+lost — the tree was reset, and `.git/ORIG_HEAD` is newer than this repo's last real commit — then
+`DESIGN.md` §0 and §1 describe work that is not in the compiler I am gating M1 on, and the M7 items
+(release-mode temporaries, the allocator's exit report, `duxc fmt` losing the header write) need
+re-doing before the render tests that lean on them. (If it was a reset: `duxlang`'s
+`.git/ORIG_HEAD` is stamped 2026-11-28 16:52, after the last commit in the history that is there.)
+
+Please say which is authoritative, or point me at the checkout that has M7. Nothing here is blocked
+on the answer for `L-1` — it passes its own suite either way — but `L-2` should not start on the
+wrong lineage.
