@@ -1,0 +1,29 @@
+package main
+import "src/vk/spirv_table"
+
+fn check(name: string) {
+    found := spirv_table.find(name)
+    match found {
+        Some(words) => check_module(words),
+        None => assert(false),
+    }
+}
+
+fn check_module(words: []u32) {
+    assert(words.len() > 5)
+    assert(words[0] == 119734787)
+    assert(words[1] == 66816)
+    assert(words[3] > 0)
+    assert(words.len() % 4 == 0)
+}
+
+#[test]
+fn every_generated_table_is_a_whole_module() {
+    check("vs/model")
+    check("fs/model_unlit")
+}
+
+#[test]
+fn a_shader_that_was_never_written_names_no_module() {
+    assert(spirv_table.find("vs/nothing_here").is_none())
+}

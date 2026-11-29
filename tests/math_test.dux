@@ -1,0 +1,406 @@
+package main
+import "xud/math"
+
+fn same(a: f32, b: f32) -> bool {
+    return math.approx(a, b, 0.0001)
+}
+
+fn same_vec(a: math.Vec3, b: math.Vec3) -> bool {
+    return same(a.x, b.x) && same(a.y, b.y) && same(a.z, b.z)
+}
+
+fn same_mat(a: math.Mat4, b: math.Mat4) -> bool {
+    for i in 0..16 {
+        if !same(a.m[i], b.m[i]) {
+            return false
+        }
+    }
+    return true
+}
+
+#[test]
+fn angles_fold_and_convert() {
+    assert(same(math.radians(180.0), math.pi()))
+    assert(same(math.degrees(math.pi()), 180.0))
+    assert(same(math.wrap_angle(math.radians(270.0)), math.radians(-90.0)))
+    assert(same(math.wrap_angle(math.radians(90.0)), math.radians(90.0)))
+    assert(same(math.wrap_angle(math.radians(450.0)), math.radians(90.0)))
+}
+
+#[test]
+fn scalar_helpers_hold_and_blend() {
+    assert(math.clamp(-1.0, 0.0, 1.0) == 0.0)
+    assert(math.clamp(2.0, 0.0, 1.0) == 1.0)
+    assert(math.clamp(0.5, 0.0, 1.0) == 0.5)
+    assert(math.clamp_i(9, 0, 4) == 4)
+    assert(same(math.lerp(2.0, 4.0, 0.25), 2.5))
+    assert(same(math.smoothstep(0.0, 1.0, 0.0), 0.0))
+    assert(same(math.smoothstep(0.0, 1.0, 1.0), 1.0))
+    assert(same(math.smoothstep(0.0, 1.0, 0.5), 0.5))
+    assert(same(math.smoothstep(1.0, 1.0, 0.5), 0.0))
+    assert(same(math.exp2(10.0), 1024.0))
+    assert(same(math.min(3.0, 2.0), 2.0))
+    assert(same(math.max(3.0, 2.0), 3.0))
+    assert(same(math.abs(-2.0), 2.0))
+    assert(same(math.floor(1.7), 1.0))
+    assert(same(math.ceil(1.2), 2.0))
+}
+
+#[test]
+fn vec3_measures_itself() {
+    v := math.Vec3 { x: 3.0, y: 4.0, z: 0.0 }
+    assert(same(v.length(), 5.0))
+    assert(same(v.length_sq(), 25.0))
+    assert(same(v.normalized().length(), 1.0))
+    assert(same_vec(math.Vec3.zero().normalized(), math.Vec3.zero()))
+    assert(same(v.distance(math.Vec3.zero()), 5.0))
+    assert(same_vec(v.negated(), math.Vec3 { x: -3.0, y: -4.0, z: 0.0 }))
+    assert(same_vec(v.hadamard(math.Vec3.one()), v))
+    assert(same(v.at(1), 4.0))
+    assert(same(v.xy().length(), 5.0))
+    assert(same_vec(v.flattened(), math.Vec3 { x: 3.0, y: 0.0, z: 0.0 }))
+}
+
+#[test]
+fn vec3_cross_is_right_handed() {
+    x := math.Vec3.unit_x()
+    y := math.Vec3.unit_y()
+    z := math.Vec3.unit_z()
+    assert(same_vec(x.cross(y), z))
+    assert(same_vec(y.cross(z), x))
+    assert(same_vec(z.cross(x), y))
+    assert(same_vec(y.cross(x), z.negated()))
+    assert(same(x.dot(y), 0.0))
+    assert(same(x.dot(x), 1.0))
+}
+
+#[test]
+fn vec3_blends_and_bounds() {
+    a := math.Vec3 { x: 0.0, y: 10.0, z: -2.0 }
+    b := math.Vec3 { x: 4.0, y: 0.0, z: 2.0 }
+    assert(same_vec(a.lerp(b, 0.5), math.Vec3 { x: 2.0, y: 5.0, z: 0.0 }))
+    assert(same_vec(a.min(b), math.Vec3 { x: 0.0, y: 0.0, z: -2.0 }))
+    assert(same_vec(a.max(b), math.Vec3 { x: 4.0, y: 10.0, z: 2.0 }))
+    assert(same_vec(a.abs(), math.Vec3 { x: 0.0, y: 10.0, z: 2.0 }))
+    mid := a.add(b).scaled(0.5)
+    assert(same_vec(mid, a.lerp(b, 0.5)))
+}
+
+#[test]
+fn vec2_and_vec4_read_their_parts() {
+    p := math.Vec2 { x: 3.0, y: 4.0 }
+    assert(same(p.length(), 5.0))
+    assert(same(p.normalized().length(), 1.0))
+    assert(same(p.cross(math.Vec2 { x: 1.0, y: 0.0 }), -4.0))
+    assert(same(math.Vec2.zero().length(), 0.0))
+    v := math.Vec4 { x: 1.0, y: 2.0, z: 3.0, w: 2.0 }
+    assert(same(v.at(3), 2.0))
+    assert(same(v.xyz().z, 1.5))
+    assert(same(math.Vec4.from_vec3(math.Vec3.one(), 1.0).w, 1.0))
+    assert(same(math.Vec3.one().direction4().w, 0.0))
+}
+
+#[test]
+fn whole_number_vectors_carry_counts() {
+    size := math.UVec3.new(1920, 1080, 1)
+    group := math.IVec3.new(-1, 8, 0)
+    assert(size.x == 1920 && size.z == 1)
+    assert(group.x == -1 && group.y == 8)
+    assert(math.UVec3.zero().y == 0 && math.IVec3.zero().z == 0)
+}
+
+#[test]
+fn matrix_identity_changes_nothing() {
+    id := math.Mat4.identity()
+    assert(same_mat(id.mul(id), id))
+    assert(same_mat(id.transposed(), id))
+    assert(same_mat(math.Mat4.translate(math.Vec3 { x: 1.0, y: 2.0, z: 3.0 }).mul(id), math.Mat4.translate(math.Vec3 { x: 1.0, y: 2.0, z: 3.0 })))
+    assert(same(id.at(2, 2), 1.0))
+    assert(same(id.column(1).y, 1.0))
+    assert(same_mat(math.Mat4.zero(), math.Mat4.zero()))
+}
+
+#[test]
+fn points_take_a_translation_and_directions_do_not() {
+    moved := math.Mat4.translate(math.Vec3 { x: 10.0, y: 0.0, z: 0.0 })
+    assert(same_vec(moved.point(math.Vec3.one()), math.Vec3 { x: 11.0, y: 1.0, z: 1.0 }))
+    assert(same_vec(moved.direction(math.Vec3.one()), math.Vec3.one()))
+    scaled := math.Mat4.scaled_by(math.Vec3 { x: 2.0, y: 2.0, z: 2.0 })
+    assert(same_vec(scaled.point(math.Vec3.one()), math.Vec3.splat(2.0)))
+    assert(same_vec(scaled.direction(math.Vec3.one()), math.Vec3.splat(2.0)))
+}
+
+#[test]
+fn matrix_order_applies_the_right_hand_first() {
+    moved := math.Mat4.translate(math.Vec3 { x: 1.0, y: 0.0, z: 0.0 })
+    scaled := math.Mat4.scaled_by(math.Vec3.splat(2.0))
+    both := moved.mul(scaled)
+    assert(same_vec(both.point(math.Vec3.zero()), math.Vec3 { x: 1.0, y: 0.0, z: 0.0 }))
+    other := scaled.mul(moved)
+    assert(same_vec(other.point(math.Vec3.zero()), math.Vec3 { x: 2.0, y: 0.0, z: 0.0 }))
+}
+
+#[test]
+fn a_matrix_times_its_inverse_is_the_identity() {
+    node := math.Mat4.compose(math.Vec3 { x: 1.0, y: -2.0, z: 3.0 }, math.Quat.from_yaw(math.radians(37.0)), math.Vec3 { x: 2.0, y: 0.5, z: 1.25 })
+    match node.inverted() {
+        Some(back) => assert(same_mat(node.mul(back), math.Mat4.identity())),
+        None => assert(false),
+    }
+}
+
+#[test]
+fn a_flattened_matrix_has_no_inverse() {
+    flat := math.Mat4.scaled_by(math.Vec3 { x: 1.0, y: 0.0, z: 1.0 })
+    assert(flat.inverted().is_none())
+    assert(math.Mat4.zero().inverted().is_none())
+}
+
+#[test]
+fn perspective_put_the_near_plane_at_zero_depth() {
+    near: f32 = 0.1
+    far: f32 = 100.0
+    aspect: f32 = 2.0
+    fov := math.radians(90.0)
+    p := math.Mat4.perspective(fov, aspect, near, far)
+    front := p.project(math.Vec3 { x: 0.0, y: 0.0, z: -near }.point4())
+    assert(same(front.w, near))
+    assert(same(front.z, 0.0))
+    assert(same(front.x, 0.0))
+    assert(same(front.y, 0.0))
+    back := p.project(math.Vec3 { x: 0.0, y: 0.0, z: -far }.point4())
+    assert(same(back.z / back.w, 1.0))
+    middle := p.project(math.Vec3 { x: 0.0, y: 0.0, z: -(near + far) * 0.5 }.point4())
+    depth := middle.z / middle.w
+    assert(depth > 0.0 && depth < 1.0)
+}
+
+#[test]
+fn perspective_frames_the_view_frustum() {
+    near: f32 = 1.0
+    far: f32 = 10.0
+    aspect: f32 = 2.0
+    fov := math.radians(90.0)
+    p := math.Mat4.perspective(fov, aspect, near, far)
+    half_height := near * math.tan(fov * 0.5)
+    half_width := half_height * aspect
+    far_height := far * math.tan(fov * 0.5)
+    far_width := far_height * aspect
+    top := p.project(math.Vec3 { x: 0.0, y: half_height, z: -near }.point4())
+    assert(same(top.y / top.w, -1.0))
+    assert(same(top.x / top.w, 0.0))
+    right := p.project(math.Vec3 { x: half_width, y: 0.0, z: -near }.point4())
+    assert(same(right.x / right.w, 1.0))
+    corner := p.project(math.Vec3 { x: far_width, y: far_height, z: -far }.point4())
+    assert(same(corner.x / corner.w, 1.0))
+    assert(same(corner.y / corner.w, -1.0))
+    assert(same(corner.z / corner.w, 1.0))
+}
+
+#[test]
+fn look_at_looks_down_minus_z() {
+    view := math.Mat4.look_at(math.Vec3 { x: 0.0, y: 0.0, z: 5.0 }, math.Vec3.zero(), math.Vec3.unit_y())
+    ahead := view.point(math.Vec3.zero())
+    assert(same_vec(ahead, math.Vec3 { x: 0.0, y: 0.0, z: -5.0 }))
+    above := view.point(math.Vec3 { x: 0.0, y: 1.0, z: 5.0 })
+    assert(same(above.y, 1.0))
+    assert(same(above.x, 0.0))
+    behind := view.point(math.Vec3 { x: 0.0, y: 0.0, z: 10.0 })
+    assert(behind.z > 0.0)
+}
+
+#[test]
+fn look_at_survives_looking_straight_down() {
+    view := math.Mat4.look_at(math.Vec3 { x: 0.0, y: 10.0, z: 0.0 }, math.Vec3.zero(), math.Vec3.unit_y())
+    below := view.point(math.Vec3.zero())
+    assert(same(below.z, -10.0))
+    assert(same(below.y, 0.0))
+}
+
+#[test]
+fn compose_then_decompose_reads_back() {
+    pos := math.Vec3 { x: 2.0, y: -1.0, z: 7.5 }
+    rot := math.Quat.from_axis_angle(math.Vec3 { x: 0.3, y: 0.6, z: -0.7 }, math.radians(64.0))
+    scale := math.Vec3 { x: 1.5, y: 3.0, z: 0.25 }
+    read := math.Mat4.compose(pos, rot, scale).decompose()
+    assert(same_vec(read.0, pos))
+    assert(same_vec(read.2, scale))
+    assert(same_mat(rot.to_mat4(), read.1.to_mat4()))
+}
+
+#[test]
+fn a_quaternion_of_ninety_degrees_turns_x_into_y() {
+    quarter := math.Quat.from_axis_angle(math.Vec3.unit_z(), math.radians(90.0))
+    assert(same_vec(quarter.rotated(math.Vec3.unit_x()), math.Vec3.unit_y()))
+    assert(same_vec(quarter.rotated(math.Vec3.unit_z()), math.Vec3.unit_z()))
+    assert(same(quarter.length(), 1.0))
+}
+
+#[test]
+fn a_quaternion_matches_a_matrix_from_a_table() {
+    quarter := math.Quat.from_axis_angle(math.Vec3.unit_y(), math.radians(90.0))
+    expected := math.Mat4.zero()
+    expected.m[2] = -1.0
+    expected.m[5] = 1.0
+    expected.m[8] = 1.0
+    expected.m[15] = 1.0
+    assert(same_mat(quarter.to_mat4(), expected))
+}
+
+#[test]
+fn quaternions_compose_and_undo() {
+    a := math.Quat.from_yaw(math.radians(30.0))
+    b := math.Quat.from_pitch(math.radians(-50.0))
+    turned := a.mul(b)
+    forward := turned.rotated(math.Vec3.unit_x())
+    assert(same_vec(forward, a.rotated(b.rotated(math.Vec3.unit_x()))))
+    assert(same_vec(turned.inverted().rotated(forward), math.Vec3.unit_x()))
+}
+
+#[test]
+fn slerp_takes_the_short_way_round() {
+    a := math.Quat.identity()
+    b := math.Quat.from_yaw(math.radians(90.0))
+    assert(same_mat(a.slerp(b, 0.0).to_mat4(), a.to_mat4()))
+    assert(same_mat(a.slerp(b, 1.0).to_mat4(), b.to_mat4()))
+    half := a.slerp(b, 0.5)
+    assert(same(half.length(), 1.0))
+    assert(same(math.degrees(math.atan2(half.y, half.w)) * 2.0, 45.0))
+    backwards := b.negated()
+    assert(same_mat(a.slerp(backwards, 0.5).to_mat4(), a.slerp(b, 0.5).to_mat4()))
+    assert(same_mat(a.lerp(b, 0.0).to_mat4(), a.to_mat4()))
+}
+
+#[test]
+fn a_box_wraps_its_points() {
+    box := math.AABB.from_points(&[math.Vec3 { x: -1.0, y: 0.0, z: 2.0 }, math.Vec3 { x: 3.0, y: 4.0, z: -2.0 }, math.Vec3 { x: 0.0, y: 1.0, z: 0.0 }])
+    assert(same_vec(box.min, math.Vec3 { x: -1.0, y: 0.0, z: -2.0 }))
+    assert(same_vec(box.max, math.Vec3 { x: 3.0, y: 4.0, z: 2.0 }))
+    assert(same_vec(box.center(), math.Vec3 { x: 1.0, y: 2.0, z: 0.0 }))
+    assert(same_vec(box.extents(), math.Vec3 { x: 2.0, y: 2.0, z: 2.0 }))
+    assert(same_vec(box.size(), math.Vec3 { x: 4.0, y: 4.0, z: 4.0 }))
+    assert(!box.is_empty())
+    assert(math.AABB.empty().is_empty())
+}
+
+#[test]
+fn boxes_meet_or_do_not() {
+    a := math.AABB.from_center_extents(math.Vec3.zero(), math.Vec3.one())
+    b := math.AABB.from_center_extents(math.Vec3 { x: 2.0, y: 0.0, z: 0.0 }, math.Vec3.one())
+    far := math.AABB.from_center_extents(math.Vec3 { x: 9.0, y: 0.0, z: 0.0 }, math.Vec3.one())
+    assert(a.intersects(b))
+    assert(!a.intersects(far))
+    assert(a.merged(far).contains_point(math.Vec3 { x: 5.0, y: 0.0, z: 0.0 }))
+    assert(a.contains_point(math.Vec3.one()))
+    assert(!a.contains_point(math.Vec3.one().scaled(1.01)))
+    assert(a.grown(1.0).contains_point(math.Vec3 { x: 2.0, y: 0.0, z: 0.0 }))
+}
+
+#[test]
+fn a_ray_hits_a_box_where_the_slab_says() {
+    box := math.AABB.from_center_extents(math.Vec3.zero(), math.Vec3.one())
+    head_on := math.Ray.new(math.Vec3 { x: 0.0, y: 0.0, z: 10.0 }, math.Vec3 { x: 0.0, y: 0.0, z: -1.0 })
+    match box.ray_hit(head_on) {
+        Some(t) => assert(same(t, 9.0)),
+        None => assert(false),
+    }
+    inside := box.ray_hit(math.Ray.new(math.Vec3.zero(), math.Vec3.unit_x()))
+    match inside {
+        Some(t) => assert(same(t, 0.0)),
+        None => assert(false),
+    }
+    away := box.ray_hit(math.Ray.new(math.Vec3 { x: 0.0, y: 0.0, z: -10.0 }, math.Vec3.unit_z().negated()))
+    assert(away.is_none())
+    miss := box.ray_hit(math.Ray.new(math.Vec3 { x: 0.0, y: 50.0, z: 10.0 }, math.Vec3 { x: 0.0, y: 0.0, z: -1.0 }))
+    assert(miss.is_none())
+    grazing := box.ray_hit(math.Ray.new(math.Vec3 { x: 0.0, y: 1.0, z: 10.0 }, math.Vec3 { x: 0.0, y: 0.0, z: -1.0 }))
+    match grazing {
+        Some(t) => assert(same(t, 9.0)),
+        None => assert(false),
+    }
+    sideways := box.ray_hit(math.Ray.new(math.Vec3 { x: 5.0, y: 0.0, z: 3.0 }, math.Vec3.unit_x()))
+    assert(sideways.is_none())
+}
+
+#[test]
+fn a_sphere_wraps_a_box_and_a_ray_touches_it() {
+    box := math.AABB.from_center_extents(math.Vec3.zero(), math.Vec3.one())
+    sphere := math.Sphere.from_aabb(box)
+    assert(same(sphere.center.x, 0.0))
+    assert(same(sphere.radius, math.sqrt(3.0)))
+    assert(sphere.contains_point(math.Vec3.one()))
+    assert(!sphere.contains_point(math.Vec3.one().scaled(1.5)))
+    assert(sphere.intersects(math.Sphere.new(math.Vec3 { x: 1.0, y: 0.0, z: 0.0 }, 0.1)))
+    hit := sphere.ray_hit(math.Ray.new(math.Vec3 { x: 0.0, y: 0.0, z: 10.0 }, math.Vec3 { x: 0.0, y: 0.0, z: -1.0 }))
+    match hit {
+        Some(t) => assert(same(t, 10.0 - sphere.radius)),
+        None => assert(false),
+    }
+    inside := sphere.ray_hit(math.Ray.new(math.Vec3.zero(), math.Vec3.unit_x()))
+    match inside {
+        Some(t) => assert(same(t, 0.0)),
+        None => assert(false),
+    }
+    assert(sphere.ray_hit(math.Ray.new(math.Vec3 { x: 0.0, y: 50.0, z: 10.0 }, math.Vec3.unit_z())).is_none())
+}
+
+#[test]
+fn a_capsule_keeps_its_distance() {
+    capsule := math.Capsule.new(math.Vec3 { x: 0.0, y: -1.0, z: 0.0 }, math.Vec3 { x: 0.0, y: 1.0, z: 0.0 }, 0.5)
+    assert(capsule.contains_point(math.Vec3 { x: 0.4, y: 0.0, z: 0.0 }))
+    assert(!capsule.contains_point(math.Vec3 { x: 0.6, y: 0.0, z: 0.0 }))
+    assert(same(capsule.distance_to_point(math.Vec3 { x: 1.0, y: 0.0, z: 0.0 }), 0.5))
+    assert(same(capsule.closest_on_axis(math.Vec3 { x: 9.0, y: 2.0, z: 0.0 }).y, 1.0))
+    assert(same(capsule.distance_to_point(math.Vec3 { x: 0.0, y: 2.0, z: 0.0 }), 0.5))
+    hit := capsule.ray_hit(math.Ray.new(math.Vec3 { x: 0.0, y: 0.0, z: 10.0 }, math.Vec3 { x: 0.0, y: 0.0, z: -1.0 }))
+    match hit {
+        Some(t) => assert(same(t, 9.5)),
+        None => assert(false),
+    }
+    assert(capsule.ray_hit(math.Ray.new(math.Vec3 { x: 50.0, y: 0.0, z: 10.0 }, math.Vec3.unit_z())).is_none())
+    cap := capsule.ray_hit(math.Ray.new(math.Vec3 { x: 0.0, y: 20.0, z: 0.0 }, math.Vec3 { x: 0.0, y: -1.0, z: 0.0 }))
+    match cap {
+        Some(t) => assert(same(t, 18.5)),
+        None => assert(false),
+    }
+    stub := math.Capsule.new(math.Vec3.zero(), math.Vec3.zero(), 1.0)
+    assert(same(stub.closest_on_axis(math.Vec3 { x: 5.0, y: 0.0, z: 0.0 }).length(), 0.0))
+    match stub.ray_hit(math.Ray.new(math.Vec3 { x: 0.0, y: 0.0, z: 10.0 }, math.Vec3 { x: 0.0, y: 0.0, z: -1.0 })) {
+        Some(t) => assert(same(t, 9.0)),
+        None => assert(false),
+    }
+}
+
+#[test]
+fn colours_cross_between_srgb_and_linear() {
+    red := math.Color.from_srgb(255, 0, 0, 1.0)
+    assert(same(red.r, 1.0))
+    assert(same(red.g, 0.0))
+    assert(same(red.a, 1.0))
+    mid := math.Color.from_srgb(128, 128, 128, 1.0)
+    assert(same(mid.r, 0.21586))
+    back := mid.to_srgb()
+    assert(same(back.r, 128.0 / 255.0))
+    assert(same(math.srgb_to_linear(0.0), 0.0))
+    assert(same(math.srgb_to_linear(1.0), 1.0))
+    assert(same(math.linear_to_srgb(0.0), 0.0))
+    assert(same(math.linear_to_srgb(1.0), 1.0))
+    assert(math.srgb_to_linear(0.5) < 0.5)
+    tinted := math.Color.new(1.0, 0.0, 0.0, 1.0).with_alpha(0.5)
+    assert(same(tinted.a, 0.5))
+    assert(same(tinted.r, 1.0))
+    assert(same(math.Color.white().scaled(0.5).g, 0.5))
+    assert(same(math.Color.black().lerp(math.Color.white(), 0.5).b, 0.5))
+}
+
+#[test]
+fn the_matrix_bytes_are_the_uniform_bytes() {
+    id := math.Mat4.identity()
+    assert(same(id.m[0], 1.0))
+    assert(same(id.m[5], 1.0))
+    assert(same(id.m[15], 1.0))
+    moved := math.Mat4.translate(math.Vec3 { x: 4.0, y: 5.0, z: 6.0 })
+    assert(same(moved.m[12], 4.0))
+    assert(same(moved.m[13], 5.0))
+    assert(same(moved.m[14], 6.0))
+}

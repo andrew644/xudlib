@@ -1,0 +1,92 @@
+package main
+import "xud/math"
+
+struct Padded {
+    flag: u8,
+    centre: math.Vec3,
+    radius: f32,
+}
+
+struct PadVec2 {
+    lead: u8,
+    value: math.Vec2,
+}
+
+struct PadVec3 {
+    lead: u8,
+    value: math.Vec3,
+}
+
+struct PadVec4 {
+    lead: u8,
+    value: math.Vec4,
+}
+
+struct PadMat4 {
+    lead: u8,
+    value: math.Mat4,
+}
+
+struct PadColor {
+    lead: u8,
+    value: math.Color,
+}
+
+struct PadUVec3 {
+    lead: u8,
+    value: math.UVec3,
+}
+
+struct PadIVec3 {
+    lead: u8,
+    value: math.IVec3,
+}
+
+struct PadPadded {
+    lead: u8,
+    value: Padded,
+}
+
+fn between(lo: rawptr, hi: rawptr) -> i64 {
+    return (hi as i64) - (lo as i64)
+}
+
+fn row(name: string, size: i64, align: i64, offset: i64) {
+    println($"{name} {size} {align} {offset}")
+}
+
+fn main() {
+    pair2: [math.Vec2; 2] = [math.Vec2.zero(), math.Vec2.zero()]
+    v2 := math.Vec2.zero()
+    pad2 := PadVec2 { lead: 0, value: math.Vec2.zero() }
+    row("Vec2", between((&pair2[0]) as rawptr, (&pair2[1]) as rawptr), between((&pad2) as rawptr, (&pad2.value) as rawptr), between((&v2) as rawptr, (&v2.y) as rawptr))
+    pair3: [math.Vec3; 2] = [math.Vec3.zero(), math.Vec3.zero()]
+    v3 := math.Vec3.zero()
+    pad3 := PadVec3 { lead: 0, value: math.Vec3.zero() }
+    row("Vec3", between((&pair3[0]) as rawptr, (&pair3[1]) as rawptr), between((&pad3) as rawptr, (&pad3.value) as rawptr), between((&v3) as rawptr, (&v3.y) as rawptr))
+    pair4: [math.Vec4; 2] = [math.Vec4.zero(), math.Vec4.zero()]
+    v4 := math.Vec4.zero()
+    pad4 := PadVec4 { lead: 0, value: math.Vec4.zero() }
+    row("Vec4", between((&pair4[0]) as rawptr, (&pair4[1]) as rawptr), between((&pad4) as rawptr, (&pad4.value) as rawptr), between((&v4) as rawptr, (&v4.y) as rawptr))
+    pairm: [math.Mat4; 2] = [math.Mat4.identity(), math.Mat4.identity()]
+    m := math.Mat4.identity()
+    padm := PadMat4 { lead: 0, value: math.Mat4.identity() }
+    row("Mat4", between((&pairm[0]) as rawptr, (&pairm[1]) as rawptr), between((&padm) as rawptr, (&padm.value) as rawptr), between((&m) as rawptr, (&m.m[15]) as rawptr))
+    pairc: [math.Color; 2] = [math.Color.black(), math.Color.white()]
+    c := math.Color.black()
+    padc := PadColor { lead: 0, value: math.Color.black() }
+    row("Color", between((&pairc[0]) as rawptr, (&pairc[1]) as rawptr), between((&padc) as rawptr, (&padc.value) as rawptr), between((&c) as rawptr, (&c.a) as rawptr))
+    pairu: [math.UVec3; 2] = [math.UVec3.zero(), math.UVec3.zero()]
+    u := math.UVec3.zero()
+    padu := PadUVec3 { lead: 0, value: math.UVec3.zero() }
+    row("UVec3", between((&pairu[0]) as rawptr, (&pairu[1]) as rawptr), between((&padu) as rawptr, (&padu.value) as rawptr), between((&u) as rawptr, (&u.z) as rawptr))
+    pairi: [math.IVec3; 2] = [math.IVec3.zero(), math.IVec3.zero()]
+    i := math.IVec3.zero()
+    padi := PadIVec3 { lead: 0, value: math.IVec3.zero() }
+    row("IVec3", between((&pairi[0]) as rawptr, (&pairi[1]) as rawptr), between((&padi) as rawptr, (&padi.value) as rawptr), between((&i) as rawptr, (&i.z) as rawptr))
+    pairp: [Padded; 2] = [Padded { flag: 0, centre: math.Vec3.zero(), radius: 0.0 }, Padded { flag: 0, centre: math.Vec3.zero(), radius: 0.0 }]
+    p := Padded { flag: 0, centre: math.Vec3.zero(), radius: 0.0 }
+    padp := PadPadded { lead: 0, value: p }
+    row("Padded", between((&pairp[0]) as rawptr, (&pairp[1]) as rawptr), between((&padp) as rawptr, (&padp.value) as rawptr), between((&p) as rawptr, (&p.radius) as rawptr))
+    row("centre", 0, 0, between((&p) as rawptr, (&p.centre) as rawptr))
+}

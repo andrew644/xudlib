@@ -1,0 +1,25 @@
+# The §13.1 gate. Rings 1 and 2 — the ones that exist today — run through
+# tools/test.sh, so CI and a developer's shell check the same thing.
+#
+# The runner needs the toolchain the gate calls for: duxlang (built from
+# source against LLVM 23), glslangValidator, spirv-val and a C compiler.
+# That is a self-hosted machine, not a github-hosted one: see ADMIN.md.
+name: gate
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  gate:
+    runs-on: [self-hosted, xudlib]
+    env:
+      DUX_STDLIB: ${{ github.workspace }}/duxlang
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: duxc version
+        run: duxc version
+
+      - name: ring 1 + ring 2
+        run: tools/test.sh

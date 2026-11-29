@@ -1,0 +1,1117 @@
+#[link(name = "m")]
+extern "C" {
+    fn sinf(x: f32) -> f32
+    fn cosf(x: f32) -> f32
+    fn tanf(x: f32) -> f32
+    fn asinf(x: f32) -> f32
+    fn acosf(x: f32) -> f32
+    fn atan2f(y: f32, x: f32) -> f32
+    fn sqrtf(x: f32) -> f32
+    fn powf(x: f32, y: f32) -> f32
+    fn fabsf(x: f32) -> f32
+    fn floorf(x: f32) -> f32
+    fn ceilf(x: f32) -> f32
+}
+
+const PI: f32 = 3.14159265358979
+
+const TAU: f32 = 6.28318530717959
+
+const DEG_PER_RAD: f32 = 57.29577951308232
+
+const RAD_PER_DEG: f32 = 0.0174532925199433
+
+fn pi() -> f32 {
+    return PI
+}
+
+fn tau() -> f32 {
+    return TAU
+}
+
+fn radians(degrees: f32) -> f32 {
+    return degrees * RAD_PER_DEG
+}
+
+fn degrees(radians: f32) -> f32 {
+    return radians * DEG_PER_RAD
+}
+
+fn sin(radians: f32) -> f32 {
+    return sinf(radians)
+}
+
+fn cos(radians: f32) -> f32 {
+    return cosf(radians)
+}
+
+fn tan(radians: f32) -> f32 {
+    return tanf(radians)
+}
+
+fn asin(x: f32) -> f32 {
+    return asinf(clamp(x, -1.0, 1.0))
+}
+
+fn acos(x: f32) -> f32 {
+    return acosf(clamp(x, -1.0, 1.0))
+}
+
+fn atan2(y: f32, x: f32) -> f32 {
+    return atan2f(y, x)
+}
+
+fn sqrt(x: f32) -> f32 {
+    return sqrtf(x)
+}
+
+fn pow(x: f32, y: f32) -> f32 {
+    return powf(x, y)
+}
+
+fn exp2(x: f32) -> f32 {
+    return powf(2.0, x)
+}
+
+fn abs(x: f32) -> f32 {
+    return fabsf(x)
+}
+
+fn floor(x: f32) -> f32 {
+    return floorf(x)
+}
+
+fn ceil(x: f32) -> f32 {
+    return ceilf(x)
+}
+
+fn min(a: f32, b: f32) -> f32 {
+    if a < b {
+        return a
+    }
+    return b
+}
+
+fn max(a: f32, b: f32) -> f32 {
+    if a > b {
+        return a
+    }
+    return b
+}
+
+fn clamp(x: f32, low: f32, high: f32) -> f32 {
+    if x < low {
+        return low
+    }
+    if x > high {
+        return high
+    }
+    return x
+}
+
+fn clamp_i(x: i32, low: i32, high: i32) -> i32 {
+    if x < low {
+        return low
+    }
+    if x > high {
+        return high
+    }
+    return x
+}
+
+fn lerp(a: f32, b: f32, t: f32) -> f32 {
+    return a + (b - a) * t
+}
+
+fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+    if edge1 == edge0 {
+        return 0.0
+    }
+    t := clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+}
+
+fn wrap_angle(radians: f32) -> f32 {
+    folded := radians - tau() * floor(radians / tau() + 0.5)
+    return folded
+}
+
+fn approx(a: f32, b: f32, epsilon: f32) -> bool {
+    return fabsf(a - b) <= epsilon
+}
+
+fn approx_default(a: f32, b: f32) -> bool {
+    return approx(a, b, 0.0001)
+}
+
+struct Vec2 {
+    x: f32,
+    y: f32,
+}
+
+impl Vec2 {
+    fn zero() -> Vec2 {
+        return Vec2 { x: 0.0, y: 0.0 }
+    }
+
+    fn splat(v: f32) -> Vec2 {
+        return Vec2 { x: v, y: v }
+    }
+
+    fn add(self, o: Vec2) -> Vec2 {
+        return Vec2 { x: self.x + o.x, y: self.y + o.y }
+    }
+
+    fn sub(self, o: Vec2) -> Vec2 {
+        return Vec2 { x: self.x - o.x, y: self.y - o.y }
+    }
+
+    fn scaled(self, k: f32) -> Vec2 {
+        return Vec2 { x: self.x * k, y: self.y * k }
+    }
+
+    fn negated(self) -> Vec2 {
+        return Vec2 { x: -self.x, y: -self.y }
+    }
+
+    fn dot(self, o: Vec2) -> f32 {
+        return self.x * o.x + self.y * o.y
+    }
+
+    fn cross(self, o: Vec2) -> f32 {
+        return self.x * o.y - self.y * o.x
+    }
+
+    fn length_sq(self) -> f32 {
+        return self.dot(self)
+    }
+
+    fn length(self) -> f32 {
+        return sqrtf(self.length_sq())
+    }
+
+    fn distance(self, o: Vec2) -> f32 {
+        return self.sub(o).length()
+    }
+
+    fn normalized(self) -> Vec2 {
+        length := self.length()
+        if length == 0.0 {
+            return Vec2.zero()
+        }
+        return self.scaled(1.0 / length)
+    }
+
+    fn lerp(self, o: Vec2, t: f32) -> Vec2 {
+        return Vec2 { x: lerp(self.x, o.x, t), y: lerp(self.y, o.y, t) }
+    }
+}
+
+struct Vec3 {
+    x: f32,
+    y: f32,
+    z: f32,
+}
+
+impl Vec3 {
+    fn zero() -> Vec3 {
+        return Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    }
+
+    fn one() -> Vec3 {
+        return Vec3 { x: 1.0, y: 1.0, z: 1.0 }
+    }
+
+    fn splat(v: f32) -> Vec3 {
+        return Vec3 { x: v, y: v, z: v }
+    }
+
+    fn unit_x() -> Vec3 {
+        return Vec3 { x: 1.0, y: 0.0, z: 0.0 }
+    }
+
+    fn unit_y() -> Vec3 {
+        return Vec3 { x: 0.0, y: 1.0, z: 0.0 }
+    }
+
+    fn unit_z() -> Vec3 {
+        return Vec3 { x: 0.0, y: 0.0, z: 1.0 }
+    }
+
+    fn add(self, o: Vec3) -> Vec3 {
+        return Vec3 { x: self.x + o.x, y: self.y + o.y, z: self.z + o.z }
+    }
+
+    fn sub(self, o: Vec3) -> Vec3 {
+        return Vec3 { x: self.x - o.x, y: self.y - o.y, z: self.z - o.z }
+    }
+
+    fn scaled(self, k: f32) -> Vec3 {
+        return Vec3 { x: self.x * k, y: self.y * k, z: self.z * k }
+    }
+
+    fn hadamard(self, o: Vec3) -> Vec3 {
+        return Vec3 { x: self.x * o.x, y: self.y * o.y, z: self.z * o.z }
+    }
+
+    fn negated(self) -> Vec3 {
+        return Vec3 { x: -self.x, y: -self.y, z: -self.z }
+    }
+
+    fn dot(self, o: Vec3) -> f32 {
+        return self.x * o.x + self.y * o.y + self.z * o.z
+    }
+
+    fn cross(self, o: Vec3) -> Vec3 {
+        return Vec3 { x: self.y * o.z - self.z * o.y, y: self.z * o.x - self.x * o.z, z: self.x * o.y - self.y * o.x }
+    }
+
+    fn length_sq(self) -> f32 {
+        return self.dot(self)
+    }
+
+    fn length(self) -> f32 {
+        return sqrtf(self.length_sq())
+    }
+
+    fn distance(self, o: Vec3) -> f32 {
+        return self.sub(o).length()
+    }
+
+    fn distance_sq(self, o: Vec3) -> f32 {
+        return self.sub(o).length_sq()
+    }
+
+    fn normalized(self) -> Vec3 {
+        length := self.length()
+        if length == 0.0 {
+            return Vec3.zero()
+        }
+        return self.scaled(1.0 / length)
+    }
+
+    fn lerp(self, o: Vec3, t: f32) -> Vec3 {
+        return Vec3 { x: lerp(self.x, o.x, t), y: lerp(self.y, o.y, t), z: lerp(self.z, o.z, t) }
+    }
+
+    fn min(self, o: Vec3) -> Vec3 {
+        return Vec3 { x: min(self.x, o.x), y: min(self.y, o.y), z: min(self.z, o.z) }
+    }
+
+    fn max(self, o: Vec3) -> Vec3 {
+        return Vec3 { x: max(self.x, o.x), y: max(self.y, o.y), z: max(self.z, o.z) }
+    }
+
+    fn abs(self) -> Vec3 {
+        return Vec3 { x: fabsf(self.x), y: fabsf(self.y), z: fabsf(self.z) }
+    }
+
+    fn flattened(self) -> Vec3 {
+        return Vec3 { x: self.x, y: 0.0, z: self.z }
+    }
+
+    fn xy(self) -> Vec2 {
+        return Vec2 { x: self.x, y: self.y }
+    }
+
+    fn point4(self) -> Vec4 {
+        return Vec4.from_vec3(self, 1.0)
+    }
+
+    fn direction4(self) -> Vec4 {
+        return Vec4.from_vec3(self, 0.0)
+    }
+
+    fn at(self, i: i64) -> f32 {
+        if i == 0 {
+            return self.x
+        }
+        if i == 1 {
+            return self.y
+        }
+        return self.z
+    }
+}
+
+struct UVec3 {
+    x: u32,
+    y: u32,
+    z: u32,
+}
+
+impl UVec3 {
+    fn zero() -> UVec3 {
+        return UVec3 { x: 0, y: 0, z: 0 }
+    }
+
+    fn new(x: u32, y: u32, z: u32) -> UVec3 {
+        return UVec3 { x: x, y: y, z: z }
+    }
+}
+
+struct IVec3 {
+    x: i32,
+    y: i32,
+    z: i32,
+}
+
+impl IVec3 {
+    fn zero() -> IVec3 {
+        return IVec3 { x: 0, y: 0, z: 0 }
+    }
+
+    fn new(x: i32, y: i32, z: i32) -> IVec3 {
+        return IVec3 { x: x, y: y, z: z }
+    }
+}
+
+struct Vec4 {
+    x: f32,
+    y: f32,
+    z: f32,
+    w: f32,
+}
+
+impl Vec4 {
+    fn zero() -> Vec4 {
+        return Vec4 { x: 0.0, y: 0.0, z: 0.0, w: 0.0 }
+    }
+
+    fn from_vec3(v: Vec3, w: f32) -> Vec4 {
+        return Vec4 { x: v.x, y: v.y, z: v.z, w: w }
+    }
+
+    fn add(self, o: Vec4) -> Vec4 {
+        return Vec4 { x: self.x + o.x, y: self.y + o.y, z: self.z + o.z, w: self.w + o.w }
+    }
+
+    fn scaled(self, k: f32) -> Vec4 {
+        return Vec4 { x: self.x * k, y: self.y * k, z: self.z * k, w: self.w * k }
+    }
+
+    fn at(self, i: i64) -> f32 {
+        if i == 0 {
+            return self.x
+        }
+        if i == 1 {
+            return self.y
+        }
+        if i == 2 {
+            return self.z
+        }
+        return self.w
+    }
+
+    fn dot(self, o: Vec4) -> f32 {
+        return self.x * o.x + self.y * o.y + self.z * o.z + self.w * o.w
+    }
+
+    fn length(self) -> f32 {
+        return sqrtf(self.dot(self))
+    }
+
+    fn xyz(self) -> Vec3 {
+        if self.w == 0.0 {
+            return Vec3 { x: self.x, y: self.y, z: self.z }
+        }
+        return Vec3 { x: self.x / self.w, y: self.y / self.w, z: self.z / self.w }
+    }
+}
+
+struct Mat4 {
+    m: [f32; 16],
+}
+
+impl Mat4 {
+    fn identity() -> Mat4 {
+        return Mat4 { m: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0] }
+    }
+
+    fn zero() -> Mat4 {
+        return Mat4 { m: [0.0; 16] }
+    }
+
+    fn translate(to: Vec3) -> Mat4 {
+        out := Mat4.identity()
+        out.m[12] = to.x
+        out.m[13] = to.y
+        out.m[14] = to.z
+        return out
+    }
+
+    fn scaled_by(scale: Vec3) -> Mat4 {
+        out := Mat4.zero()
+        out.m[0] = scale.x
+        out.m[5] = scale.y
+        out.m[10] = scale.z
+        out.m[15] = 1.0
+        return out
+    }
+
+    fn at(self, r: i64, c: i64) -> f32 {
+        return self.m[c * 4 + r]
+    }
+
+    fn column(self, c: i64) -> Vec3 {
+        return Vec3 { x: self.m[c * 4], y: self.m[c * 4 + 1], z: self.m[c * 4 + 2] }
+    }
+
+    fn point(self, v: Vec3) -> Vec3 {
+        projected := self.project(Vec4.from_vec3(v, 1.0))
+        return projected.xyz()
+    }
+
+    fn direction(self, v: Vec3) -> Vec3 {
+        projected := self.project(Vec4.from_vec3(v, 0.0))
+        return Vec3 { x: projected.x, y: projected.y, z: projected.z }
+    }
+
+    fn project(self, v: Vec4) -> Vec4 {
+        out := Vec4.zero()
+        for c in 0..4 {
+            column := v.at(c)
+            out.x += self.m[c * 4] * column
+            out.y += self.m[c * 4 + 1] * column
+            out.z += self.m[c * 4 + 2] * column
+            out.w += self.m[c * 4 + 3] * column
+        }
+        return out
+    }
+
+    fn mul(self, o: Mat4) -> Mat4 {
+        out := Mat4.zero()
+        for c in 0..4 {
+            for r in 0..4 {
+                sum: f32 = 0.0
+                for k in 0..4 {
+                    sum += self.at(r, k) * o.at(k, c)
+                }
+                out.m[c * 4 + r] = sum
+            }
+        }
+        return out
+    }
+
+    fn transposed(self) -> Mat4 {
+        out := Mat4.zero()
+        for c in 0..4 {
+            for r in 0..4 {
+                out.m[r * 4 + c] = self.at(r, c)
+            }
+        }
+        return out
+    }
+
+    fn inverted(self) -> Option<Mat4> {
+        inv: [f32; 16] = [0.0; 16]
+        a := self.m
+        inv[0] = a[5] * a[10] * a[15] - a[5] * a[11] * a[14] - a[9] * a[6] * a[15] + a[9] * a[7] * a[14] + a[13] * a[6] * a[11] - a[13] * a[7] * a[10]
+        inv[4] = -a[4] * a[10] * a[15] + a[4] * a[11] * a[14] + a[8] * a[6] * a[15] - a[8] * a[7] * a[14] - a[12] * a[6] * a[11] + a[12] * a[7] * a[10]
+        inv[8] = a[4] * a[9] * a[15] - a[4] * a[11] * a[13] - a[8] * a[5] * a[15] + a[8] * a[7] * a[13] + a[12] * a[5] * a[11] - a[12] * a[7] * a[9]
+        inv[12] = -a[4] * a[9] * a[14] + a[4] * a[10] * a[13] + a[8] * a[5] * a[14] - a[8] * a[6] * a[13] - a[12] * a[5] * a[10] + a[12] * a[6] * a[9]
+        inv[1] = -a[1] * a[10] * a[15] + a[1] * a[11] * a[14] + a[9] * a[2] * a[15] - a[9] * a[3] * a[14] - a[13] * a[2] * a[11] + a[13] * a[3] * a[10]
+        inv[5] = a[0] * a[10] * a[15] - a[0] * a[11] * a[14] - a[8] * a[2] * a[15] + a[8] * a[3] * a[14] + a[12] * a[2] * a[11] - a[12] * a[3] * a[10]
+        inv[9] = -a[0] * a[9] * a[15] + a[0] * a[11] * a[13] + a[8] * a[1] * a[15] - a[8] * a[3] * a[13] - a[12] * a[1] * a[11] + a[12] * a[3] * a[9]
+        inv[13] = a[0] * a[9] * a[14] - a[0] * a[10] * a[13] - a[8] * a[1] * a[14] + a[8] * a[2] * a[13] + a[12] * a[1] * a[10] - a[12] * a[2] * a[9]
+        inv[2] = a[1] * a[6] * a[15] - a[1] * a[7] * a[14] - a[5] * a[2] * a[15] + a[5] * a[3] * a[14] + a[13] * a[2] * a[7] - a[13] * a[3] * a[6]
+        inv[6] = -a[0] * a[6] * a[15] + a[0] * a[7] * a[14] + a[4] * a[2] * a[15] - a[4] * a[3] * a[14] - a[12] * a[2] * a[7] + a[12] * a[3] * a[6]
+        inv[10] = a[0] * a[5] * a[15] - a[0] * a[7] * a[13] - a[4] * a[1] * a[15] + a[4] * a[3] * a[13] + a[12] * a[1] * a[7] - a[12] * a[3] * a[5]
+        inv[14] = -a[0] * a[5] * a[14] + a[0] * a[6] * a[13] + a[4] * a[1] * a[14] - a[4] * a[2] * a[13] - a[12] * a[1] * a[6] + a[12] * a[2] * a[5]
+        inv[3] = -a[1] * a[6] * a[11] + a[1] * a[7] * a[10] + a[5] * a[2] * a[11] - a[5] * a[3] * a[10] - a[9] * a[2] * a[7] + a[9] * a[3] * a[6]
+        inv[7] = a[0] * a[6] * a[11] - a[0] * a[7] * a[10] - a[4] * a[2] * a[11] + a[4] * a[3] * a[10] + a[8] * a[2] * a[7] - a[8] * a[3] * a[6]
+        inv[11] = -a[0] * a[5] * a[11] + a[0] * a[7] * a[9] + a[4] * a[1] * a[11] - a[4] * a[3] * a[9] - a[8] * a[1] * a[7] + a[8] * a[3] * a[5]
+        inv[15] = a[0] * a[5] * a[10] - a[0] * a[6] * a[9] - a[4] * a[1] * a[10] + a[4] * a[2] * a[9] + a[8] * a[1] * a[6] - a[8] * a[2] * a[5]
+        det := a[0] * inv[0] + a[1] * inv[4] + a[2] * inv[8] + a[3] * inv[12]
+        if det == 0.0 {
+            return None
+        }
+        one_over := 1.0 / det
+        out := Mat4.zero()
+        for i in 0..16 {
+            out.m[i] = inv[i] * one_over
+        }
+        return Some(out)
+    }
+
+    fn perspective(fov_y: f32, aspect: f32, near: f32, far: f32) -> Mat4 {
+        f := 1.0 / tanf(fov_y * 0.5)
+        out := Mat4.zero()
+        out.m[0] = f / aspect
+        out.m[5] = -f
+        out.m[10] = far / (near - far)
+        out.m[11] = -1.0
+        out.m[14] = near * far / (near - far)
+        return out
+    }
+
+    fn look_at(eye: Vec3, target: Vec3, up: Vec3) -> Mat4 {
+        forward := target.sub(eye).normalized()
+        side := forward.cross(up).normalized()
+        if side.length_sq() == 0.0 {
+            side = forward.cross(level_axis(forward)).normalized()
+        }
+        north := side.cross(forward)
+        out := Mat4.identity()
+        out.m[0] = side.x
+        out.m[4] = side.y
+        out.m[8] = side.z
+        out.m[1] = north.x
+        out.m[5] = north.y
+        out.m[9] = north.z
+        back := forward.negated()
+        out.m[2] = back.x
+        out.m[6] = back.y
+        out.m[10] = back.z
+        out.m[12] = -side.dot(eye)
+        out.m[13] = -north.dot(eye)
+        out.m[14] = -back.dot(eye)
+        return out
+    }
+
+    fn compose(pos: Vec3, rot: Quat, scale: Vec3) -> Mat4 {
+        return Mat4.translate(pos).mul(rot.to_mat4()).mul(Mat4.scaled_by(scale))
+    }
+
+    fn decompose(self) -> (Vec3, Quat, Vec3) {
+        pos := self.column(3)
+        sx := Vec3 { x: self.at(0, 0), y: self.at(1, 0), z: self.at(2, 0) }.length()
+        sy := Vec3 { x: self.at(0, 1), y: self.at(1, 1), z: self.at(2, 1) }.length()
+        sz := Vec3 { x: self.at(0, 2), y: self.at(1, 2), z: self.at(2, 2) }.length()
+        scale := Vec3 { x: sx, y: sy, z: sz }
+        if self.determinant() < 0.0 {
+            scale.x = -scale.x
+        }
+        rot := Quat.from_mat4(self, scale)
+        return (pos, rot, scale)
+    }
+
+    fn determinant(self) -> f32 {
+        total: f32 = 0.0
+        for c in 0..4 {
+            minor := cofactor3(self, 0, c)
+            if c % 2 == 0 {
+                total += self.at(0, c) * minor
+            } else {
+                total -= self.at(0, c) * minor
+            }
+        }
+        return total
+    }
+}
+
+struct Quat {
+    x: f32,
+    y: f32,
+    z: f32,
+    w: f32,
+}
+
+impl Quat {
+    fn identity() -> Quat {
+        return Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+    }
+
+    fn from_axis_angle(axis: Vec3, angle: f32) -> Quat {
+        unit := axis.normalized()
+        half := angle * 0.5
+        s := sinf(half)
+        return Quat { x: unit.x * s, y: unit.y * s, z: unit.z * s, w: cosf(half) }
+    }
+
+    fn from_pitch(angle: f32) -> Quat {
+        return Quat.from_axis_angle(Vec3.unit_x(), angle)
+    }
+
+    fn from_yaw(angle: f32) -> Quat {
+        return Quat.from_axis_angle(Vec3.unit_y(), angle)
+    }
+
+    fn from_roll(angle: f32) -> Quat {
+        return Quat.from_axis_angle(Vec3.unit_z(), angle)
+    }
+
+    fn from_mat4(m: Mat4, scale: Vec3) -> Quat {
+        rx := m.column(0).scaled(1.0 / safe_length(scale.x))
+        ry := m.column(1).scaled(1.0 / safe_length(scale.y))
+        rz := m.column(2).scaled(1.0 / safe_length(scale.z))
+        trace := rx.x + ry.y + rz.z
+        if trace > 0.0 {
+            s := sqrtf(trace + 1.0) * 2.0
+            return Quat { x: (ry.z - rz.y) / s, y: (rz.x - rx.z) / s, z: (rx.y - ry.x) / s, w: 0.25 * s }
+        }
+        if rx.x > ry.y && rx.x > rz.z {
+            s := sqrtf(1.0 + rx.x - ry.y - rz.z) * 2.0
+            return Quat { x: 0.25 * s, y: (ry.x + rx.y) / s, z: (rz.x + rx.z) / s, w: (ry.z - rz.y) / s }
+        }
+        if ry.y > rz.z {
+            s := sqrtf(1.0 + ry.y - rx.x - rz.z) * 2.0
+            return Quat { x: (ry.x + rx.y) / s, y: 0.25 * s, z: (rz.y + ry.z) / s, w: (rz.x - rx.z) / s }
+        }
+        s := sqrtf(1.0 + rz.z - rx.x - ry.y) * 2.0
+        return Quat { x: (rz.x + rx.z) / s, y: (rz.y + ry.z) / s, z: 0.25 * s, w: (rx.y - ry.x) / s }
+    }
+
+    fn to_mat4(self) -> Mat4 {
+        q := self.normalized()
+        xx := q.x * q.x
+        yy := q.y * q.y
+        zz := q.z * q.z
+        xy := q.x * q.y
+        xz := q.x * q.z
+        yz := q.y * q.z
+        wx := q.w * q.x
+        wy := q.w * q.y
+        wz := q.w * q.z
+        out := Mat4.zero()
+        out.m[0] = 1.0 - 2.0 * (yy + zz)
+        out.m[1] = 2.0 * (xy + wz)
+        out.m[2] = 2.0 * (xz - wy)
+        out.m[4] = 2.0 * (xy - wz)
+        out.m[5] = 1.0 - 2.0 * (xx + zz)
+        out.m[6] = 2.0 * (yz + wx)
+        out.m[8] = 2.0 * (xz + wy)
+        out.m[9] = 2.0 * (yz - wx)
+        out.m[10] = 1.0 - 2.0 * (xx + yy)
+        out.m[15] = 1.0
+        return out
+    }
+
+    fn mul(self, o: Quat) -> Quat {
+        return Quat { x: self.w * o.x + self.x * o.w + self.y * o.z - self.z * o.y, y: self.w * o.y + self.y * o.w + self.z * o.x - self.x * o.z, z: self.w * o.z + self.z * o.w + self.x * o.y - self.y * o.x, w: self.w * o.w - self.x * o.x - self.y * o.y - self.z * o.z }
+    }
+
+    fn dot(self, o: Quat) -> f32 {
+        return self.x * o.x + self.y * o.y + self.z * o.z + self.w * o.w
+    }
+
+    fn length(self) -> f32 {
+        return sqrtf(self.dot(self))
+    }
+
+    fn normalized(self) -> Quat {
+        length := self.length()
+        if length == 0.0 {
+            return Quat.identity()
+        }
+        one_over := 1.0 / length
+        return Quat { x: self.x * one_over, y: self.y * one_over, z: self.z * one_over, w: self.w * one_over }
+    }
+
+    fn inverted(self) -> Quat {
+        return Quat { x: -self.x, y: -self.y, z: -self.z, w: self.w }
+    }
+
+    fn rotated(self, v: Vec3) -> Vec3 {
+        return self.to_mat4().direction(v)
+    }
+
+    fn slerp(self, o: Quat, t: f32) -> Quat {
+        a := self
+        b := o
+        d := a.dot(b)
+        if d < 0.0 {
+            b = b.negated()
+            d = -d
+        }
+        if d > 0.9995 {
+            return a.lerp(b, t)
+        }
+        theta := acosf(clamp(d, -1.0, 1.0))
+        s := sqrtf(1.0 - d * d)
+        if s < 0.0001 {
+            return a.lerp(b, t)
+        }
+        wa := sinf((1.0 - t) * theta) / s
+        wb := sinf(t * theta) / s
+        return Quat { x: a.x * wa + b.x * wb, y: a.y * wa + b.y * wb, z: a.z * wa + b.z * wb, w: a.w * wa + b.w * wb }.normalized()
+    }
+
+    fn lerp(self, o: Quat, t: f32) -> Quat {
+        b := o
+        if self.dot(b) < 0.0 {
+            b = b.negated()
+        }
+        return Quat { x: lerp(self.x, b.x, t), y: lerp(self.y, b.y, t), z: lerp(self.z, b.z, t), w: lerp(self.w, b.w, t) }.normalized()
+    }
+
+    fn negated(self) -> Quat {
+        return Quat { x: -self.x, y: -self.y, z: -self.z, w: -self.w }
+    }
+}
+
+fn safe_length(length: f32) -> f32 {
+    if length == 0.0 {
+        return 1.0
+    }
+    return length
+}
+
+struct Ray {
+    origin: Vec3,
+    direction: Vec3,
+}
+
+impl Ray {
+    fn new(origin: Vec3, direction: Vec3) -> Ray {
+        return Ray { origin: origin, direction: direction.normalized() }
+    }
+
+    fn point_at(self, t: f32) -> Vec3 {
+        return self.origin.add(self.direction.scaled(t))
+    }
+}
+
+struct AABB {
+    min: Vec3,
+    max: Vec3,
+}
+
+const F32_MAX: f32 = 340282347000000000000000000000000000000.0
+
+impl AABB {
+    fn empty() -> AABB {
+        return AABB { min: Vec3.splat(F32_MAX), max: Vec3.splat(-F32_MAX) }
+    }
+
+    fn new(min: Vec3, max: Vec3) -> AABB {
+        return AABB { min: min, max: max }
+    }
+
+    fn from_center_extents(center: Vec3, extents: Vec3) -> AABB {
+        return AABB { min: center.sub(extents), max: center.add(extents) }
+    }
+
+    fn from_points(points: []Vec3) -> AABB {
+        out := AABB.empty()
+        for p in points {
+            out.include(p)
+        }
+        return out
+    }
+
+    fn include(self: *AABB, p: Vec3) {
+        if p.x < self.min.x {
+            self.min.x = p.x
+        }
+        if p.y < self.min.y {
+            self.min.y = p.y
+        }
+        if p.z < self.min.z {
+            self.min.z = p.z
+        }
+        if p.x > self.max.x {
+            self.max.x = p.x
+        }
+        if p.y > self.max.y {
+            self.max.y = p.y
+        }
+        if p.z > self.max.z {
+            self.max.z = p.z
+        }
+    }
+
+    fn center(self) -> Vec3 {
+        return Vec3 { x: (self.min.x + self.max.x) * 0.5, y: (self.min.y + self.max.y) * 0.5, z: (self.min.z + self.max.z) * 0.5 }
+    }
+
+    fn extents(self) -> Vec3 {
+        return Vec3 { x: (self.max.x - self.min.x) * 0.5, y: (self.max.y - self.min.y) * 0.5, z: (self.max.z - self.min.z) * 0.5 }
+    }
+
+    fn size(self) -> Vec3 {
+        return self.max.sub(self.min)
+    }
+
+    fn merged(self, o: AABB) -> AABB {
+        return AABB { min: self.min.min(o.min), max: self.max.max(o.max) }
+    }
+
+    fn is_empty(self) -> bool {
+        return self.min.x > self.max.x || self.min.y > self.max.y || self.min.z > self.max.z
+    }
+
+    fn contains_point(self, p: Vec3) -> bool {
+        return p.x >= self.min.x && p.x <= self.max.x && p.y >= self.min.y && p.y <= self.max.y && p.z >= self.min.z && p.z <= self.max.z
+    }
+
+    fn intersects(self, o: AABB) -> bool {
+        return self.min.x <= o.max.x && self.max.x >= o.min.x && self.min.y <= o.max.y && self.max.y >= o.min.y && self.min.z <= o.max.z && self.max.z >= o.min.z
+    }
+
+    fn ray_hit(self, ray: Ray) -> Option<f32> {
+        tmin := -F32_MAX
+        tmax := F32_MAX
+        for i in 0..3 {
+            face := ray.direction.at(i)
+            lo := self.min.at(i)
+            hi := self.max.at(i)
+            if face == 0.0 {
+                if ray.origin.at(i) < lo || ray.origin.at(i) > hi {
+                    return None
+                }
+                continue
+            }
+            one_over := 1.0 / face
+            enter := (lo - ray.origin.at(i)) * one_over
+            leave := (hi - ray.origin.at(i)) * one_over
+            if enter > leave {
+                hold := enter
+                enter = leave
+                leave = hold
+            }
+            if enter > tmin {
+                tmin = enter
+            }
+            if leave < tmax {
+                tmax = leave
+            }
+            if tmin > tmax {
+                return None
+            }
+        }
+        if tmax < 0.0 {
+            return None
+        }
+        if tmin < 0.0 {
+            return Some(0.0)
+        }
+        return Some(tmin)
+    }
+
+    fn grown(self, radius: f32) -> AABB {
+        pad := Vec3.splat(radius)
+        return AABB { min: self.min.sub(pad), max: self.max.add(pad) }
+    }
+}
+
+struct Sphere {
+    center: Vec3,
+    radius: f32,
+}
+
+impl Sphere {
+    fn new(center: Vec3, radius: f32) -> Sphere {
+        return Sphere { center: center, radius: radius }
+    }
+
+    fn from_aabb(box: AABB) -> Sphere {
+        center := box.center()
+        return Sphere { center: center, radius: box.max.sub(center).length() }
+    }
+
+    fn contains_point(self, p: Vec3) -> bool {
+        return self.center.distance(p) <= self.radius
+    }
+
+    fn intersects(self, o: Sphere) -> bool {
+        reach := self.radius + o.radius
+        return self.center.distance_sq(o.center) <= reach * reach
+    }
+
+    fn distance_sq_to(self, p: Vec3) -> f32 {
+        return self.center.sub(p).length_sq()
+    }
+
+    fn ray_hit(self, ray: Ray) -> Option<f32> {
+        to_center := self.center.sub(ray.origin)
+        along := to_center.dot(ray.direction)
+        squared := to_center.length_sq() - along * along
+        reach := self.radius * self.radius
+        if squared > reach {
+            return None
+        }
+        half := sqrtf(reach - squared)
+        enter := along - half
+        if enter < 0.0 {
+            return Some(0.0)
+        }
+        return Some(enter)
+    }
+}
+
+struct Capsule {
+    a: Vec3,
+    b: Vec3,
+    radius: f32,
+}
+
+impl Capsule {
+    fn new(a: Vec3, b: Vec3, radius: f32) -> Capsule {
+        return Capsule { a: a, b: b, radius: radius }
+    }
+
+    fn closest_on_axis(self, p: Vec3) -> Vec3 {
+        axis := self.b.sub(self.a)
+        span := axis.length_sq()
+        if span == 0.0 {
+            return self.a
+        }
+        t := clamp(p.sub(self.a).dot(axis) / span, 0.0, 1.0)
+        return self.a.add(axis.scaled(t))
+    }
+
+    fn contains_point(self, p: Vec3) -> bool {
+        return self.closest_on_axis(p).distance(p) <= self.radius
+    }
+
+    fn distance_to_point(self, p: Vec3) -> f32 {
+        return self.closest_on_axis(p).distance(p) - self.radius
+    }
+
+    fn ray_hit(self, ray: Ray) -> Option<f32> {
+        axis := self.b.sub(self.a)
+        length := axis.length()
+        if length == 0.0 {
+            return Sphere { center: self.a, radius: self.radius }.ray_hit(ray)
+        }
+        up := axis.scaled(1.0 / length)
+        best: f32 = F32_MAX
+        found := false
+        to_a := ray.origin.sub(self.a)
+        radial := ray.direction.dot(up)
+        off_origin := to_a.sub(up.scaled(to_a.dot(up)))
+        off_direction := ray.direction.sub(up.scaled(radial))
+        wall: f32 = off_direction.length_sq()
+        if wall > 0.0 {
+            twice := 2.0 * off_origin.dot(off_direction)
+            near := off_origin.length_sq() - self.radius * self.radius
+            disc := twice * twice - 4.0 * wall * near
+            if disc >= 0.0 {
+                root := sqrtf(disc)
+                for sign in 0..2 {
+                    k := -root
+                    if sign == 1 {
+                        k = root
+                    }
+                    t := (-twice + k) / (2.0 * wall)
+                    if t < 0.0 {
+                        continue
+                    }
+                    along := to_a.add(off_direction.scaled(t)).dot(up)
+                    if along < 0.0 || along > length {
+                        continue
+                    }
+                    if !found || t < best {
+                        best = t
+                        found = true
+                    }
+                }
+            }
+        }
+        for end in 0..2 {
+            center := self.a
+            if end == 1 {
+                center = self.b
+            }
+            cap := Sphere { center: center, radius: self.radius }.ray_hit(ray)
+            match cap {
+                Some(t) => {
+                    if !found || t < best {
+                        best = t
+                        found = true
+                    }
+                },
+                None => {
+                },
+            }
+        }
+        if !found {
+            return None
+        }
+        return Some(best)
+    }
+}
+
+struct Color {
+    r: f32,
+    g: f32,
+    b: f32,
+    a: f32,
+}
+
+impl Color {
+    fn new(r: f32, g: f32, b: f32, a: f32) -> Color {
+        return Color { r: r, g: g, b: b, a: a }
+    }
+
+    fn black() -> Color {
+        return Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }
+    }
+
+    fn white() -> Color {
+        return Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
+    }
+
+    fn from_srgb(red: u8, green: u8, blue: u8, alpha: f32) -> Color {
+        return Color { r: srgb_to_linear(red as f32 / 255.0), g: srgb_to_linear(green as f32 / 255.0), b: srgb_to_linear(blue as f32 / 255.0), a: alpha }
+    }
+
+    fn to_srgb(self) -> Color {
+        return Color { r: linear_to_srgb(self.r), g: linear_to_srgb(self.g), b: linear_to_srgb(self.b), a: self.a }
+    }
+
+    fn to_linear(self) -> Color {
+        return Color { r: srgb_to_linear(self.r), g: srgb_to_linear(self.g), b: srgb_to_linear(self.b), a: self.a }
+    }
+
+    fn with_alpha(self, alpha: f32) -> Color {
+        return Color { r: self.r, g: self.g, b: self.b, a: alpha }
+    }
+
+    fn scaled(self, k: f32) -> Color {
+        return Color { r: self.r * k, g: self.g * k, b: self.b * k, a: self.a }
+    }
+
+    fn lerp(self, o: Color, t: f32) -> Color {
+        return Color { r: lerp(self.r, o.r, t), g: lerp(self.g, o.g, t), b: lerp(self.b, o.b, t), a: lerp(self.a, o.a, t) }
+    }
+}
+
+fn srgb_to_linear(channel: f32) -> f32 {
+    c := clamp(channel, 0.0, 1.0)
+    if c <= 0.04045 {
+        return c / 12.92
+    }
+    return powf((c + 0.055) / 1.055, 2.4)
+}
+
+fn linear_to_srgb(channel: f32) -> f32 {
+    c := clamp(channel, 0.0, 1.0)
+    if c <= 0.0031308 {
+        return c * 12.92
+    }
+    inverse_gamma: f32 = 1.0 / 2.4
+    return 1.055 * powf(c, inverse_gamma) - 0.055
+}
+
+fn cofactor3(m: Mat4, r: i64, c: i64) -> f32 {
+    minor: [f32; 9] = [0.0; 9]
+    at := 0
+    for column in 0..4 {
+        if column == c {
+            continue
+        }
+        for row in 0..4 {
+            if row == r {
+                continue
+            }
+            minor[at] = m.at(row, column)
+            at += 1
+        }
+    }
+    return minor[0] * (minor[4] * minor[8] - minor[5] * minor[7]) - minor[1] * (minor[3] * minor[8] - minor[5] * minor[6]) + minor[2] * (minor[3] * minor[7] - minor[4] * minor[6])
+}
+
+fn level_axis(forward: Vec3) -> Vec3 {
+    flat := forward.abs()
+    if flat.x > flat.y {
+        if flat.x > flat.z {
+            return Vec3.unit_y()
+        }
+        return Vec3.unit_y()
+    }
+    if flat.y > flat.z {
+        return Vec3.unit_x()
+    }
+    return Vec3.unit_x()
+}
