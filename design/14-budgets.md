@@ -1,0 +1,29 @@
+# xudlib design · §14 Budgets (so "powerful" means something)
+
+> Split design document. Index, rulings and the §-map: [DESIGN.md](../DESIGN.md). This file holds **§14**.
+
+## 14. Budgets (so "powerful" means something)
+
+Numbers to hold in review, measured where this box can measure (headless, llvmpipe = correctness
+only) and on real hardware later (`ADMIN.md`).
+
+| Budget | v1 target | How it is checked |
+|---|---|---|
+| Door-1 CPU per frame, 2 000 visible objects | < 1.5 ms | `g.stats()` CPU ms in an example that spawns 2 000 nodes |
+| Draw calls | ≤ 1 per `(pipeline, vbo, material)` run; a 2 000-cube static scene ≤ 8 | `stats().draws` |
+| Pipelines | 0 created after frame 3 of any example | `stats().pipelines_created_this_frame` |
+| Per-frame host allocations | 0 outside the frame arena | debug counter on the persistent allocator |
+| `vkCmd*` calls per frame, 1 000 draws | ≤ 1 000 binds + 1 000 draws + one barrier per pass transition | debug counters, overlay |
+| Staging bytes per frame | ≤ 8 MiB steady state, and 0 in a steady scene | `stats().staging` |
+| Texture upload, 1024² RGBA with mips | ≤ 6 ms including `vkCmdGenerateMipmaps` | timing in the load path |
+| Engine binary (release, with the SPIR-V table) | ≤ 1.5 MiB | CI size check |
+| Startup to first frame, warm cache | ≤ 150 ms | harness timestamp |
+| Shader variants | ≤ 24 pipelines warm for the example set | `xud-inspect` pipeline cache dump |
+
+The three that shape design decisions are already visible above: the pipeline budget is why the
+vertex layout is frozen (§8.10) and specialisation constants exist (§8.11); the allocation budget
+is why the frame arena exists (§4.2); the draw-call budget is why instancing is in §10.3 rather
+than "later".
+
+---
+
