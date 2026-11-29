@@ -27,9 +27,9 @@ C-interop and expression surface — narrow, well-specified, and each one testab
 suite without a GPU.
 
 **The M0 order**, which is a dependency order and not a preference: ~~**L-1 → L-2 → L-9(the
-bug) → L-5 → L-3 → L-13 → L-4**~~ **→ L-8 → L-6 → L-10 → L-11**, and then M1 starts. L-1 landed
-on 2026-11-29 and L-2, L-9, L-5, L-3, L-13 and L-4 the same day, so the order now opens at L-8
-(the stdlib modules a real program imports).
+bug) → L-5 → L-3 → L-13 → L-4 → L-8**~~ **→ L-6 → L-10 → L-11**, and then M1 starts. L-1 landed
+on 2026-11-29 and L-2, L-9, L-5, L-3, L-13, L-4 and L-8 the same day, so the order now opens at
+L-6 (the layout attributes), with only the diagnostics work between here and M1.
 
 **The cut line.** L-7 (SIMD) and L-12 (operator overloading) are **not** in M0: §14's budgets are
 met scalar, §6 argues method style reads better in game code, and either one turns a prerequisite
