@@ -4,6 +4,7 @@
 // tests and the render tools drive it; the windowed path joins later.
 
 import "src/gfx/core"
+import "src/vk/instance"
 import "src/vk/error"
 import "src/load/png"
 
@@ -51,6 +52,10 @@ pub fn draw(renderer: *Renderer, made: *Frame) -> Result<(), error.Error> {
 
 pub fn pixels(renderer: *Renderer, made: *Frame) -> Result<[]u8, error.Error> {
     return core.read((*renderer).inner, (*made).target)
+}
+
+pub fn validation_messages(renderer: *Renderer) -> u32 {
+    return instance.validation_count()
 }
 
 pub fn save_png(made: *Frame, path: string, rgba: []u8) -> bool {

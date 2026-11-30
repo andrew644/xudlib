@@ -40,6 +40,7 @@ fn main() {
     assert(byte_at(shot, 2) > 200)
     saved := gfx.save_png(&scene, "out/triangle.png", shot)
     assert(saved)
+    assert(gfx.validation_messages(&renderer) == 0)
     del(shot)
     gfx.destroy_frame(&renderer, &scene)
     gfx.destroy(&renderer)

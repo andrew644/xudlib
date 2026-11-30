@@ -4,7 +4,25 @@ import "src/vk/fns"
 
 pub struct Instance {
     handle: rawptr,
+    messenger: rawptr,
     fns: fns.InstanceFns,
+}
+
+global messages: u32 = 0
+
+#[no_context]
+fn tally(
+    flags: c_uint,
+    kind: c_uint,
+    data: Option<*raw.vk.VkDebugUtilsMessengerCallbackDataEXT>,
+    user: rawptr,
+) -> c_uint {
+    messages = ((messages + (1 as u32)) as u32)
+    return 0
+}
+
+pub fn validation_count() -> u32 {
+    return messages
 }
 
 pub fn create(app_name: Option<*c_char>, validation: bool) -> Result<Instance, error.Error> {
@@ -31,10 +49,31 @@ pub fn create(app_name: Option<*c_char>, validation: bool) -> Result<Instance, e
     pin := &info
     error.check(raw.vk.vkCreateInstance(Some(pin), None, &handle), "vkCreateInstance")?
     loaded := fns.load_instance_fns(handle)?
-    return Ok(Instance { handle: handle, fns: loaded, })
+    messenger: rawptr = 0 as rawptr
+    if validation {
+        warn: u32 = raw.vk.VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT as u32
+        fail: u32 = raw.vk.VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT as u32
+        severity: c_uint = (warn | fail) as c_uint
+        general: u32 = raw.vk.VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT as u32
+        check: u32 = raw.vk.VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT as u32
+        kind: c_uint = (general | check) as c_uint
+        watch := raw.vk.VkDebugUtilsMessengerCreateInfoEXT {
+            sType: raw.vk.VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT,
+            messageSeverity: severity,
+            messageType: kind,
+            pfnUserCallback: &tally,
+        }
+        pwat := &watch
+        error.check(loaded.create_debug_utils_messenger_ext(handle, Some(pwat), None, &messenger), "vkCreateDebugUtilsMessengerEXT")?
+    }
+    return Ok(Instance { handle: handle, messenger: messenger, fns: loaded, })
 }
 
 pub fn destroy(instance: *Instance) {
+    if (*instance).messenger != 0 as rawptr {
+        (*instance).fns.destroy_debug_utils_messenger_ext((*instance).handle, (*instance).messenger, None)
+        (*instance).messenger = 0 as rawptr
+    }
     (*instance).fns.destroy_instance((*instance).handle, None)
     (*instance).handle = 0 as rawptr
 }
