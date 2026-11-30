@@ -1,0 +1,195 @@
+import "src/platform/glfw_raw"
+import "src/platform/states"
+import "src/vk/raw"
+import "src/vk/error"
+
+pub const EXTENSIONS: usize = 8
+
+pub struct Window {
+    handle: *glfw_raw.glfw3.GLFWwindow,
+    width: u32,
+    height: u32,
+}
+
+global awake: u32 = 0
+
+fn none() -> *glfw_raw.glfw3.GLFWwindow {
+    return 0 as *glfw_raw.glfw3.GLFWwindow
+}
+
+fn edge(action: i32) -> i32 {
+    if action == glfw_raw.glfw3.GLFW_PRESS as i32 {
+        return states.RISEN
+    }
+    if action == glfw_raw.glfw3.GLFW_REPEAT as i32 {
+        return states.REPEATED
+    }
+    return states.FALLEN
+}
+
+#[no_context]
+fn on_key(made: Option<*glfw_raw.glfw3.GLFWwindow>, key: c_int, scan: c_int, action: c_int, mods: c_int) {
+    states.note_key(key as usize, edge(action as i32))
+}
+
+#[no_context]
+fn on_button(made: Option<*glfw_raw.glfw3.GLFWwindow>, button: c_int, action: c_int, mods: c_int) {
+    states.note_button(button as usize, edge(action as i32))
+}
+
+#[no_context]
+fn on_cursor(made: Option<*glfw_raw.glfw3.GLFWwindow>, x: f64, y: f64) {
+    states.note_cursor(x, y)
+}
+
+#[no_context]
+fn on_scroll(made: Option<*glfw_raw.glfw3.GLFWwindow>, dx: f64, dy: f64) {
+    states.note_scroll(dx, dy)
+}
+
+fn boot() -> Result<(), error.Error> {
+    if awake != 0 {
+        awake = (awake + 1) as u32
+        return Ok(())
+    }
+    if glfw_raw.glfw3.glfwInit() != 1 {
+        return Err(error.Error::Unsupported("glfw could not reach a display"))
+    }
+    awake = 1
+    return Ok(())
+}
+
+fn sleep() {
+    if awake <= 1 {
+        glfw_raw.glfw3.glfwTerminate()
+        awake = 0
+        return
+    }
+    awake = (awake - 1) as u32
+}
+
+fn bool_of(visible: bool) -> c_int {
+    if visible {
+        return glfw_raw.glfw3.GLFW_TRUE as c_int
+    }
+    return glfw_raw.glfw3.GLFW_FALSE as c_int
+}
+
+pub fn blank() -> Window {
+    return Window { handle: none(), width: 0, height: 0 }
+}
+
+pub fn unmade(made: *Window) -> bool {
+    return (*made).handle == none()
+}
+
+pub fn open(title: Option<*c_char>, width: u32, height: u32, visible: bool) -> Result<Window, error.Error> {
+    boot()?
+    glfw_raw.glfw3.glfwWindowHint(glfw_raw.glfw3.GLFW_CLIENT_API as c_int, glfw_raw.glfw3.GLFW_NO_API as c_int)
+    glfw_raw.glfw3.glfwWindowHint(glfw_raw.glfw3.GLFW_VISIBLE as c_int, bool_of(visible))
+    glfw_raw.glfw3.glfwWindowHint(glfw_raw.glfw3.GLFW_RESIZABLE as c_int, glfw_raw.glfw3.GLFW_TRUE as c_int)
+    made := glfw_raw.glfw3.glfwCreateWindow(width as c_int, height as c_int, title, None, None)
+    win := match made {
+        Some(p) => p,
+        None => none(),
+    }
+    if win == none() {
+        sleep()
+        return Err(error.Error::Unsupported("no window: the display refused it"))
+    }
+    glfw_raw.glfw3.glfwSetKeyCallback(Some(win), &on_key)
+    glfw_raw.glfw3.glfwSetMouseButtonCallback(Some(win), &on_button)
+    glfw_raw.glfw3.glfwSetCursorPosCallback(Some(win), &on_cursor)
+    glfw_raw.glfw3.glfwSetScrollCallback(Some(win), &on_scroll)
+    return Ok(Window { handle: win, width: width, height: height })
+}
+
+pub fn reach(title: Option<*c_char>, width: u32, height: u32, visible: bool, made: *Window) -> bool {
+    opening := open(title, width, height, visible)
+    match opening {
+        Ok(got) => {
+            *made = got
+        }
+        Err(why) => {}
+    }
+    return (*made).handle != none()
+}
+
+pub fn close(made: *Window) {
+    glfw_raw.glfw3.glfwDestroyWindow(Some((*made).handle))
+    (*made).handle = none()
+    sleep()
+}
+
+pub fn extensions() -> Result<Requests, error.Error> {
+    boot()?
+    count: u32 = 0
+    given := glfw_raw.glfw3.glfwGetRequiredInstanceExtensions(Some(&count))
+    names := match given {
+        Some(p) => p,
+        None => 0 as *Option<*c_char>,
+    }
+    if names == 0 as *Option<*c_char> {
+        return Err(error.Error::Unsupported("glfw named no instance extensions"))
+    }
+    wanted := count
+    if wanted > EXTENSIONS as u32 {
+        wanted = EXTENSIONS as u32
+    }
+    out: [Option<*c_char>; EXTENSIONS] = [None; EXTENSIONS]
+    for i in 0..wanted as i64 {
+        out[i] = names[i]
+    }
+    return Ok(Requests { names: out, count: wanted })
+}
+
+pub struct Requests {
+    names: [Option<*c_char>; EXTENSIONS],
+    count: u32,
+}
+
+pub fn surface(instance: rawptr, made: *Window) -> Result<rawptr, error.Error> {
+    handle: rawptr = 0 as rawptr
+    code := glfw_raw.glfw3.glfwCreateWindowSurface(instance as glfw_raw.glfw3.VkInstance, (*made).handle, None, &handle)
+    error.check(code, "glfwCreateWindowSurface")?
+    if handle == 0 as rawptr {
+        return Err(error.Error::Unsupported("the window offers no surface"))
+    }
+    return Ok(handle)
+}
+
+pub fn supports_presentation(instance: rawptr, physical: rawptr, family: u32) -> bool {
+    return glfw_raw.glfw3.glfwGetPhysicalDevicePresentationSupport(instance as glfw_raw.glfw3.VkInstance, physical as glfw_raw.glfw3.VkPhysicalDevice, family) != 0
+}
+
+pub fn pump() {
+    glfw_raw.glfw3.glfwPollEvents()
+}
+
+pub fn settle() {
+    states.settle()
+}
+
+pub fn closing(made: *Window) -> bool {
+    return glfw_raw.glfw3.glfwWindowShouldClose(Some((*made).handle)) != 0
+}
+
+pub fn ask_to_close(made: *Window) {
+    glfw_raw.glfw3.glfwSetWindowShouldClose(Some((*made).handle), glfw_raw.glfw3.GLFW_TRUE as c_int)
+}
+
+pub fn refresh(made: *Window) {
+    width: c_int = 0
+    height: c_int = 0
+    glfw_raw.glfw3.glfwGetFramebufferSize(Some((*made).handle), Some(&width), Some(&height))
+    (*made).width = width as u32
+    (*made).height = height as u32
+}
+
+pub fn title(made: *Window, text: Option<*c_char>) {
+    glfw_raw.glfw3.glfwSetWindowTitle(Some((*made).handle), text)
+}
+
+pub fn platform() -> u32 {
+    return glfw_raw.glfw3.glfwGetPlatform() as u32
+}

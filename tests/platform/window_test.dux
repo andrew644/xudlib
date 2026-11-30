@@ -1,0 +1,26 @@
+package main
+
+import "src/platform/glfw"
+
+#[test]
+fn a_window_opens_when_a_display_is_reached() {
+    made := glfw.blank()
+    assert(glfw.unmade(&made))
+    reached := glfw.reach(c"xudlib-window", 320, 200, false, &made)
+    if !reached {
+        println("no display here, so the window stays unmade")
+        return
+    }
+    assert(!glfw.unmade(&made))
+    glfw.refresh(&made)
+    assert(made.width > 0)
+    assert(made.height > 0)
+    glfw.pump()
+    glfw.settle()
+    assert(!glfw.closing(&made))
+    glfw.title(&made, c"xudlib-window grown")
+    glfw.ask_to_close(&made)
+    assert(glfw.closing(&made))
+    glfw.close(&made)
+    assert(glfw.unmade(&made))
+}
