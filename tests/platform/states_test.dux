@@ -1,0 +1,53 @@
+package main
+
+import "src/platform/states"
+
+const KEY: usize = 256
+const BUTTON: usize = 0
+
+#[test]
+fn a_press_holds_until_a_release() {
+    states.note_key(KEY, states.RISEN)
+    states.settle()
+    assert(states.holding(KEY))
+    states.settle()
+    assert(states.holding(KEY))
+    states.note_key(KEY, states.FALLEN)
+    states.settle()
+    assert(!states.holding(KEY))
+}
+
+#[test]
+fn an_edge_is_spent_by_the_frame_that_reads_it() {
+    states.note_button(BUTTON, states.RISEN)
+    states.settle()
+    assert(states.holding_button(BUTTON))
+    assert(states.button_at(BUTTON) == states.STILL)
+    states.note_button(BUTTON, states.FALLEN)
+    states.settle()
+    assert(!states.holding_button(BUTTON))
+}
+
+#[test]
+fn the_pointer_and_the_wheel_arrive_where_they_were_left() {
+    states.note_cursor(12.5, 7.25)
+    states.note_scroll(0.0, 3.0)
+    assert(states.pointer_x() == 12.5)
+    assert(states.pointer_y() == 7.25)
+    assert(states.wheel_y() == 3.0)
+    states.settle()
+    assert(states.wheel_y() == 0.0)
+    assert(states.pointer_y() == 7.25)
+}
+
+#[test]
+fn an_edge_outside_the_table_is_lost_rather_than_clobbering_it() {
+    states.note_key(states.KEYS, states.RISEN)
+    states.note_button(states.BUTTONS, states.RISEN)
+    states.settle()
+    assert(!states.holding(0))
+    assert(!states.holding_button(0))
+    assert(states.at(states.KEYS) == states.STILL)
+    assert(states.button_at(states.BUTTONS) == states.STILL)
+    states.settle()
+}
