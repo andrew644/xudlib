@@ -13,93 +13,93 @@ extern "C" {
     fn ceilf(x: f32) -> f32
 }
 
-const PI: f32 = 3.14159265358979
+pub const PI: f32 = 3.14159265358979
 
-const TAU: f32 = 6.28318530717959
+pub const TAU: f32 = 6.28318530717959
 
-const DEG_PER_RAD: f32 = 57.29577951308232
+pub const DEG_PER_RAD: f32 = 57.29577951308232
 
-const RAD_PER_DEG: f32 = 0.0174532925199433
+pub const RAD_PER_DEG: f32 = 0.0174532925199433
 
-fn pi() -> f32 {
+pub fn pi() -> f32 {
     return PI
 }
 
-fn tau() -> f32 {
+pub fn tau() -> f32 {
     return TAU
 }
 
-fn radians(degrees: f32) -> f32 {
+pub fn radians(degrees: f32) -> f32 {
     return degrees * RAD_PER_DEG
 }
 
-fn degrees(radians: f32) -> f32 {
+pub fn degrees(radians: f32) -> f32 {
     return radians * DEG_PER_RAD
 }
 
-fn sin(radians: f32) -> f32 {
+pub fn sin(radians: f32) -> f32 {
     return sinf(radians)
 }
 
-fn cos(radians: f32) -> f32 {
+pub fn cos(radians: f32) -> f32 {
     return cosf(radians)
 }
 
-fn tan(radians: f32) -> f32 {
+pub fn tan(radians: f32) -> f32 {
     return tanf(radians)
 }
 
-fn asin(x: f32) -> f32 {
+pub fn asin(x: f32) -> f32 {
     return asinf(clamp(x, -1.0, 1.0))
 }
 
-fn acos(x: f32) -> f32 {
+pub fn acos(x: f32) -> f32 {
     return acosf(clamp(x, -1.0, 1.0))
 }
 
-fn atan2(y: f32, x: f32) -> f32 {
+pub fn atan2(y: f32, x: f32) -> f32 {
     return atan2f(y, x)
 }
 
-fn sqrt(x: f32) -> f32 {
+pub fn sqrt(x: f32) -> f32 {
     return sqrtf(x)
 }
 
-fn pow(x: f32, y: f32) -> f32 {
+pub fn pow(x: f32, y: f32) -> f32 {
     return powf(x, y)
 }
 
-fn exp2(x: f32) -> f32 {
+pub fn exp2(x: f32) -> f32 {
     return powf(2.0, x)
 }
 
-fn abs(x: f32) -> f32 {
+pub fn abs(x: f32) -> f32 {
     return fabsf(x)
 }
 
-fn floor(x: f32) -> f32 {
+pub fn floor(x: f32) -> f32 {
     return floorf(x)
 }
 
-fn ceil(x: f32) -> f32 {
+pub fn ceil(x: f32) -> f32 {
     return ceilf(x)
 }
 
-fn min(a: f32, b: f32) -> f32 {
+pub fn min(a: f32, b: f32) -> f32 {
     if a < b {
         return a
     }
     return b
 }
 
-fn max(a: f32, b: f32) -> f32 {
+pub fn max(a: f32, b: f32) -> f32 {
     if a > b {
         return a
     }
     return b
 }
 
-fn clamp(x: f32, low: f32, high: f32) -> f32 {
+pub fn clamp(x: f32, low: f32, high: f32) -> f32 {
     if x < low {
         return low
     }
@@ -109,7 +109,7 @@ fn clamp(x: f32, low: f32, high: f32) -> f32 {
     return x
 }
 
-fn clamp_i(x: i32, low: i32, high: i32) -> i32 {
+pub fn clamp_i(x: i32, low: i32, high: i32) -> i32 {
     if x < low {
         return low
     }
@@ -119,11 +119,11 @@ fn clamp_i(x: i32, low: i32, high: i32) -> i32 {
     return x
 }
 
-fn lerp(a: f32, b: f32, t: f32) -> f32 {
+pub fn lerp(a: f32, b: f32, t: f32) -> f32 {
     return a + (b - a) * t
 }
 
-fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+pub fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     if edge1 == edge0 {
         return 0.0
     }
@@ -131,20 +131,20 @@ fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     return t * t * (3.0 - 2.0 * t)
 }
 
-fn wrap_angle(radians: f32) -> f32 {
+pub fn wrap_angle(radians: f32) -> f32 {
     folded := radians - tau() * floor(radians / tau() + 0.5)
     return folded
 }
 
-fn approx(a: f32, b: f32, epsilon: f32) -> bool {
+pub fn approx(a: f32, b: f32, epsilon: f32) -> bool {
     return fabsf(a - b) <= epsilon
 }
 
-fn approx_default(a: f32, b: f32) -> bool {
+pub fn approx_default(a: f32, b: f32) -> bool {
     return approx(a, b, 0.0001)
 }
 
-struct Vec2 {
+pub struct Vec2 {
     x: f32,
     y: f32,
 }
@@ -207,7 +207,7 @@ impl Vec2 {
     }
 }
 
-struct Vec3 {
+pub struct Vec3 {
     x: f32,
     y: f32,
     z: f32,
@@ -333,7 +333,7 @@ impl Vec3 {
     }
 }
 
-struct UVec3 {
+pub struct UVec3 {
     x: u32,
     y: u32,
     z: u32,
@@ -349,7 +349,7 @@ impl UVec3 {
     }
 }
 
-struct IVec3 {
+pub struct IVec3 {
     x: i32,
     y: i32,
     z: i32,
@@ -365,7 +365,7 @@ impl IVec3 {
     }
 }
 
-struct Vec4 {
+pub struct Vec4 {
     x: f32,
     y: f32,
     z: f32,
@@ -418,7 +418,7 @@ impl Vec4 {
     }
 }
 
-struct Mat4 {
+pub struct Mat4 {
     m: [f32; 16],
 }
 
@@ -599,7 +599,7 @@ impl Mat4 {
     }
 }
 
-struct Quat {
+pub struct Quat {
     x: f32,
     y: f32,
     z: f32,
@@ -739,14 +739,14 @@ impl Quat {
     }
 }
 
-fn safe_length(length: f32) -> f32 {
+pub fn safe_length(length: f32) -> f32 {
     if length == 0.0 {
         return 1.0
     }
     return length
 }
 
-struct Ray {
+pub struct Ray {
     origin: Vec3,
     direction: Vec3,
 }
@@ -761,12 +761,12 @@ impl Ray {
     }
 }
 
-struct AABB {
+pub struct AABB {
     min: Vec3,
     max: Vec3,
 }
 
-const F32_MAX: f32 = 340282347000000000000000000000000000000.0
+pub const F32_MAX: f32 = 340282347000000000000000000000000000000.0
 
 impl AABB {
     fn empty() -> AABB {
@@ -884,7 +884,7 @@ impl AABB {
     }
 }
 
-struct Sphere {
+pub struct Sphere {
     center: Vec3,
     radius: f32,
 }
@@ -929,7 +929,7 @@ impl Sphere {
     }
 }
 
-struct Capsule {
+pub struct Capsule {
     a: Vec3,
     b: Vec3,
     radius: f32,
@@ -1022,7 +1022,7 @@ impl Capsule {
     }
 }
 
-struct Color {
+pub struct Color {
     r: f32,
     g: f32,
     b: f32,
@@ -1067,7 +1067,7 @@ impl Color {
     }
 }
 
-fn srgb_to_linear(channel: f32) -> f32 {
+pub fn srgb_to_linear(channel: f32) -> f32 {
     c := clamp(channel, 0.0, 1.0)
     if c <= 0.04045 {
         return c / 12.92
@@ -1075,7 +1075,7 @@ fn srgb_to_linear(channel: f32) -> f32 {
     return powf((c + 0.055) / 1.055, 2.4)
 }
 
-fn linear_to_srgb(channel: f32) -> f32 {
+pub fn linear_to_srgb(channel: f32) -> f32 {
     c := clamp(channel, 0.0, 1.0)
     if c <= 0.0031308 {
         return c * 12.92
@@ -1084,7 +1084,7 @@ fn linear_to_srgb(channel: f32) -> f32 {
     return 1.055 * powf(c, inverse_gamma) - 0.055
 }
 
-fn cofactor3(m: Mat4, r: i64, c: i64) -> f32 {
+pub fn cofactor3(m: Mat4, r: i64, c: i64) -> f32 {
     minor: [f32; 9] = [0.0; 9]
     at := 0
     for column in 0..4 {
@@ -1102,7 +1102,7 @@ fn cofactor3(m: Mat4, r: i64, c: i64) -> f32 {
     return minor[0] * (minor[4] * minor[8] - minor[5] * minor[7]) - minor[1] * (minor[3] * minor[8] - minor[5] * minor[6]) + minor[2] * (minor[3] * minor[7] - minor[4] * minor[6])
 }
 
-fn level_axis(forward: Vec3) -> Vec3 {
+pub fn level_axis(forward: Vec3) -> Vec3 {
     flat := forward.abs()
     if flat.x > flat.y {
         if flat.x > flat.z {
