@@ -27,9 +27,9 @@ C-interop and expression surface — narrow, well-specified, and each one testab
 suite without a GPU.
 
 **The M0 order**, which is a dependency order and not a preference: ~~**L-1 → L-2 → L-9(the
-bug) → L-5 → L-3 → L-13 → L-4 → L-8 → L-6**~~ **→ L-10 → L-11**, and then M1 starts. L-1 landed
-on 2026-11-29 and every item before L-10 the same day, so the order now opens at L-10 (the
-diagnostics work), with only L-11's `?` coercion between here and M1.
+bug) → L-5 → L-3 → L-13 → L-4 → L-8 → L-6 → L-10 → L-11**~~. Every item landed on 2026-11-29,
+each with a test in duxlang's own suite, an entry in `example/`, and its Appendix A probe
+converted to a checked fixture. **M0 is complete; M1 starts.**
 
 **The cut line.** L-7 (SIMD) and L-12 (operator overloading) are **not** in M0: §14's budgets are
 met scalar, §6 argues method style reads better in game code, and either one turns a prerequisite
