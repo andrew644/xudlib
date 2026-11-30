@@ -61,13 +61,13 @@ fn probe() {
         pApplicationInfo: Some(pa as rawptr),                // a `const T*` field is Option<rawptr>
     }
     pi := &info
-    inst: Option<rawptr> = None                             // handles are Option<rawptr>, not a type
+    inst: rawptr = 0 as rawptr                    // handles cross as plain `rawptr` values (L-13)
     pin := &inst
-    r := vk.vkCreateInstance(Some(pi), None, Some(pin))      // in-params Option<*T>, NULL is None
+    r := vk.vkCreateInstance(Some(pi), None, pin)  // in-params Option<*T>, NULL is None
     count: u32 = 0
     pc := &count
     vk.vkEnumeratePhysicalDevices(inst, pc, None)            // two-call enumerate, second call fills
-    dev0: Option<rawptr> = None
+    dev0: rawptr = 0
     vk.vkEnumeratePhysicalDevices(inst, pc, Some(&dev0))
     props := vk.VkPhysicalDeviceProperties {}
     vk.vkGetPhysicalDeviceProperties(dev0, &props)           // this one is *T, not Option<*T>
@@ -86,7 +86,7 @@ Six rules fell out of it, and `src/vk/` encodes all six so no one rediscovers th
 | `const void *pNext` field | `0 as rawptr`, or `Some(p as rawptr)` when there is a chain |
 | `const VkXxx *pFoo` field | `Option<rawptr>` → `Some(&x as rawptr)` |
 | `VkXxx *` out-parameter of a function | `Option<*VkXxx>` → `Some(&x)`; but check the header: some are plain `*T` |
-| A handle (`VkInstance`, `VkDevice`, …) | `Option<rawptr>` — the typedef crosses as a *value*, so `new(vk.VkInstance)` and `make(vk.VkPhysicalDevice, 1)` are both errors (L-13) |
+| A handle (`VkInstance`, `VkDevice`, …) | `rawptr` — the typedef crosses as a *value*, so `new(vk.VkInstance)` and `make(vk.VkPhysicalDevice, 1)` are both errors (L-13); an out-parameter handle is `*rawptr` |
 | A `char[N]` field (`deviceName`) | `&props.deviceName[0]` then `std/c.to_string` |
 | A structure with a union anywhere in it | not available until M0 (L-2) — there is no Dux spelling for it today |
 

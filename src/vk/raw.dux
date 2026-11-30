@@ -1,0 +1,3 @@
+#[c_include("vulkan/vulkan.h")]
+#[c_link("vulkan")]
+pub mod vk;

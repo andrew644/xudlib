@@ -1,0 +1,27 @@
+import "src/vk/raw"
+
+pub enum Error {
+    Vk(raw.vk.VkResult, string),
+    Unsupported(string),
+    OutOfMemory,
+    OutOfDeviceMemory,
+    DeviceLost,
+    SurfaceUnavailable,
+    NotFound(string),
+    Malformed(string),
+    OutOfHandles,
+    Internal(string),
+}
+
+pub fn check(result: raw.vk.VkResult, what: string) -> Result<(), Error> {
+    if result == raw.vk.VK_SUCCESS {
+        return Ok(())
+    }
+    if result == -4 {
+        return Err(Error::DeviceLost)
+    }
+    if result == -2 || result == -7 {
+        return Err(Error::OutOfDeviceMemory)
+    }
+    return Err(Error::Vk(result, what))
+}

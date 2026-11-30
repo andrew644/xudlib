@@ -1,0 +1,208 @@
+import "src/vk/raw"
+import "src/vk/error"
+import "std/c"
+
+pub struct InstanceFns {
+    get_instance_proc_addr: raw.vk.PFN_vkGetInstanceProcAddr,
+    destroy_instance: raw.vk.PFN_vkDestroyInstance,
+    enumerate_physical_devices: raw.vk.PFN_vkEnumeratePhysicalDevices,
+    enumerate_device_extension_properties: raw.vk.PFN_vkEnumerateDeviceExtensionProperties,
+    get_physical_device_properties: raw.vk.PFN_vkGetPhysicalDeviceProperties,
+    get_physical_device_queue_family_properties: raw.vk.PFN_vkGetPhysicalDeviceQueueFamilyProperties,
+    get_physical_device_format_properties: raw.vk.PFN_vkGetPhysicalDeviceFormatProperties,
+    get_physical_device_memory_properties: raw.vk.PFN_vkGetPhysicalDeviceMemoryProperties,
+    create_device: raw.vk.PFN_vkCreateDevice,
+}
+
+pub struct DeviceFns {
+    destroy_device: raw.vk.PFN_vkDestroyDevice,
+    get_device_queue: raw.vk.PFN_vkGetDeviceQueue,
+    device_wait_idle: raw.vk.PFN_vkDeviceWaitIdle,
+    queue_wait_idle: raw.vk.PFN_vkQueueWaitIdle,
+    queue_submit: raw.vk.PFN_vkQueueSubmit,
+    allocate_memory: raw.vk.PFN_vkAllocateMemory,
+    free_memory: raw.vk.PFN_vkFreeMemory,
+    map_memory: raw.vk.PFN_vkMapMemory,
+    unmap_memory: raw.vk.PFN_vkUnmapMemory,
+    create_buffer: raw.vk.PFN_vkCreateBuffer,
+    destroy_buffer: raw.vk.PFN_vkDestroyBuffer,
+    get_buffer_memory_requirements: raw.vk.PFN_vkGetBufferMemoryRequirements,
+    bind_buffer_memory: raw.vk.PFN_vkBindBufferMemory,
+    create_image: raw.vk.PFN_vkCreateImage,
+    destroy_image: raw.vk.PFN_vkDestroyImage,
+    get_image_memory_requirements: raw.vk.PFN_vkGetImageMemoryRequirements,
+    bind_image_memory: raw.vk.PFN_vkBindImageMemory,
+    create_image_view: raw.vk.PFN_vkCreateImageView,
+    destroy_image_view: raw.vk.PFN_vkDestroyImageView,
+    create_command_pool: raw.vk.PFN_vkCreateCommandPool,
+    destroy_command_pool: raw.vk.PFN_vkDestroyCommandPool,
+    reset_command_pool: raw.vk.PFN_vkResetCommandPool,
+    allocate_command_buffers: raw.vk.PFN_vkAllocateCommandBuffers,
+    free_command_buffers: raw.vk.PFN_vkFreeCommandBuffers,
+    begin_command_buffer: raw.vk.PFN_vkBeginCommandBuffer,
+    end_command_buffer: raw.vk.PFN_vkEndCommandBuffer,
+    create_fence: raw.vk.PFN_vkCreateFence,
+    destroy_fence: raw.vk.PFN_vkDestroyFence,
+    wait_fences: raw.vk.PFN_vkWaitForFences,
+    reset_fences: raw.vk.PFN_vkResetFences,
+    cmd_pipeline_barrier2: raw.vk.PFN_vkCmdPipelineBarrier2,
+    cmd_clear_color_image: raw.vk.PFN_vkCmdClearColorImage,
+    cmd_copy_image_to_buffer: raw.vk.PFN_vkCmdCopyImageToBuffer,
+    cmd_copy_buffer_to_image: raw.vk.PFN_vkCmdCopyBufferToImage,
+    create_shader_module: raw.vk.PFN_vkCreateShaderModule,
+    destroy_shader_module: raw.vk.PFN_vkDestroyShaderModule,
+    create_graphics_pipelines: raw.vk.PFN_vkCreateGraphicsPipelines,
+    destroy_pipeline: raw.vk.PFN_vkDestroyPipeline,
+    create_pipeline_layout: raw.vk.PFN_vkCreatePipelineLayout,
+    destroy_pipeline_layout: raw.vk.PFN_vkDestroyPipelineLayout,
+    cmd_begin_rendering: raw.vk.PFN_vkCmdBeginRendering,
+    cmd_end_rendering: raw.vk.PFN_vkCmdEndRendering,
+    cmd_bind_pipeline: raw.vk.PFN_vkCmdBindPipeline,
+    cmd_draw: raw.vk.PFN_vkCmdDraw,
+    cmd_set_viewport: raw.vk.PFN_vkCmdSetViewport,
+    cmd_set_scissor: raw.vk.PFN_vkCmdSetScissor,
+}
+
+fn label_for(name: Option<*c_char>) -> string {
+    return match c.to_string(name) {
+        Some(text) => text,
+        None => "an entry whose name will not print",
+    }
+}
+
+fn want(instance: rawptr, name: Option<*c_char>) -> Result<rawptr, error.Error> {
+    address := raw.vk.vkGetInstanceProcAddr(instance, name) as rawptr
+    if address == 0 as rawptr {
+        return Err(error.Error::Unsupported(label_for(name)))
+    }
+    return Ok(address)
+}
+
+fn want_device(get: raw.vk.PFN_vkGetDeviceProcAddr, device: rawptr, name: Option<*c_char>) -> Result<rawptr, error.Error> {
+    address := get(device, name) as rawptr
+    if address == 0 as rawptr {
+        return Err(error.Error::Unsupported(label_for(name)))
+    }
+    return Ok(address)
+}
+
+pub fn load_instance_fns(instance: rawptr) -> Result<InstanceFns, error.Error> {
+    get_instance_proc_addr := want(0 as rawptr, c"vkGetInstanceProcAddr")? as raw.vk.PFN_vkGetInstanceProcAddr
+    destroy_instance := want(instance, c"vkDestroyInstance")? as raw.vk.PFN_vkDestroyInstance
+    enumerate_physical_devices := want(instance, c"vkEnumeratePhysicalDevices")? as raw.vk.PFN_vkEnumeratePhysicalDevices
+    enumerate_device_extension_properties := want(instance, c"vkEnumerateDeviceExtensionProperties")? as raw.vk.PFN_vkEnumerateDeviceExtensionProperties
+    get_physical_device_properties := want(instance, c"vkGetPhysicalDeviceProperties")? as raw.vk.PFN_vkGetPhysicalDeviceProperties
+    get_physical_device_queue_family_properties := want(instance, c"vkGetPhysicalDeviceQueueFamilyProperties")? as raw.vk.PFN_vkGetPhysicalDeviceQueueFamilyProperties
+    get_physical_device_format_properties := want(instance, c"vkGetPhysicalDeviceFormatProperties")? as raw.vk.PFN_vkGetPhysicalDeviceFormatProperties
+    get_physical_device_memory_properties := want(instance, c"vkGetPhysicalDeviceMemoryProperties")? as raw.vk.PFN_vkGetPhysicalDeviceMemoryProperties
+    create_device := want(instance, c"vkCreateDevice")? as raw.vk.PFN_vkCreateDevice
+    return Ok(InstanceFns {
+        get_instance_proc_addr: get_instance_proc_addr,
+        destroy_instance: destroy_instance,
+        enumerate_physical_devices: enumerate_physical_devices,
+        enumerate_device_extension_properties: enumerate_device_extension_properties,
+        get_physical_device_properties: get_physical_device_properties,
+        get_physical_device_queue_family_properties: get_physical_device_queue_family_properties,
+        get_physical_device_format_properties: get_physical_device_format_properties,
+        get_physical_device_memory_properties: get_physical_device_memory_properties,
+        create_device: create_device,
+    })
+}
+
+pub fn load_device_fns(instance: rawptr, device: rawptr) -> Result<DeviceFns, error.Error> {
+    get := want(0 as rawptr, c"vkGetDeviceProcAddr")? as raw.vk.PFN_vkGetDeviceProcAddr
+    destroy_device := want_device(get, device, c"vkDestroyDevice")? as raw.vk.PFN_vkDestroyDevice
+    get_device_queue := want_device(get, device, c"vkGetDeviceQueue")? as raw.vk.PFN_vkGetDeviceQueue
+    device_wait_idle := want_device(get, device, c"vkDeviceWaitIdle")? as raw.vk.PFN_vkDeviceWaitIdle
+    queue_wait_idle := want_device(get, device, c"vkQueueWaitIdle")? as raw.vk.PFN_vkQueueWaitIdle
+    queue_submit := want_device(get, device, c"vkQueueSubmit")? as raw.vk.PFN_vkQueueSubmit
+    allocate_memory := want_device(get, device, c"vkAllocateMemory")? as raw.vk.PFN_vkAllocateMemory
+    free_memory := want_device(get, device, c"vkFreeMemory")? as raw.vk.PFN_vkFreeMemory
+    map_memory := want_device(get, device, c"vkMapMemory")? as raw.vk.PFN_vkMapMemory
+    unmap_memory := want_device(get, device, c"vkUnmapMemory")? as raw.vk.PFN_vkUnmapMemory
+    create_buffer := want_device(get, device, c"vkCreateBuffer")? as raw.vk.PFN_vkCreateBuffer
+    destroy_buffer := want_device(get, device, c"vkDestroyBuffer")? as raw.vk.PFN_vkDestroyBuffer
+    get_buffer_memory_requirements := want_device(get, device, c"vkGetBufferMemoryRequirements")? as raw.vk.PFN_vkGetBufferMemoryRequirements
+    bind_buffer_memory := want_device(get, device, c"vkBindBufferMemory")? as raw.vk.PFN_vkBindBufferMemory
+    create_image := want_device(get, device, c"vkCreateImage")? as raw.vk.PFN_vkCreateImage
+    destroy_image := want_device(get, device, c"vkDestroyImage")? as raw.vk.PFN_vkDestroyImage
+    get_image_memory_requirements := want_device(get, device, c"vkGetImageMemoryRequirements")? as raw.vk.PFN_vkGetImageMemoryRequirements
+    bind_image_memory := want_device(get, device, c"vkBindImageMemory")? as raw.vk.PFN_vkBindImageMemory
+    create_image_view := want_device(get, device, c"vkCreateImageView")? as raw.vk.PFN_vkCreateImageView
+    destroy_image_view := want_device(get, device, c"vkDestroyImageView")? as raw.vk.PFN_vkDestroyImageView
+    create_command_pool := want_device(get, device, c"vkCreateCommandPool")? as raw.vk.PFN_vkCreateCommandPool
+    destroy_command_pool := want_device(get, device, c"vkDestroyCommandPool")? as raw.vk.PFN_vkDestroyCommandPool
+    reset_command_pool := want_device(get, device, c"vkResetCommandPool")? as raw.vk.PFN_vkResetCommandPool
+    allocate_command_buffers := want_device(get, device, c"vkAllocateCommandBuffers")? as raw.vk.PFN_vkAllocateCommandBuffers
+    free_command_buffers := want_device(get, device, c"vkFreeCommandBuffers")? as raw.vk.PFN_vkFreeCommandBuffers
+    begin_command_buffer := want_device(get, device, c"vkBeginCommandBuffer")? as raw.vk.PFN_vkBeginCommandBuffer
+    end_command_buffer := want_device(get, device, c"vkEndCommandBuffer")? as raw.vk.PFN_vkEndCommandBuffer
+    create_fence := want_device(get, device, c"vkCreateFence")? as raw.vk.PFN_vkCreateFence
+    destroy_fence := want_device(get, device, c"vkDestroyFence")? as raw.vk.PFN_vkDestroyFence
+    wait_fences := want_device(get, device, c"vkWaitForFences")? as raw.vk.PFN_vkWaitForFences
+    reset_fences := want_device(get, device, c"vkResetFences")? as raw.vk.PFN_vkResetFences
+    cmd_pipeline_barrier2 := want_device(get, device, c"vkCmdPipelineBarrier2")? as raw.vk.PFN_vkCmdPipelineBarrier2
+    cmd_clear_color_image := want_device(get, device, c"vkCmdClearColorImage")? as raw.vk.PFN_vkCmdClearColorImage
+    cmd_copy_image_to_buffer := want_device(get, device, c"vkCmdCopyImageToBuffer")? as raw.vk.PFN_vkCmdCopyImageToBuffer
+    cmd_copy_buffer_to_image := want_device(get, device, c"vkCmdCopyBufferToImage")? as raw.vk.PFN_vkCmdCopyBufferToImage
+    create_shader_module := want_device(get, device, c"vkCreateShaderModule")? as raw.vk.PFN_vkCreateShaderModule
+    destroy_shader_module := want_device(get, device, c"vkDestroyShaderModule")? as raw.vk.PFN_vkDestroyShaderModule
+    create_graphics_pipelines := want_device(get, device, c"vkCreateGraphicsPipelines")? as raw.vk.PFN_vkCreateGraphicsPipelines
+    destroy_pipeline := want_device(get, device, c"vkDestroyPipeline")? as raw.vk.PFN_vkDestroyPipeline
+    create_pipeline_layout := want_device(get, device, c"vkCreatePipelineLayout")? as raw.vk.PFN_vkCreatePipelineLayout
+    destroy_pipeline_layout := want_device(get, device, c"vkDestroyPipelineLayout")? as raw.vk.PFN_vkDestroyPipelineLayout
+    cmd_begin_rendering := want_device(get, device, c"vkCmdBeginRendering")? as raw.vk.PFN_vkCmdBeginRendering
+    cmd_end_rendering := want_device(get, device, c"vkCmdEndRendering")? as raw.vk.PFN_vkCmdEndRendering
+    cmd_bind_pipeline := want_device(get, device, c"vkCmdBindPipeline")? as raw.vk.PFN_vkCmdBindPipeline
+    cmd_draw := want_device(get, device, c"vkCmdDraw")? as raw.vk.PFN_vkCmdDraw
+    cmd_set_viewport := want_device(get, device, c"vkCmdSetViewport")? as raw.vk.PFN_vkCmdSetViewport
+    cmd_set_scissor := want_device(get, device, c"vkCmdSetScissor")? as raw.vk.PFN_vkCmdSetScissor
+    return Ok(DeviceFns {
+        destroy_device: destroy_device,
+        get_device_queue: get_device_queue,
+        device_wait_idle: device_wait_idle,
+        queue_wait_idle: queue_wait_idle,
+        queue_submit: queue_submit,
+        allocate_memory: allocate_memory,
+        free_memory: free_memory,
+        map_memory: map_memory,
+        unmap_memory: unmap_memory,
+        create_buffer: create_buffer,
+        destroy_buffer: destroy_buffer,
+        get_buffer_memory_requirements: get_buffer_memory_requirements,
+        bind_buffer_memory: bind_buffer_memory,
+        create_image: create_image,
+        destroy_image: destroy_image,
+        get_image_memory_requirements: get_image_memory_requirements,
+        bind_image_memory: bind_image_memory,
+        create_image_view: create_image_view,
+        destroy_image_view: destroy_image_view,
+        create_command_pool: create_command_pool,
+        destroy_command_pool: destroy_command_pool,
+        reset_command_pool: reset_command_pool,
+        allocate_command_buffers: allocate_command_buffers,
+        free_command_buffers: free_command_buffers,
+        begin_command_buffer: begin_command_buffer,
+        end_command_buffer: end_command_buffer,
+        create_fence: create_fence,
+        destroy_fence: destroy_fence,
+        wait_fences: wait_fences,
+        reset_fences: reset_fences,
+        cmd_pipeline_barrier2: cmd_pipeline_barrier2,
+        cmd_clear_color_image: cmd_clear_color_image,
+        cmd_copy_image_to_buffer: cmd_copy_image_to_buffer,
+        cmd_copy_buffer_to_image: cmd_copy_buffer_to_image,
+        create_shader_module: create_shader_module,
+        destroy_shader_module: destroy_shader_module,
+        create_graphics_pipelines: create_graphics_pipelines,
+        destroy_pipeline: destroy_pipeline,
+        create_pipeline_layout: create_pipeline_layout,
+        destroy_pipeline_layout: destroy_pipeline_layout,
+        cmd_begin_rendering: cmd_begin_rendering,
+        cmd_end_rendering: cmd_end_rendering,
+        cmd_bind_pipeline: cmd_bind_pipeline,
+        cmd_draw: cmd_draw,
+        cmd_set_viewport: cmd_set_viewport,
+        cmd_set_scissor: cmd_set_scissor,
+    })
+}
