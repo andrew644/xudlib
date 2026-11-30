@@ -4,7 +4,7 @@ import "src/vk/fns"
 import "src/vk/instance"
 
 pub struct Device {
-    instance: rawptr,
+    instance: *instance.Instance,
     physical: rawptr,
     handle: rawptr,
     queue: rawptr,
@@ -40,7 +40,7 @@ pub fn create(instance: *instance.Instance, physical: rawptr) -> Result<Device, 
         sType: raw.vk.VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
         queueFamilyIndex: family,
         queueCount: 1,
-        pQueuePriorities: Some(&priorities[0] as rawptr),
+        pQueuePriorities: Some(&priorities[0] as *f32),
     }
     qi := &queue_info
     info := raw.vk.VkDeviceCreateInfo {
@@ -48,6 +48,13 @@ pub fn create(instance: *instance.Instance, physical: rawptr) -> Result<Device, 
         queueCreateInfoCount: 1,
         pQueueCreateInfos: Some(qi as rawptr),
     }
+    features_13 := raw.vk.VkPhysicalDeviceVulkan13Features {
+        sType: raw.vk.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
+        dynamicRendering: raw.vk.VK_TRUE as c_uint,
+        synchronization2: raw.vk.VK_TRUE as c_uint,
+    }
+    pfeat := &features_13
+    info.pNext = pfeat as rawptr
     handle: rawptr = 0 as rawptr
     pin := &info
     error.check((*instance).fns.create_device(physical, Some(pin), None, &handle), "vkCreateDevice")?
@@ -55,7 +62,7 @@ pub fn create(instance: *instance.Instance, physical: rawptr) -> Result<Device, 
     queue: rawptr = 0 as rawptr
     error.check(loaded.get_device_queue(handle, family, 0, &queue), "vkGetDeviceQueue")?
     return Ok(Device {
-        instance: (*instance).handle,
+        instance: instance,
         physical: physical,
         handle: handle,
         queue: queue,

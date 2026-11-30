@@ -1,0 +1,153 @@
+// `src/load/png`. The smallest writer that still says PNG: RGBA8, one
+// filter-zero row per scanline, and a zlib stream of stored (uncompressed)
+// blocks. Test pictures do not need to be small; they need no dependency.
+
+import "std/fs"
+
+const PNG_SIGNATURE: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10]
+
+fn crc_update(crc: u32, byte: u8) -> u32 {
+    acc := crc ^ (byte as u32)
+    for bit in 0..8 {
+        if (acc & 1) != 0 {
+            acc = (((acc >> 1) as u32) ^ (0xEDB88320 as u32))
+        } else {
+            acc = acc >> 1
+        }
+    }
+    return acc
+}
+
+fn crc32(bytes: []u8) -> u32 {
+    crc: u32 = 0xFFFFFFFF
+    for i in 0..bytes.len() {
+        crc = crc_update(crc, bytes[i])
+    }
+    return ((crc ^ (0xFFFFFFFF as u32)) as u32)
+}
+
+fn adler32(bytes: []u8) -> u32 {
+    a: u32 = 1
+    b: u32 = 0
+    for i in 0..bytes.len() {
+        a = ((a + (bytes[i] as u32)) as u32) % (65521 as u32)
+        b = ((b + a) as u32) % (65521 as u32)
+    }
+    return (((b << 16) as u32) | a)
+}
+
+fn put_u16(out: []u8, at: usize, value: u16) {
+    out[at] = ((value & (0xFF as u16)) as u8)
+    out[at + 1] = ((((value >> 8) as u16) & (0xFF as u16)) as u8)
+}
+
+fn put_u32(out: []u8, at: usize, value: u32) {
+    out[at] = ((((value >> 24) as u32) & (0xFF as u32)) as u8)
+    out[at + 1] = ((((value >> 16) as u32) & (0xFF as u32)) as u8)
+    out[at + 2] = ((((value >> 8) as u32) & (0xFF as u32)) as u8)
+    out[at + 3] = ((value & (0xFF as u32)) as u8)
+}
+
+fn deflate_stored(data: []u8, out: []u8, at: usize) -> usize {
+    out[at] = 0x78
+    out[at + 1] = 0x01
+    at += 2
+    body := data.len()
+    pos: usize = 0
+    if body == 0 {
+        out[at] = 1
+        put_u16(out, at + 1, 0)
+        put_u16(out, at + 3, 0xFFFF)
+        at += 5
+    }
+    while pos < body {
+        take := body - pos
+        if take > 65535 {
+            take = 65535
+        }
+        last: u8 = 0
+        if pos + take == body {
+            last = 1
+        }
+        out[at] = last
+        put_u16(out, at + 1, take as u16)
+        put_u16(out, at + 3, ((0xFFFF as u16) - ((take as u16) as u16)))
+        at += 5
+        for i in 0..take {
+            out[at + i] = data[pos + i]
+        }
+        at += take
+        pos += take
+    }
+    put_u32(out, at, adler32(data))
+    return at + 4
+}
+
+fn chunk(out: []u8, at: usize, kind: u32, data: []u8) -> usize {
+    put_u32(out, at, data.len() as u32)
+    put_u32(out, at + 4, kind)
+    for i in 0..data.len() {
+        out[at + 8 + i] = data[i]
+    }
+    head := make(u8, 4 + data.len())
+    defer del(head)
+    put_u32(head, 0, kind)
+    for i in 0..data.len() {
+        head[4 + i] = data[i]
+    }
+    put_u32(out, at + 8 + data.len(), crc32(head))
+    return at + 12 + data.len()
+}
+
+pub fn encode(width: u32, height: u32, rgba: []u8) -> Option<[]u8> {
+    rows := height as usize
+    per := (width as usize) * 4
+    raw_len := rows * (per + 1)
+    raw := make(u8, raw_len)
+    defer del(raw)
+    for y in 0..rows {
+        raw[y * (per + 1)] = 0
+        for x in 0..per {
+            raw[y * (per + 1) + 1 + x] = rgba[y * per + x]
+        }
+    }
+    blocks := raw_len / 65535 + 1
+    need := 2 + 5 * blocks + raw_len + 4 + 1
+    zlib := make(u8, need)
+    defer del(zlib)
+    zlib_len := deflate_stored(raw, zlib, 0)
+
+    ihdr := make(u8, 13)
+    defer del(ihdr)
+    put_u32(ihdr, 0, width)
+    put_u32(ihdr, 4, height)
+    ihdr[8] = 8
+    ihdr[9] = 6
+    ihdr[10] = 0
+    ihdr[11] = 0
+    ihdr[12] = 0
+
+    total := 8 + (12 + 13) + (12 + zlib_len) + 12
+    out := make(u8, total)
+    at: usize = 0
+    for i in 0..8 {
+        out[at + i] = PNG_SIGNATURE[i]
+    }
+    at += 8
+    at = chunk(out, at, 0x49484452, ihdr)
+    at = chunk(out, at, 0x49444154, zlib[0..zlib_len])
+    at = chunk(out, at, 0x49454E44, zlib[0..0])
+    return Some(out[0..at])
+}
+
+pub fn write_file(path: string, width: u32, height: u32, rgba: []u8) -> bool {
+    picture := encode(width, height, rgba)
+    match picture {
+        Some(bytes) => {
+            wrote := fs.write_bytes(path, bytes)
+            del(bytes)
+            return wrote
+        }
+        None => return false,
+    }
+}

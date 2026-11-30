@@ -1,0 +1,18 @@
+package main
+import "src/vk/instance"
+import "src/vk/device"
+import "src/vk/alloc"
+import "src/vk/cmd"
+import "src/vk/error"
+
+#[test]
+fn buffers_are_made_and_memory_answer() -> Result<(), error.Error> {
+    made := instance.create(c"xudlib-alloc", true)?
+    defer instance.destroy(&made)
+    physical := instance.pick_physical(&made)?
+    born := device.create(&made, physical)?
+    defer device.destroy(&born)
+    staging := alloc.create_buffer(&born, 1024, 0x1 as c_uint, 0x6)?
+    alloc.destroy_buffer(&born, &staging)
+    return Ok(())
+}

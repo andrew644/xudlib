@@ -6,9 +6,12 @@
 #   shaders/validate.sh  ring 2: spirv-val on every module
 #   tools/layout_gate.sh ring 1: xud/math's bytes against the same C structs
 #
-# Rings 3 to 5 (headless frames, doccheck, the example set) arrive with the
-# milestones that give them something to check; until then a gate that skipped
-# them would be lying, so they are absent rather than green.
+# Ring 3: the headless frame — one device, one offscreen target, one draw,
+# one readback to a PNG the assertions and eyes both check.
+#
+# Rings 4 to 5 (doccheck, the example set) arrive with the milestones that
+# give them something to check; until then a gate that skipped them would be
+# lying, so they are absent rather than green.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -41,6 +44,10 @@ fi
 
 step "tools/layout_gate.sh"
 tools/layout_gate.sh
+
+step "the headless frame"
+mkdir -p out
+duxc run tests/render/case_triangle.dux
 
 echo
 echo "gate: green"

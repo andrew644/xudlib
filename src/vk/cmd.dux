@@ -1,0 +1,72 @@
+import "src/vk/raw"
+import "src/vk/error"
+import "src/vk/device"
+
+pub struct Pool {
+    handle: rawptr,
+    buffer: rawptr,
+}
+
+pub fn begin_once(born: *device.Device, pool: *Pool) -> Result<rawptr, error.Error> {
+    info := raw.vk.VkCommandPoolCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+        flags: raw.vk.VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
+        queueFamilyIndex: (*born).queue_family,
+    }
+    handle: rawptr = 0 as rawptr
+    pin := &info
+    error.check((*born).fns.create_command_pool((*born).handle, Some(pin), None, &handle), "vkCreateCommandPool")?
+    grab := raw.vk.VkCommandBufferAllocateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+        commandPool: handle,
+        level: raw.vk.VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+        commandBufferCount: 1,
+    }
+    buffer: rawptr = 0 as rawptr
+    ping := &grab
+    error.check((*born).fns.allocate_command_buffers((*born).handle, Some(ping), &buffer), "vkAllocateCommandBuffers")?
+    use := raw.vk.VkCommandBufferBeginInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        flags: raw.vk.VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
+    }
+    pun := &use
+    error.check((*born).fns.begin_command_buffer(buffer, Some(pun)), "vkBeginCommandBuffer")?
+    (*pool).handle = handle
+    (*pool).buffer = buffer
+    return Ok(buffer)
+}
+
+pub fn finish(born: *device.Device, pool: *Pool) -> Result<rawptr, error.Error> {
+    error.check((*born).fns.end_command_buffer((*pool).buffer), "vkEndCommandBuffer")?
+    return Ok((*pool).buffer)
+}
+
+pub fn submit_and_wait(born: *device.Device, buffer: rawptr) -> Result<(), error.Error> {
+    submit := raw.vk.VkSubmitInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_SUBMIT_INFO,
+        commandBufferCount: 1,
+        pCommandBuffers: Some(&buffer as rawptr),
+    }
+    fence_info := raw.vk.VkFenceCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
+    }
+    fence: rawptr = 0 as rawptr
+    pfin := &fence_info
+    error.check((*born).fns.create_fence((*born).handle, Some(pfin), None, &fence), "vkCreateFence")?
+    pin := &submit
+    error.check((*born).fns.queue_submit((*born).queue, 1, Some(pin), fence), "vkQueueSubmit")?
+    wait := (*born).fns.wait_fences((*born).handle, 1, Some(&fence), raw.vk.VK_TRUE as c_uint, 1_000_000_000_000 as u64)
+    (*born).fns.destroy_fence((*born).handle, fence, None)
+    if wait == raw.vk.VK_TIMEOUT {
+        return Err(error.Error::Internal("the fence outlived its second"))
+    }
+    error.check(wait, "vkWaitForFences")?
+    return Ok(())
+}
+
+pub fn end(born: *device.Device, pool: *Pool) {
+    (*born).fns.free_command_buffers((*born).handle, (*pool).handle, 1, &(*pool).buffer)
+    (*born).fns.destroy_command_pool((*born).handle, (*pool).handle, None)
+    (*pool).handle = 0 as rawptr
+    (*pool).buffer = 0 as rawptr
+}

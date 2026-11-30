@@ -1,0 +1,47 @@
+// The opening frame: 64x64, one clear, one draw. The centre pixel must be
+// the triangle's red and a corner the dark blue behind it; the same frame
+// lands in out/triangle.png for eyes as well as assertions.
+
+package main
+
+import "xud/gfx"
+
+fn byte_at(pixels: []u8, index: usize) -> i64 {
+    return pixels[index] as i64
+}
+
+fn main() {
+    made := gfx.headless(true)
+    renderer := match made {
+        Ok(inner) => inner,
+        Err(why) => panic("the renderer stayed asleep"),
+    }
+    picture := gfx.frame(&renderer, 64, 64)
+    scene := match picture {
+        Ok(one) => one,
+        Err(why) => panic("no frame to draw into"),
+    }
+    drawn := gfx.draw(&renderer, &scene)
+    centre := match drawn {
+        Ok(_) => 1,
+        Err(why) => panic("the draw was refused"),
+    }
+    taken := gfx.pixels(&renderer, &scene)
+    shot := match taken {
+        Ok(bits) => bits,
+        Err(why) => panic("the frame could not be read back"),
+    }
+    middle := ((32 * 64 + 32) * 4) as usize
+    assert(byte_at(shot, middle) > 200)
+    assert(byte_at(shot, middle + 1) < 80)
+    assert(byte_at(shot, middle + 2) < 80)
+    assert(byte_at(shot, middle + 3) > 200)
+    assert(byte_at(shot, 0) < 80)
+    assert(byte_at(shot, 2) > 200)
+    saved := gfx.save_png(&scene, "out/triangle.png", shot)
+    assert(saved)
+    del(shot)
+    gfx.destroy_frame(&renderer, &scene)
+    gfx.destroy(&renderer)
+    println("case_triangle: draws={} clears={} saved={}", centre, 1, 1)
+}

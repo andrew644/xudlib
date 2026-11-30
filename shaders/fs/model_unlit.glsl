@@ -10,7 +10,7 @@ layout(location = 0) in vec2 uv;
 layout(location = 0) out vec4 out_colour;
 
 layout(push_constant) uniform Push {
-    vec4 base_colour;
+    layout(offset = 64) vec4 base_colour;
 } push;
 
 void main() {

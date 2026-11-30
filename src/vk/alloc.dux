@@ -1,0 +1,140 @@
+import "src/vk/raw"
+import "src/vk/error"
+import "src/vk/device"
+
+pub struct Chunk {
+    memory: rawptr,
+    memory_type: u32,
+}
+
+const HOST_VISIBLE: u32 = 0x00000002
+const HOST_COHERENT: u32 = 0x00000004
+const DEVICE_LOCAL: u32 = 0x00000001
+
+pub fn find_memory_type(born: *device.Device, bits: u32, required: u32) -> Result<u32, error.Error> {
+    props := new(raw.vk.VkPhysicalDeviceMemoryProperties)
+    defer free(props)
+    (*(*born).instance).fns.get_physical_device_memory_properties((*born).physical, props)
+    kinds := (*props).memoryTypeCount as i64
+    for i in 0..kinds {
+        flags := (*props).memoryTypes[i].propertyFlags
+        if (bits & (1 as u32 << i as u32)) != 0 && (flags & required) == required {
+            return Ok(i as u32)
+        }
+    }
+    return Err(error.Error::Unsupported("no memory type carries the bits this allocation wants"))
+}
+
+pub fn allocate(born: *device.Device, size: u64, bits: u32, required: u32) -> Result<Chunk, error.Error> {
+    kind := find_memory_type(born, bits, required)?
+    info := raw.vk.VkMemoryAllocateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+        allocationSize: size as c_ulong,
+        memoryTypeIndex: kind,
+    }
+    memory: rawptr = 0 as rawptr
+    pin := &info
+    error.check((*born).fns.allocate_memory((*born).handle, Some(pin), None, &memory), "vkAllocateMemory")?
+    return Ok(Chunk { memory: memory, memory_type: kind, })
+}
+
+pub fn release(born: *device.Device, chunk: *Chunk) {
+    if (*chunk).memory != 0 as rawptr {
+        (*born).fns.free_memory((*born).handle, (*chunk).memory, None)
+        (*chunk).memory = 0 as rawptr
+    }
+}
+
+pub struct Buffer {
+    handle: rawptr,
+    chunk: Chunk,
+    size: u64,
+}
+
+pub fn create_buffer(born: *device.Device, size: u64, usage: c_uint, required: u32) -> Result<Buffer, error.Error> {
+    info := raw.vk.VkBufferCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+        size: size as c_ulong,
+        usage: usage,
+        sharingMode: raw.vk.VK_SHARING_MODE_EXCLUSIVE,
+    }
+    handle: rawptr = 0 as rawptr
+    pin := &info
+    error.check((*born).fns.create_buffer((*born).handle, Some(pin), None, &handle), "vkCreateBuffer")?
+    needs := new(raw.vk.VkMemoryRequirements)
+    defer free(needs)
+    (*born).fns.get_buffer_memory_requirements((*born).handle, handle, needs)
+    chunk := allocate(born, (*needs).size as u64, (*needs).memoryTypeBits, required)?
+    error.check((*born).fns.bind_buffer_memory((*born).handle, handle, chunk.memory, 0 as c_ulong), "vkBindBufferMemory")?
+    return Ok(Buffer { handle: handle, chunk: chunk, size: size, })
+}
+
+pub fn destroy_buffer(born: *device.Device, buffer: *Buffer) {
+    if (*buffer).handle != 0 as rawptr {
+        (*born).fns.destroy_buffer((*born).handle, (*buffer).handle, None)
+        release(born, &(*buffer).chunk)
+        (*buffer).handle = 0 as rawptr
+    }
+}
+
+pub struct Image {
+    handle: rawptr,
+    chunk: Chunk,
+}
+
+pub fn create_image(born: *device.Device, width: u32, height: u32, format: c_uint, tiling: c_uint, usage: c_uint) -> Result<Image, error.Error> {
+    info := raw.vk.VkImageCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+        imageType: raw.vk.VK_IMAGE_TYPE_2D,
+        format: format,
+        mipLevels: 1,
+        arrayLayers: 1,
+        samples: raw.vk.VK_SAMPLE_COUNT_1_BIT,
+        tiling: tiling,
+        usage: usage,
+        sharingMode: raw.vk.VK_SHARING_MODE_EXCLUSIVE,
+        initialLayout: raw.vk.VK_IMAGE_LAYOUT_UNDEFINED,
+    }
+    (*(&info)).extent.width = width
+    (*(&info)).extent.height = height
+    (*(&info)).extent.depth = 1
+    handle: rawptr = 0 as rawptr
+    pin := &info
+    error.check((*born).fns.create_image((*born).handle, Some(pin), None, &handle), "vkCreateImage")?
+    needs := new(raw.vk.VkMemoryRequirements)
+    defer free(needs)
+    (*born).fns.get_image_memory_requirements((*born).handle, handle, needs)
+    wanted: u32 = DEVICE_LOCAL
+    if tiling == raw.vk.VK_IMAGE_TILING_LINEAR as c_uint {
+        wanted = HOST_VISIBLE | HOST_COHERENT
+    }
+    chunk := allocate(born, (*needs).size as u64, (*needs).memoryTypeBits, wanted)?
+    error.check((*born).fns.bind_image_memory((*born).handle, handle, chunk.memory, 0 as c_ulong), "vkBindImageMemory")?
+    return Ok(Image { handle: handle, chunk: chunk, })
+}
+
+pub fn destroy_image(born: *device.Device, image: *Image) {
+    if (*image).handle != 0 as rawptr {
+        (*born).fns.destroy_image((*born).handle, (*image).handle, None)
+        release(born, &(*image).chunk)
+        (*image).handle = 0 as rawptr
+    }
+}
+
+pub fn create_view(born: *device.Device, image: rawptr, format: c_uint) -> Result<rawptr, error.Error> {
+    view := raw.vk.VkImageViewCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+        image: image,
+        viewType: raw.vk.VK_IMAGE_VIEW_TYPE_2D,
+        format: format,
+        subresourceRange: raw.vk.VkImageSubresourceRange {
+            aspectMask: raw.vk.VK_IMAGE_ASPECT_COLOR_BIT,
+            levelCount: 1,
+            layerCount: 1,
+        },
+    }
+    handle: rawptr = 0 as rawptr
+    pin := &view
+    error.check((*born).fns.create_image_view((*born).handle, Some(pin), None, &handle), "vkCreateImageView")?
+    return Ok(handle)
+}

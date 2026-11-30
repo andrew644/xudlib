@@ -49,6 +49,7 @@ pub struct DeviceFns {
     cmd_clear_color_image: raw.vk.PFN_vkCmdClearColorImage,
     cmd_copy_image_to_buffer: raw.vk.PFN_vkCmdCopyImageToBuffer,
     cmd_copy_buffer_to_image: raw.vk.PFN_vkCmdCopyBufferToImage,
+    cmd_copy_buffer: raw.vk.PFN_vkCmdCopyBuffer,
     create_shader_module: raw.vk.PFN_vkCreateShaderModule,
     destroy_shader_module: raw.vk.PFN_vkDestroyShaderModule,
     create_graphics_pipelines: raw.vk.PFN_vkCreateGraphicsPipelines,
@@ -58,6 +59,8 @@ pub struct DeviceFns {
     cmd_begin_rendering: raw.vk.PFN_vkCmdBeginRendering,
     cmd_end_rendering: raw.vk.PFN_vkCmdEndRendering,
     cmd_bind_pipeline: raw.vk.PFN_vkCmdBindPipeline,
+    cmd_bind_vertex_buffers: raw.vk.PFN_vkCmdBindVertexBuffers,
+    cmd_push_constants: raw.vk.PFN_vkCmdPushConstants,
     cmd_draw: raw.vk.PFN_vkCmdDraw,
     cmd_set_viewport: raw.vk.PFN_vkCmdSetViewport,
     cmd_set_scissor: raw.vk.PFN_vkCmdSetScissor,
@@ -145,6 +148,7 @@ pub fn load_device_fns(instance: rawptr, device: rawptr) -> Result<DeviceFns, er
     cmd_clear_color_image := want_device(get, device, c"vkCmdClearColorImage")? as raw.vk.PFN_vkCmdClearColorImage
     cmd_copy_image_to_buffer := want_device(get, device, c"vkCmdCopyImageToBuffer")? as raw.vk.PFN_vkCmdCopyImageToBuffer
     cmd_copy_buffer_to_image := want_device(get, device, c"vkCmdCopyBufferToImage")? as raw.vk.PFN_vkCmdCopyBufferToImage
+    cmd_copy_buffer := want_device(get, device, c"vkCmdCopyBuffer")? as raw.vk.PFN_vkCmdCopyBuffer
     create_shader_module := want_device(get, device, c"vkCreateShaderModule")? as raw.vk.PFN_vkCreateShaderModule
     destroy_shader_module := want_device(get, device, c"vkDestroyShaderModule")? as raw.vk.PFN_vkDestroyShaderModule
     create_graphics_pipelines := want_device(get, device, c"vkCreateGraphicsPipelines")? as raw.vk.PFN_vkCreateGraphicsPipelines
@@ -154,6 +158,8 @@ pub fn load_device_fns(instance: rawptr, device: rawptr) -> Result<DeviceFns, er
     cmd_begin_rendering := want_device(get, device, c"vkCmdBeginRendering")? as raw.vk.PFN_vkCmdBeginRendering
     cmd_end_rendering := want_device(get, device, c"vkCmdEndRendering")? as raw.vk.PFN_vkCmdEndRendering
     cmd_bind_pipeline := want_device(get, device, c"vkCmdBindPipeline")? as raw.vk.PFN_vkCmdBindPipeline
+    cmd_bind_vertex_buffers := want_device(get, device, c"vkCmdBindVertexBuffers")? as raw.vk.PFN_vkCmdBindVertexBuffers
+    cmd_push_constants := want_device(get, device, c"vkCmdPushConstants")? as raw.vk.PFN_vkCmdPushConstants
     cmd_draw := want_device(get, device, c"vkCmdDraw")? as raw.vk.PFN_vkCmdDraw
     cmd_set_viewport := want_device(get, device, c"vkCmdSetViewport")? as raw.vk.PFN_vkCmdSetViewport
     cmd_set_scissor := want_device(get, device, c"vkCmdSetScissor")? as raw.vk.PFN_vkCmdSetScissor
@@ -192,6 +198,7 @@ pub fn load_device_fns(instance: rawptr, device: rawptr) -> Result<DeviceFns, er
         cmd_clear_color_image: cmd_clear_color_image,
         cmd_copy_image_to_buffer: cmd_copy_image_to_buffer,
         cmd_copy_buffer_to_image: cmd_copy_buffer_to_image,
+        cmd_copy_buffer: cmd_copy_buffer,
         create_shader_module: create_shader_module,
         destroy_shader_module: destroy_shader_module,
         create_graphics_pipelines: create_graphics_pipelines,
@@ -201,6 +208,8 @@ pub fn load_device_fns(instance: rawptr, device: rawptr) -> Result<DeviceFns, er
         cmd_begin_rendering: cmd_begin_rendering,
         cmd_end_rendering: cmd_end_rendering,
         cmd_bind_pipeline: cmd_bind_pipeline,
+        cmd_bind_vertex_buffers: cmd_bind_vertex_buffers,
+        cmd_push_constants: cmd_push_constants,
         cmd_draw: cmd_draw,
         cmd_set_viewport: cmd_set_viewport,
         cmd_set_scissor: cmd_set_scissor,

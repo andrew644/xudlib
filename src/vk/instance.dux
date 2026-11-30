@@ -23,9 +23,9 @@ pub fn create(app_name: Option<*c_char>, validation: bool) -> Result<Instance, e
     }
     if validation {
         info.enabledLayerCount = 1
-        info.ppEnabledLayerNames = Some(&layer_names[0] as rawptr)
+        info.ppEnabledLayerNames = Some(&layer_names[0] as *Option<*c_char>)
         info.enabledExtensionCount = 1
-        info.ppEnabledExtensionNames = Some(&extension_names[0] as rawptr)
+        info.ppEnabledExtensionNames = Some(&extension_names[0] as *Option<*c_char>)
     }
     handle: rawptr = 0 as rawptr
     pin := &info
@@ -61,7 +61,7 @@ pub fn pick_physical(instance: *Instance) -> Result<rawptr, error.Error> {
     best: rawptr = 0 as rawptr
     best_score: i32 = -1
     props := new(raw.vk.VkPhysicalDeviceProperties)
-    defer del(props)
+    defer free(props)
     limit := count as i64
     for i in 0..limit {
         (*instance).fns.get_physical_device_properties(devices[i], props)

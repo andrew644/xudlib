@@ -1,0 +1,58 @@
+// `xud/gfx`. The published drawing surface: open a renderer, ask for a
+// frame of a fixed size, draw the engine's opening scene into it, and take
+// the pixels home. Everything here works with no window, which is how the
+// tests and the render tools drive it; the windowed path joins later.
+
+import "src/gfx/core"
+import "src/vk/error"
+import "src/load/png"
+
+pub struct Renderer {
+    inner: *core.Gfx,
+}
+
+pub struct Frame {
+    target: *core.Target,
+    parts: *core.Tri,
+}
+
+pub fn headless(validate: bool) -> Result<Renderer, error.Error> {
+    made := core.headless(validate)?
+    slot := new(core.Gfx)
+    *slot = made
+    return Ok(Renderer { inner: slot })
+}
+
+pub fn destroy(renderer: *Renderer) {
+    core.close((*renderer).inner)
+    free((*renderer).inner)
+}
+
+pub fn frame(renderer: *Renderer, width: u32, height: u32) -> Result<Frame, error.Error> {
+    made := core.target((*renderer).inner, width, height)?
+    parts := core.tri((*renderer).inner, width, height)?
+    home := new(core.Target)
+    *home = made
+    gear := new(core.Tri)
+    *gear = parts
+    return Ok(Frame { target: home, parts: gear })
+}
+
+pub fn destroy_frame(renderer: *Renderer, made: *Frame) {
+    core.destroy_tri((*renderer).inner, (*made).parts)
+    core.destroy_target((*renderer).inner, (*made).target)
+    free((*made).parts)
+    free((*made).target)
+}
+
+pub fn draw(renderer: *Renderer, made: *Frame) -> Result<(), error.Error> {
+    return core.draw((*renderer).inner, (*made).parts, (*made).target)
+}
+
+pub fn pixels(renderer: *Renderer, made: *Frame) -> Result<[]u8, error.Error> {
+    return core.read((*renderer).inner, (*made).target)
+}
+
+pub fn save_png(made: *Frame, path: string, rgba: []u8) -> bool {
+    return png.write_file(path, (*(*made).target).width, (*(*made).target).height, rgba)
+}
