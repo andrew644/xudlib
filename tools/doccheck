@@ -1,0 +1,273 @@
+#!/usr/bin/env python3
+"""Ring 4 of the gate (design/13a §13.1): every published declaration is written down.
+
+R4 makes both doors public from the first commit, and AGENTS.md keeps comments out of the
+code, so the documentation a public declaration owes lives in docs/api/<module>.md and this
+checker is what keeps the reference and the source in step. A new public name with no entry,
+an entry naming something that no longer exists, and a bare heading are all build failures.
+"""
+
+import argparse
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+DECLARATION = re.compile(r"^pub\s+(?:fn|struct|enum|const|global|type)\s+([A-Za-z_]\w*)")
+ENTRY = re.compile(r"^### `([A-Za-z_]\w*)`\s*$")
+ANY_HEADING = re.compile(r"^#{1,4}\s")
+FENCE = "```"
+ROW = re.compile(r"^\|\s*`(xud/[A-Za-z0-9_]+\.dux)`\s*\|\s*([^|]*?)\s*\|\s*(.*?)\s*\|\s*$")
+DOCUMENTED = re.compile(r"^documented$")
+DEFERRED = re.compile(r"^deferred to (M\d+)$")
+DROPPED = re.compile(r"^dropped$")
+MINIMUM_PROSE = 40
+SURFACE = "xud"
+REFERENCE = Path("docs") / "api"
+INDEX = REFERENCE / "README.md"
+
+
+def shown(path: Path, root: Path) -> str:
+    try:
+        return str(path.relative_to(root))
+    except ValueError:
+        return str(path)
+
+
+def published_decls(module: Path) -> list:
+    names = []
+    for line in module.read_text().splitlines():
+        found = DECLARATION.match(line)
+        if found and found.group(1) not in names:
+            names.append(found.group(1))
+    return names
+
+
+def without_fences(lines: list) -> list:
+    kept = []
+    inside = False
+    for line in lines:
+        if line.startswith(FENCE):
+            inside = not inside
+            continue
+        if not inside:
+            kept.append(line)
+    return kept
+
+
+def documented_entries(reference: Path) -> dict:
+    lines = reference.read_text().splitlines()
+    entries = {}
+    position = 0
+    while position < len(lines):
+        heading = ENTRY.match(lines[position])
+        if not heading:
+            position += 1
+            continue
+        stop = position + 1
+        while stop < len(lines) and not ANY_HEADING.match(lines[stop]):
+            stop += 1
+        body = " ".join(without_fences(lines[position + 1:stop])).strip()
+        entries[heading.group(1)] = body
+        position = stop
+    return entries
+
+
+def index_rows(index: Path, root: Path) -> tuple:
+    rows = {}
+    problems = []
+    for number, line in enumerate(index.read_text().splitlines(), start=1):
+        row = ROW.match(line)
+        if not row:
+            continue
+        module, state, _ = row.groups()
+        if module in rows:
+            problems.append(f"{shown(index, root)}:{number}: `{module}` has two rows")
+        rows[module] = state
+        if not (DOCUMENTED.match(state) or DEFERRED.match(state) or DROPPED.match(state)):
+            problems.append(
+                f"{shown(index, root)}:{number}: `{state}` is not a state "
+                "(documented, deferred to M<n>, or dropped)"
+            )
+    return rows, problems
+
+
+def compare(module: Path, reference: Path, root: Path) -> tuple:
+    if not reference.exists():
+        return [f"{shown(module, root)} is documented, but {shown(reference, root)} was never written"], 0
+    decls = published_decls(module)
+    entries = documented_entries(reference)
+    problems = []
+    for name in decls:
+        if name not in entries:
+            problems.append(
+                f"{shown(module, root)}: `{name}` is public and {shown(reference, root)} does not name it"
+            )
+        elif len(entries[name]) < MINIMUM_PROSE:
+            problems.append(
+                f"{shown(reference, root)}: `{name}` has no prose under its heading "
+                f"({len(entries[name])} characters, {MINIMUM_PROSE} wanted)"
+            )
+    for name in entries:
+        if name not in decls:
+            problems.append(
+                f"{shown(reference, root)}: `{name}` documents no declaration {SURFACE}/ has"
+            )
+    return problems, len(decls)
+
+
+def check(root: Path) -> tuple:
+    index = root / INDEX
+    if not index.exists():
+        return [f"{shown(index, root)} is missing: it is the table of what is published"], 0
+    rows, problems = index_rows(index, root)
+    surface = root / SURFACE
+    if not surface.is_dir():
+        return problems + [f"{shown(surface, root)} is missing, so there is no published surface"], 0
+    published = {f"{SURFACE}/{path.name}": path for path in surface.glob("*.dux")}
+    declarations = 0
+    for module in sorted(published):
+        state = rows.get(module)
+        if state is None:
+            problems.append(
+                f"{shown(published[module], root)} is not in {shown(index, root)}: a published "
+                "module owes a row, documented or deferred to a milestone"
+            )
+            continue
+        if DOCUMENTED.match(state):
+            source = published[module]
+            found, counted = compare(source, root / REFERENCE / (source.stem + ".md"), root)
+            problems.extend(found)
+            declarations += counted
+    for module in sorted(rows):
+        if module not in published:
+            problems.append(f"{shown(index, root)}: `{module}` has a row but no file under {SURFACE}/")
+    return problems, declarations
+
+
+HEAD = "| module | state | note |\n|---|---|---|\n"
+SOURCE = "pub struct Thing {\n    x: u32,\n}\n\npub fn make() -> Thing {\n    return Thing {}\n}\n"
+
+
+def row(module: str, state: str) -> str:
+    return f"| `{SURFACE}/{module}` | {state} | a fixture |\n"
+
+
+def fixture(modules: dict, index: str, references: dict) -> Path:
+    root = Path(tempfile.mkdtemp(prefix="doccheck-"))
+    (root / SURFACE).mkdir(parents=True)
+    (root / REFERENCE).mkdir(parents=True)
+    for name, source in modules.items():
+        (root / SURFACE / name).write_text(source)
+    if index is not None:
+        (root / INDEX).write_text(index)
+    for name, body in references.items():
+        (root / REFERENCE / name).write_text(body)
+    return root
+
+
+def complete_reference() -> str:
+    return (
+        "# one\n\n## Types\n\n### `Thing`\n\n"
+        "A record with one field, and the reason the module exists at all.\n\n"
+        "### `make`\n\n"
+        "Builds one. It allocates nothing, so a caller owes it no free of any kind.\n"
+    )
+
+
+def empty_reference() -> str:
+    return "# one\n\n### `Thing`\n\n### `make`\n\nShort.\n"
+
+
+def leftovers_reference() -> str:
+    return (
+        complete_reference()
+        + "\n### `gone`\n\nNothing any more, and comfortably long enough to clear the floor.\n"
+    )
+
+
+def cases() -> list:
+    modules = {"one.dux": SOURCE}
+    listed = HEAD + row("one.dux", "documented")
+    full = {"one.md": complete_reference()}
+    return [
+        ("every declaration documented", fixture(modules, listed, full), []),
+        ("a public name with no entry",
+         fixture({"one.dux": SOURCE + "\npub fn extra() -> u32 {\n    return 1\n}\n"}, listed, full),
+         ["`extra` is public"]),
+        ("an entry naming nothing",
+         fixture(modules, listed, {"one.md": leftovers_reference()}),
+         ["documents no declaration"]),
+        ("a heading with nothing under it",
+         fixture(modules, listed, {"one.md": empty_reference()}),
+         ["`Thing` has no prose", "`make` has no prose"]),
+        ("a module the index never mentions",
+         fixture(modules, HEAD, full),
+         ["owes a row"]),
+        ("a module deferred to a milestone",
+         fixture(modules, HEAD + row("one.dux", "deferred to M4"), {}),
+         []),
+        ("a module dropped on the record",
+         fixture(modules, HEAD + row("one.dux", "dropped"), {}),
+         []),
+        ("a deferral naming no milestone",
+         fixture(modules, HEAD + row("one.dux", "deferred"), {}),
+         ["is not a state"]),
+        ("a row for a module that is gone",
+         fixture({}, HEAD + row("one.dux", "documented"), {}),
+         ["has a row but no file"]),
+        ("a documented module whose file was never written",
+         fixture(modules, listed, {}),
+         ["was never written"]),
+        ("the same module listed twice",
+         fixture(modules, listed + row("one.dux", "dropped"), full),
+         ["two rows"]),
+        ("no index at all",
+         fixture(modules, None, full),
+         ["is missing"]),
+    ]
+
+
+def selftest() -> tuple:
+    problems = []
+    every_case = cases()
+    for name, root, expected in every_case:
+        found, _ = check(root)
+        joined = "\n".join(found)
+        if not expected and found:
+            problems.append(f"{name}: wanted a clean pass, got\n{joined}")
+        for needle in expected:
+            if needle not in joined:
+                problems.append(f"{name}: wanted a problem naming {needle!r}, got\n{joined}")
+    return problems, len(every_case)
+
+
+def main(argv: list) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1],
+                        help="the repository to check (default: the one holding this script)")
+    parser.add_argument("--self-test", action="store_true",
+                        help="check the checker against fixture trees instead of the repository")
+    args = parser.parse_args(argv)
+
+    if args.self_test:
+        problems, counted = selftest()
+        for problem in problems:
+            print(f"doccheck self-test: {problem}")
+        if problems:
+            return 1
+        print(f"  doccheck self-test: {counted} fixtures, every verdict as expected")
+        return 0
+
+    root = args.root.resolve()
+    problems, declarations = check(root)
+    for problem in problems:
+        print(f"doccheck: {problem}")
+    if problems:
+        return 1
+    print(f"  doccheck: {declarations} published declarations, every one of them written down")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
