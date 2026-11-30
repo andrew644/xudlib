@@ -1,0 +1,16 @@
+package main
+import "src/vk/instance"
+import "src/vk/device"
+import "src/vk/raw"
+import "src/vk/error"
+
+#[test]
+fn a_device_is_born_and_buried() -> Result<(), error.Error> {
+    made := instance.create(c"xudlib-device-test", true)?
+    defer instance.destroy(&made)
+    physical := instance.pick_physical(&made)?
+    born := device.create(&made, physical)?
+    device.destroy(&born)
+    return Ok(())
+    println($"family={} queue={} handle={}", born.queue_family, born.queue != 0 as rawptr, born.handle != 0 as rawptr)
+}

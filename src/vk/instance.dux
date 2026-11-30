@@ -1,0 +1,81 @@
+import "src/vk/raw"
+import "src/vk/error"
+import "src/vk/fns"
+
+pub struct Instance {
+    handle: rawptr,
+    fns: fns.InstanceFns,
+}
+
+pub fn create(app_name: Option<*c_char>, validation: bool) -> Result<Instance, error.Error> {
+    app := raw.vk.VkApplicationInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_APPLICATION_INFO,
+        pApplicationName: app_name,
+        pEngineName: app_name,
+        apiVersion: raw.vk.VK_API_VERSION_1_3 as u32,
+    }
+    layer_names: [Option<*c_char>; 1] = [Some(c"VK_LAYER_KHRONOS_validation")]
+    extension_names: [Option<*c_char>; 1] = [Some(c"VK_EXT_debug_utils")]
+    pa := &app
+    info := raw.vk.VkInstanceCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
+        pApplicationInfo: Some(pa as rawptr),
+    }
+    if validation {
+        info.enabledLayerCount = 1
+        info.ppEnabledLayerNames = Some(&layer_names[0] as rawptr)
+        info.enabledExtensionCount = 1
+        info.ppEnabledExtensionNames = Some(&extension_names[0] as rawptr)
+    }
+    handle: rawptr = 0 as rawptr
+    pin := &info
+    error.check(raw.vk.vkCreateInstance(Some(pin), None, &handle), "vkCreateInstance")?
+    loaded := fns.load_instance_fns(handle)?
+    return Ok(Instance { handle: handle, fns: loaded, })
+}
+
+pub fn destroy(instance: *Instance) {
+    (*instance).fns.destroy_instance((*instance).handle, None)
+    (*instance).handle = 0 as rawptr
+}
+
+fn score(props: *raw.vk.VkPhysicalDeviceProperties) -> i32 {
+    if (*props).deviceType == raw.vk.VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU {
+        return 2
+    }
+    if (*props).deviceType == raw.vk.VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU {
+        return 1
+    }
+    return 0
+}
+
+pub fn pick_physical(instance: *Instance) -> Result<rawptr, error.Error> {
+    count: u32 = 0
+    error.check((*instance).fns.enumerate_physical_devices((*instance).handle, &count, None), "vkEnumeratePhysicalDevices")?
+    if count == 0 {
+        return Err(error.Error::Unsupported("no physical device at all"))
+    }
+    devices := make(raw.vk.VkPhysicalDevice, count as i64)
+    defer del(devices)
+    error.check((*instance).fns.enumerate_physical_devices((*instance).handle, &count, Some(&devices[0])), "vkEnumeratePhysicalDevices")?
+    best: rawptr = 0 as rawptr
+    best_score: i32 = -1
+    props := new(raw.vk.VkPhysicalDeviceProperties)
+    defer del(props)
+    limit := count as i64
+    for i in 0..limit {
+        (*instance).fns.get_physical_device_properties(devices[i], props)
+        if (*props).apiVersion < raw.vk.VK_API_VERSION_1_3 as u32 {
+            continue
+        }
+        worth := score(props)
+        if worth > best_score {
+            best = devices[i]
+            best_score = worth
+        }
+    }
+    if best == 0 as rawptr {
+        return Err(error.Error::Unsupported("no physical device speaking Vulkan 1.3"))
+    }
+    return Ok(best)
+}

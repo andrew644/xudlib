@@ -1,0 +1,71 @@
+import "src/vk/raw"
+import "src/vk/error"
+import "src/vk/fns"
+import "src/vk/instance"
+
+pub struct Device {
+    instance: rawptr,
+    physical: rawptr,
+    handle: rawptr,
+    queue: rawptr,
+    queue_family: u32,
+    fns: fns.DeviceFns,
+}
+
+pub fn create(instance: *instance.Instance, physical: rawptr) -> Result<Device, error.Error> {
+    families: u32 = 0
+    (*instance).fns.get_physical_device_queue_family_properties(physical, &families, None)
+    if families == 0 {
+        return Err(error.Error::Unsupported("the device offers no queue families"))
+    }
+    family_props := make(raw.vk.VkQueueFamilyProperties, families as i64)
+    defer del(family_props)
+    (*instance).fns.get_physical_device_queue_family_properties(physical, &families, Some(&family_props[0]))
+    family: u32 = 0
+    found := false
+    family_count := families as i64
+    for i in 0..family_count {
+        if !found && (family_props[i].queueFlags & 0x1) != 0 {
+            family = i as u32
+            found = true
+        }
+    }
+    if !found {
+        return Err(error.Error::Unsupported("no queue family draws"))
+    }
+    priorities := make(f32, 1)
+    defer del(priorities)
+    priorities[0] = 1.0
+    queue_info := raw.vk.VkDeviceQueueCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
+        queueFamilyIndex: family,
+        queueCount: 1,
+        pQueuePriorities: Some(&priorities[0] as rawptr),
+    }
+    qi := &queue_info
+    info := raw.vk.VkDeviceCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
+        queueCreateInfoCount: 1,
+        pQueueCreateInfos: Some(qi as rawptr),
+    }
+    handle: rawptr = 0 as rawptr
+    pin := &info
+    error.check((*instance).fns.create_device(physical, Some(pin), None, &handle), "vkCreateDevice")?
+    loaded := fns.load_device_fns((*instance).handle, handle)?
+    queue: rawptr = 0 as rawptr
+    error.check(loaded.get_device_queue(handle, family, 0, &queue), "vkGetDeviceQueue")?
+    return Ok(Device {
+        instance: (*instance).handle,
+        physical: physical,
+        handle: handle,
+        queue: queue,
+        queue_family: family,
+        fns: loaded,
+    })
+}
+
+pub fn destroy(device: *Device) {
+    (*device).fns.device_wait_idle((*device).handle)
+    (*device).fns.destroy_device((*device).handle, None)
+    (*device).handle = 0 as rawptr
+}

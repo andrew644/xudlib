@@ -110,7 +110,7 @@ pub fn load_instance_fns(instance: rawptr) -> Result<InstanceFns, error.Error> {
 }
 
 pub fn load_device_fns(instance: rawptr, device: rawptr) -> Result<DeviceFns, error.Error> {
-    get := want(0 as rawptr, c"vkGetDeviceProcAddr")? as raw.vk.PFN_vkGetDeviceProcAddr
+    get := want(instance, c"vkGetDeviceProcAddr")? as raw.vk.PFN_vkGetDeviceProcAddr
     destroy_device := want_device(get, device, c"vkDestroyDevice")? as raw.vk.PFN_vkDestroyDevice
     get_device_queue := want_device(get, device, c"vkGetDeviceQueue")? as raw.vk.PFN_vkGetDeviceQueue
     device_wait_idle := want_device(get, device, c"vkDeviceWaitIdle")? as raw.vk.PFN_vkDeviceWaitIdle
