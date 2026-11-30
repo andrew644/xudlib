@@ -1,4 +1,4 @@
-# xudlib design · §17 Open questions — grill me (Q-12 – Q-22)
+# xudlib design · §17 Open questions — grill me (Q-12 – Q-23)
 
 > Split design document. Index, rulings and the §-map: [DESIGN.md](../DESIGN.md). This file holds **§17 table 2/2**.
 
@@ -17,6 +17,7 @@
 | **[Q-20]** | **No immediate-mode UI (§11) — confirmed?** A stat line and a HUD are covered; a widget toolkit is not | ImGui is C++, which the interop rules exclude; a Dux-native widget layer is a project | Confirmed no; `xud/ui` is a post-1.0 conversation |
 | **[Q-21]** | **Screenshots and golden images: checked into git, or generated on demand?** | Goldens in git make CI diffable and make every visual change a reviewable diff — and they also make a Mesa upgrade a 40-file commit | Generated on demand + statistical assertions (§13.3); 6 small goldens checked in as fixtures |
 | **[Q-22]** | **Versioning: does door 1 freeze at 1.0 while door 2 keeps moving?** | Door 2 exposes Vulkan, and Vulkan grows; door 1 must not churn | Door 1 frozen at 1.0 (additive only), door 2 additive-with-deprecation, both documented per release |
+| **[Q-23]** | **Where does the error type a game has to `match` live?** `xud/gfx`'s signatures return `error.Error`, which sits in `src/vk/error` — below the `xud/` line §5 draws — so a program that wants to handle a failure rather than `panic` on it imports past the public boundary to name the type | It is the first thing every caller of door 1 or door 2 hits, `pub` cannot hide it (L-4), and M4 publishes the rest of door 1 on top of whichever answer this is | Move it to `xud/error` (or the prelude) before M4 freezes door 1; §4.4's enum is unchanged either way, only its address moves |
 
 Three questions the document answers without asking, so you can overrule them if the answer is
 wrong: there is no editor (`todo.md` says so); there is no 2D path; and `llvmpipe` is an accepted

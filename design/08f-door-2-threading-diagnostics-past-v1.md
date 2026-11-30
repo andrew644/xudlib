@@ -45,8 +45,11 @@ independent paths, because a validation layer that cannot be silenced is the che
 feature a renderer has. Second: every subsystem's `stats()` string is machine-parseable
 (`key=value` pairs), because the tests diff them and the overlay prints them verbatim.
 
-A third, from R4: a door-2 call with no doc comment is a build failure. Door 2 is public from the
-first commit, so "documented" cannot be a later milestone.
+A third, from R4: a door-2 call with no entry in `docs/api/` is a build failure. Door 2 is public
+from the first commit, so "documented" cannot be a later milestone. `AGENTS.md` keeps comments out
+of the code, so the entry is a page beside the source rather than a `///` line above the
+declaration — the same obligation, discharged by `docs/api/<module>.md` and checked by
+`tools/doccheck` (§13.1, ring 4).
 
 ### 8.16 The road past v1 (so it is designed-for, not improvised)
 

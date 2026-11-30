@@ -5,7 +5,7 @@ resolves every `§` reference. The prose lives in `design/`, one file per part, 
 read this file, then open only the parts the task touches.
 
 Status: **the seven load-bearing questions were ruled on 2026-11-28 (R1–R7 below); §17 holds the
-14 that remain.** The rulings and what they change are collected directly below and in §18; the
+15 that remain.** The rulings and what they change are collected directly below and in §18; the
 proposals that remain are marked as such. Code samples are written in the surface syntax of Dux as
 it exists today (`~/repos/duxlang/example/*.dux` is normative); a `⚑` marks a line that needs an
 item from §15 — and because of ruling R2, every ⚑ is scheduled to land before the code that needs
@@ -37,8 +37,8 @@ say so and M0 grows.
 |---|---|---|
 | `§8.6`, `§13.2` | a numbered section; the numbers never change | the map below |
 | `R1` … `R7` | the owner's rulings, and what each one changed | this file, above |
-| `[D1]` … `D29` | a decision, and the reason it was made | [`design/18-decision-log.md`](design/18-decision-log.md) |
-| `[Q-01]` … `[Q-22]` | an open question for the owner, or a closed one | [`design/17a…`](design/17a-open-questions-q01-q11.md), [`17b`](design/17b-open-questions-q12-q22.md) |
+| `[D1]` … `D30` | a decision, and the reason it was made | [`design/18-decision-log.md`](design/18-decision-log.md) |
+| `[Q-01]` … `[Q-23]` | an open question for the owner, or a closed one | [`design/17a…`](design/17a-open-questions-q01-q11.md), [`17b`](design/17b-open-questions-q12-q23.md) |
 | `L-1` … `L-13` | a gap in Dux, i.e. the scope of milestone M0 | [`design/15a`](design/15a-duxlang-m0-scope.md), [`15b`](design/15b-duxlang-gaps-L1-L4.md), [`15c`](design/15c-duxlang-gaps-L5-L9.md), [`15d`](design/15d-duxlang-gaps-L10-L13.md) |
 | `M0` … `M8` | a milestone, and what proves it done | [`design/16-milestones.md`](design/16-milestones.md) |
 | `⚑` | a line of code that needs an item from §15 | that item's row in §15 |
@@ -88,7 +88,7 @@ the same commit.
 | §15 table 3/3 | [`design/15d-duxlang-gaps-L10-L13.md`](design/15d-duxlang-gaps-L10-L13.md) | L-10 formatting and diagnostics, L-11 `?` coercion, L-12 operator overloading, L-13 importer gaps |
 | §16 | [`design/16-milestones.md`](design/16-milestones.md) | 16. Milestones |
 | §17 table 1/2 | [`design/17a-open-questions-q01-q11.md`](design/17a-open-questions-q01-q11.md) | §17 Open questions — grill me: Q-01 – Q-11 (closed rows cite the rulings in DESIGN.md) |
-| §17 table 2/2 | [`design/17b-open-questions-q12-q22.md`](design/17b-open-questions-q12-q22.md) | §17 Open questions: Q-12 – Q-22, and the three the document answers without asking |
+| §17 table 2/2 | [`design/17b-open-questions-q12-q23.md`](design/17b-open-questions-q12-q23.md) | §17 Open questions: Q-12 – Q-23, and the three the document answers without asking |
 | §18 | [`design/18-decision-log.md`](design/18-decision-log.md) | 18. Decision log |
 | §19 | [`design/19-risks.md`](design/19-risks.md) | 19. Risks, honestly |
 | App. A | [`design/a-probes.md`](design/a-probes.md) | Appendix A — the probes behind §3 and §15 |

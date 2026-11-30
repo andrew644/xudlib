@@ -35,6 +35,7 @@
 | D27 | **R5:** 1 directional + 64 point + 16 spot, with the light-cull compute pass in M5 | owner ruling, `[Q-06]`; §8.13 |
 | D28 | **R6:** ray tracing, mesh shaders, deferred and GI are out of v1 | owner ruling, `[Q-13]`; §8.16 |
 | D29 | **R7:** audio is in v1 on `miniaudio`, streaming included | owner ruling, `[Q-19]`; §12 |
+| D30 | **The API reference is a sidecar, not a doc comment:** every published declaration is documented in `docs/api/<module>.md`, and `tools/doccheck` (ring 4) fails the build when a `pub` name in `xud/` has no entry, when an entry names nothing, or when a new `xud/` module has no row in `docs/api/README.md` | R4 says documented, `AGENTS.md` says no comments in the code — the obligation is kept, the carrier moves (§13.1, §8.15) |
 
 ---
 

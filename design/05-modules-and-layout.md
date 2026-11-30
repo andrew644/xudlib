@@ -24,6 +24,8 @@ xudlib/
   shaders/                 # GLSL 450; build.sh → SPIR-V; validate.sh → spirv-val
   examples/                # one file per feature; the door-1 checklist (from xudlibc's 24)
   tests/                   # *_test.dux (duxc test), golden/ (PNGs), render/ (headless frames)
+  docs/api/                # the published API reference — one page per xud module, and the
+                           # module table ring 4 checks against (AGENTS.md: no comments in code)
   tools/                   # later: import, cook, shader build (§9.4) — CLI, never a GUI
 ```
 

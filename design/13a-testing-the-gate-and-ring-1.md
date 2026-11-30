@@ -17,10 +17,16 @@ tools/doccheck               # ring 4: every public decl documented (R4)        
 duxc build --release examples/*.dux                  # ring 5: the example set, headless → must build and run
 ```
 
-CI runs all five. Rings 1 and 2 are cheap enough to run on every save; ring 3 takes seconds, not
-minutes, because it renders 1–3 frames per case at 256×256; ring 4 exists because of R4 — door 2 is
-a published API from the first commit, so "documented" cannot be a later milestone, and a public
-declaration without a doc comment fails the build in the commit that added it.
+CI runs all five. Rings 1 and 2 are cheap enough to run on every save; ring 3 takes seconds,
+not minutes, because it renders 1–3 frames per case at 256×256; ring 4 exists because of R4 — door
+2 is a published API from the first commit, so "documented" cannot be a later milestone, and a
+public declaration with no entry in `docs/api/` fails the build in the commit that added it.
+`AGENTS.md` forbids comments in the code, so the documentation a public declaration owes is a
+section of `docs/api/<module>.md` rather than a doc comment, and the module table in
+`docs/api/README.md` says which modules are published, which are `deferred to M<n>`, and which are
+`dropped` — a new `xud/<name>.dux` with no row fails too, so the ring cannot be sidestepped by
+adding to the surface. `tools/doccheck --self-test` tests the checker itself and runs first; ring 4
+costs no compile, which is why it sits high in the list.
 
 ### 13.2 Ring 1 — pure functions, no device, no display (the majority of the tests)
 
