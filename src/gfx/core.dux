@@ -34,9 +34,9 @@ pub fn headless(validate: bool) -> Result<Gfx, error.Error> {
 }
 
 pub fn close(gfx: *Gfx) {
-    device.destroy(&(*gfx).device)
-    instance.destroy((*gfx).instance)
-    free((*gfx).instance)
+    device.destroy(&gfx.device)
+    instance.destroy(gfx.instance)
+    free(gfx.instance)
 }
 
 pub struct Target {
@@ -52,15 +52,15 @@ pub fn target(gfx: *Gfx, width: u32, height: u32) -> Result<Target, error.Error>
     dst_usage: u32 = raw.vk.VK_IMAGE_USAGE_TRANSFER_DST_BIT as u32
     usage: c_uint = ((color_usage | src_usage) | dst_usage) as c_uint
     made := alloc.create_image(
-        &(*gfx).device, width, height, raw.vk.VK_FORMAT_B8G8R8A8_UNORM,
+        &gfx.device, width, height, raw.vk.VK_FORMAT_B8G8R8A8_UNORM,
         raw.vk.VK_IMAGE_TILING_OPTIMAL, usage)?
-    view := alloc.create_view(&(*gfx).device, made.handle, raw.vk.VK_FORMAT_B8G8R8A8_UNORM)?
+    view := alloc.create_view(&gfx.device, made.handle, raw.vk.VK_FORMAT_B8G8R8A8_UNORM)?
     return Ok(Target { width: width, height: height, image: made, view: view })
 }
 
 pub fn destroy_target(gfx: *Gfx, made: *Target) {
-    (*gfx).device.fns.destroy_image_view((*gfx).device.handle, (*made).view, None)
-    alloc.destroy_image(&(*gfx).device, &(*made).image)
+    gfx.device.fns.destroy_image_view(gfx.device.handle, made.view, None)
+    alloc.destroy_image(&gfx.device, &made.image)
 }
 
 fn module_from(gfx: *Gfx, name: string) -> Result<rawptr, error.Error> {
@@ -74,8 +74,8 @@ fn module_from(gfx: *Gfx, name: string) -> Result<rawptr, error.Error> {
             }
             handle: rawptr = 0 as rawptr
             pin := &info
-            error.check((*gfx).device.fns.create_shader_module(
-                (*gfx).device.handle, Some(pin), None, &handle),
+            error.check(gfx.device.fns.create_shader_module(
+                gfx.device.handle, Some(pin), None, &handle),
                 "vkCreateShaderModule")?
             return Ok(handle)
         }
@@ -95,7 +95,7 @@ pub struct Tri {
 pub fn tri(gfx: *Gfx, width: u32, height: u32) -> Result<Tri, error.Error> {
     vs := module_from(gfx, "vs/model")?
     fs := module_from(gfx, "fs/model_unlit")?
-    fns := &(*gfx).device.fns
+    fns := &gfx.device.fns
 
     range := raw.vk.VkPushConstantRange {
         stageFlags: raw.vk.VK_SHADER_STAGE_ALL, offset: 0, size: PUSH_BYTES,
@@ -107,8 +107,8 @@ pub fn tri(gfx: *Gfx, width: u32, height: u32) -> Result<Tri, error.Error> {
     }
     layout: rawptr = 0 as rawptr
     pin := &layout_info
-    error.check((*fns).create_pipeline_layout(
-        (*gfx).device.handle, Some(pin), None, &layout), "vkCreatePipelineLayout")?
+    error.check(fns.create_pipeline_layout(
+        gfx.device.handle, Some(pin), None, &layout), "vkCreatePipelineLayout")?
 
     stages: [raw.vk.VkPipelineShaderStageCreateInfo; 2] = [
         raw.vk.VkPipelineShaderStageCreateInfo {
@@ -220,7 +220,7 @@ pub fn tri(gfx: *Gfx, width: u32, height: u32) -> Result<Tri, error.Error> {
     }
     pipeline: rawptr = 0 as rawptr
     pin2 := &pipe_info
-    error.check((*fns).create_graphics_pipelines((*gfx).device.handle,
+    error.check(fns.create_graphics_pipelines(gfx.device.handle,
         0 as rawptr, 1, Some(pin2), None, &pipeline), "vkCreateGraphicsPipelines")?
 
     verts: [f32; 15] = [
@@ -231,22 +231,22 @@ pub fn tri(gfx: *Gfx, width: u32, height: u32) -> Result<Tri, error.Error> {
     copy_dst: u32 = raw.vk.VK_BUFFER_USAGE_TRANSFER_DST_BIT as u32
     vertex_bit: u32 = raw.vk.VK_BUFFER_USAGE_VERTEX_BUFFER_BIT as u32
     vertex_usage: c_uint = (copy_dst | vertex_bit) as c_uint
-    vertex := alloc.create_buffer(&(*gfx).device, 60, vertex_usage, 0x1)?
-    staging := alloc.create_buffer(&(*gfx).device, 60,
+    vertex := alloc.create_buffer(&gfx.device, 60, vertex_usage, 0x1)?
+    staging := alloc.create_buffer(&gfx.device, 60,
         raw.vk.VK_BUFFER_USAGE_TRANSFER_SRC_BIT as c_uint, HOST_CACHED)?
     staged: rawptr = 0 as rawptr
-    error.check((*fns).map_memory((*gfx).device.handle, staging.chunk.memory,
+    error.check(fns.map_memory(gfx.device.handle, staging.chunk.memory,
         0, WHOLE, 0, &staged), "vkMapMemory")?
     room := staged as *f32
     for i in 0..15 {
         *(room.offset(i as i64)) = verts[i]
     }
-    (*fns).unmap_memory((*gfx).device.handle, staging.chunk.memory)
+    fns.unmap_memory(gfx.device.handle, staging.chunk.memory)
 
     copy := raw.vk.VkBufferCopy { srcOffset: 0, dstOffset: 0, size: 60 }
     pool := cmd.Pool {}
-    worker := cmd.begin_once(&(*gfx).device, &pool)?
-    (*fns).cmd_copy_buffer(worker, staging.handle, vertex.handle, 1, &copy as rawptr)
+    worker := cmd.begin_once(&gfx.device, &pool)?
+    fns.cmd_copy_buffer(worker, staging.handle, vertex.handle, 1, &copy as rawptr)
     to_vertex := raw.vk.VkMemoryBarrier2 {
         sType: raw.vk.VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
         srcStageMask: raw.vk.VK_PIPELINE_STAGE_2_TRANSFER_BIT,
@@ -258,10 +258,10 @@ pub fn tri(gfx: *Gfx, width: u32, height: u32) -> Result<Tri, error.Error> {
         sType: raw.vk.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
         memoryBarrierCount: 1, pMemoryBarriers: Some(&to_vertex as rawptr),
     }
-    (*fns).cmd_pipeline_barrier2(worker, Some(&dependence as rawptr))
-    cmd.finish(&(*gfx).device, &pool)?
-    cmd.submit_and_wait(&(*gfx).device, worker)?
-    cmd.end(&(*gfx).device, &pool)
+    fns.cmd_pipeline_barrier2(worker, Some(&dependence as rawptr))
+    cmd.finish(&gfx.device, &pool)?
+    cmd.submit_and_wait(&gfx.device, worker)?
+    cmd.end(&gfx.device, &pool)
     return Ok(Tri {
         pipeline: pipeline, layout: layout, vs: vs, fs: fs,
         vertex: vertex, staging: staging,
@@ -279,9 +279,9 @@ fn peek_u8(at: rawptr, index: usize) -> u8 {
 }
 
 pub fn draw(gfx: *Gfx, parts: *Tri, made: *Target) -> Result<(), error.Error> {
-    fns := &(*gfx).device.fns
+    fns := &gfx.device.fns
     pool := cmd.Pool {}
-    worker := cmd.begin_once(&(*gfx).device, &pool)?
+    worker := cmd.begin_once(&gfx.device, &pool)?
 
     let_colour := raw.vk.VkImageMemoryBarrier2 {
         sType: raw.vk.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
@@ -293,7 +293,7 @@ pub fn draw(gfx: *Gfx, parts: *Tri, made: *Target) -> Result<(), error.Error> {
         newLayout: raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
         srcQueueFamilyIndex: 0xFFFFFFFF,
         dstQueueFamilyIndex: 0xFFFFFFFF,
-        image: (*made).image.handle,
+        image: made.image.handle,
         subresourceRange: raw.vk.VkImageSubresourceRange {
             aspectMask: raw.vk.VK_IMAGE_ASPECT_COLOR_BIT,
             levelCount: 1,
@@ -304,7 +304,7 @@ pub fn draw(gfx: *Gfx, parts: *Tri, made: *Target) -> Result<(), error.Error> {
         sType: raw.vk.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
         imageMemoryBarrierCount: 1, pImageMemoryBarriers: Some(&let_colour as rawptr),
     }
-    (*fns).cmd_pipeline_barrier2(worker, Some(&let_dependence as rawptr))
+    fns.cmd_pipeline_barrier2(worker, Some(&let_dependence as rawptr))
 
     clear := raw.vk.VkClearValue {}
     punch := &clear as rawptr
@@ -314,7 +314,7 @@ pub fn draw(gfx: *Gfx, parts: *Tri, made: *Target) -> Result<(), error.Error> {
     poke_f32(punch, 3, 1.0)
     attachment := raw.vk.VkRenderingAttachmentInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-        imageView: (*made).view,
+        imageView: made.view,
         imageLayout: raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
         resolveMode: raw.vk.VK_RESOLVE_MODE_NONE,
         resolveImageLayout: raw.vk.VK_IMAGE_LAYOUT_GENERAL,
@@ -327,26 +327,26 @@ pub fn draw(gfx: *Gfx, parts: *Tri, made: *Target) -> Result<(), error.Error> {
         renderArea: raw.vk.VkRect2D {
             offset: raw.vk.VkOffset2D { x: 0, y: 0 },
             extent: raw.vk.VkExtent2D {
-                width: (*made).width, height: (*made).height, },
+                width: made.width, height: made.height, },
         },
         layerCount: 1,
         colorAttachmentCount: 1,
         pColorAttachments: &attachment as rawptr,
     }
-    (*fns).cmd_begin_rendering(worker, Some(&scene as rawptr))
+    fns.cmd_begin_rendering(worker, Some(&scene as rawptr))
 
     viewport := raw.vk.VkViewport {
         x: 0.0, y: 0.0,
-        width: (*made).width as f32, height: (*made).height as f32,
+        width: made.width as f32, height: made.height as f32,
         minDepth: 0.0, maxDepth: 1.0,
     }
     scissor := raw.vk.VkRect2D {
         offset: raw.vk.VkOffset2D { x: 0, y: 0 },
         extent: raw.vk.VkExtent2D {
-            width: (*made).width, height: (*made).height, },
+            width: made.width, height: made.height, },
     }
-    (*fns).cmd_set_viewport(worker, 0, 1, Some(&viewport as rawptr))
-    (*fns).cmd_set_scissor(worker, 0, 1, Some(&scissor as rawptr))
+    fns.cmd_set_viewport(worker, 0, 1, Some(&viewport as rawptr))
+    fns.cmd_set_scissor(worker, 0, 1, Some(&scissor as rawptr))
 
     push := make(f32, 20)
     defer del(push)
@@ -359,33 +359,33 @@ pub fn draw(gfx: *Gfx, parts: *Tri, made: *Target) -> Result<(), error.Error> {
     push[18] = 0.0
     push[19] = 1.0
     head := &push[0]
-    (*fns).cmd_push_constants(
-        worker, (*parts).layout, raw.vk.VK_SHADER_STAGE_ALL, 0, PUSH_BYTES, head as rawptr)
+    fns.cmd_push_constants(
+        worker, parts.layout, raw.vk.VK_SHADER_STAGE_ALL, 0, PUSH_BYTES, head as rawptr)
 
     offsets: [c_ulong; 1] = [0]
-    handles: [rawptr; 1] = [(*parts).vertex.handle]
-    (*fns).cmd_bind_vertex_buffers(
+    handles: [rawptr; 1] = [parts.vertex.handle]
+    fns.cmd_bind_vertex_buffers(
         worker, 0, 1, &handles[0] as rawptr, Some(&offsets[0] as rawptr))
-    (*fns).cmd_bind_pipeline(
-        worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS, (*parts).pipeline)
-    (*fns).cmd_draw(worker, 3, 1, 0, 0)
-    (*fns).cmd_end_rendering(worker)
+    fns.cmd_bind_pipeline(
+        worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS, parts.pipeline)
+    fns.cmd_draw(worker, 3, 1, 0, 0)
+    fns.cmd_end_rendering(worker)
 
-    cmd.finish(&(*gfx).device, &pool)?
-    cmd.submit_and_wait(&(*gfx).device, worker)?
-    cmd.end(&(*gfx).device, &pool)
+    cmd.finish(&gfx.device, &pool)?
+    cmd.submit_and_wait(&gfx.device, worker)?
+    cmd.end(&gfx.device, &pool)
     return Ok(())
 }
 
 pub fn read(gfx: *Gfx, made: *Target) -> Result<[]u8, error.Error> {
-    fns := &(*gfx).device.fns
+    fns := &gfx.device.fns
     bytes := (made.width as usize) * (made.height as usize) * 4
     staging := alloc.create_buffer(
-        &(*gfx).device, bytes as u64,
+        &gfx.device, bytes as u64,
         raw.vk.VK_BUFFER_USAGE_TRANSFER_DST_BIT as c_uint, HOST_CACHED)?
 
     pool := cmd.Pool {}
-    worker := cmd.begin_once(&(*gfx).device, &pool)?
+    worker := cmd.begin_once(&gfx.device, &pool)?
     settled := raw.vk.VkImageMemoryBarrier2 {
         sType: raw.vk.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
         srcStageMask: raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -396,7 +396,7 @@ pub fn read(gfx: *Gfx, made: *Target) -> Result<[]u8, error.Error> {
         newLayout: raw.vk.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
         srcQueueFamilyIndex: 0xFFFFFFFF,
         dstQueueFamilyIndex: 0xFFFFFFFF,
-        image: (*made).image.handle,
+        image: made.image.handle,
         subresourceRange: raw.vk.VkImageSubresourceRange {
             aspectMask: raw.vk.VK_IMAGE_ASPECT_COLOR_BIT,
             levelCount: 1,
@@ -407,7 +407,7 @@ pub fn read(gfx: *Gfx, made: *Target) -> Result<[]u8, error.Error> {
         sType: raw.vk.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
         imageMemoryBarrierCount: 1, pImageMemoryBarriers: Some(&settled as rawptr),
     }
-    (*fns).cmd_pipeline_barrier2(worker, Some(&dependence))
+    fns.cmd_pipeline_barrier2(worker, Some(&dependence))
 
     region := raw.vk.VkBufferImageCopy {
         imageSubresource: raw.vk.VkImageSubresourceLayers {
@@ -415,17 +415,17 @@ pub fn read(gfx: *Gfx, made: *Target) -> Result<[]u8, error.Error> {
             layerCount: 1,
         },
         imageExtent: raw.vk.VkExtent3D {
-            width: (*made).width, height: (*made).height, depth: 1, },
+            width: made.width, height: made.height, depth: 1, },
     }
-    (*fns).cmd_copy_image_to_buffer(
-        worker, (*made).image.handle, raw.vk.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, staging.handle,
+    fns.cmd_copy_image_to_buffer(
+        worker, made.image.handle, raw.vk.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, staging.handle,
         1, Some(&region as rawptr))
-    cmd.finish(&(*gfx).device, &pool)?
-    cmd.submit_and_wait(&(*gfx).device, worker)?
-    cmd.end(&(*gfx).device, &pool)
+    cmd.finish(&gfx.device, &pool)?
+    cmd.submit_and_wait(&gfx.device, worker)?
+    cmd.end(&gfx.device, &pool)
 
     staged: rawptr = 0 as rawptr
-    error.check((*fns).map_memory((*gfx).device.handle, staging.chunk.memory,
+    error.check(fns.map_memory(gfx.device.handle, staging.chunk.memory,
         0, WHOLE, 0, &staged), "vkMapMemory")?
     pixels := make(u8, bytes)
     for i in 0..bytes {
@@ -436,17 +436,17 @@ pub fn read(gfx: *Gfx, made: *Target) -> Result<[]u8, error.Error> {
         pixels[p * 4] = pixels[p * 4 + 2]
         pixels[p * 4 + 2] = blue
     }
-    (*fns).unmap_memory((*gfx).device.handle, staging.chunk.memory)
-    alloc.destroy_buffer(&(*gfx).device, &staging)
+    fns.unmap_memory(gfx.device.handle, staging.chunk.memory)
+    alloc.destroy_buffer(&gfx.device, &staging)
     return Ok(pixels)
 }
 
 pub fn destroy_tri(gfx: *Gfx, parts: *Tri) {
-    fns := &(*gfx).device.fns
-    (*fns).destroy_pipeline((*gfx).device.handle, (*parts).pipeline, None)
-    (*fns).destroy_pipeline_layout((*gfx).device.handle, (*parts).layout, None)
-    (*fns).destroy_shader_module((*gfx).device.handle, (*parts).vs, None)
-    (*fns).destroy_shader_module((*gfx).device.handle, (*parts).fs, None)
-    alloc.destroy_buffer(&(*gfx).device, &(*parts).staging)
-    alloc.destroy_buffer(&(*gfx).device, &(*parts).vertex)
+    fns := &gfx.device.fns
+    fns.destroy_pipeline(gfx.device.handle, parts.pipeline, None)
+    fns.destroy_pipeline_layout(gfx.device.handle, parts.layout, None)
+    fns.destroy_shader_module(gfx.device.handle, parts.vs, None)
+    fns.destroy_shader_module(gfx.device.handle, parts.fs, None)
+    alloc.destroy_buffer(&gfx.device, &parts.staging)
+    alloc.destroy_buffer(&gfx.device, &parts.vertex)
 }

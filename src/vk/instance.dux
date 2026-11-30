@@ -70,19 +70,19 @@ pub fn create(app_name: Option<*c_char>, validation: bool) -> Result<Instance, e
 }
 
 pub fn destroy(instance: *Instance) {
-    if (*instance).messenger != 0 as rawptr {
-        (*instance).fns.destroy_debug_utils_messenger_ext((*instance).handle, (*instance).messenger, None)
-        (*instance).messenger = 0 as rawptr
+    if instance.messenger != 0 as rawptr {
+        instance.fns.destroy_debug_utils_messenger_ext(instance.handle, instance.messenger, None)
+        instance.messenger = 0 as rawptr
     }
-    (*instance).fns.destroy_instance((*instance).handle, None)
-    (*instance).handle = 0 as rawptr
+    instance.fns.destroy_instance(instance.handle, None)
+    instance.handle = 0 as rawptr
 }
 
 fn score(props: *raw.vk.VkPhysicalDeviceProperties) -> i32 {
-    if (*props).deviceType == raw.vk.VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU {
+    if props.deviceType == raw.vk.VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU {
         return 2
     }
-    if (*props).deviceType == raw.vk.VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU {
+    if props.deviceType == raw.vk.VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU {
         return 1
     }
     return 0
@@ -90,21 +90,21 @@ fn score(props: *raw.vk.VkPhysicalDeviceProperties) -> i32 {
 
 pub fn pick_physical(instance: *Instance) -> Result<rawptr, error.Error> {
     count: u32 = 0
-    error.check((*instance).fns.enumerate_physical_devices((*instance).handle, &count, None), "vkEnumeratePhysicalDevices")?
+    error.check(instance.fns.enumerate_physical_devices(instance.handle, &count, None), "vkEnumeratePhysicalDevices")?
     if count == 0 {
         return Err(error.Error::Unsupported("no physical device at all"))
     }
     devices := make(raw.vk.VkPhysicalDevice, count as i64)
     defer del(devices)
-    error.check((*instance).fns.enumerate_physical_devices((*instance).handle, &count, Some(&devices[0])), "vkEnumeratePhysicalDevices")?
+    error.check(instance.fns.enumerate_physical_devices(instance.handle, &count, Some(&devices[0])), "vkEnumeratePhysicalDevices")?
     best: rawptr = 0 as rawptr
     best_score: i32 = -1
     props := new(raw.vk.VkPhysicalDeviceProperties)
     defer free(props)
     limit := count as i64
     for i in 0..limit {
-        (*instance).fns.get_physical_device_properties(devices[i], props)
-        if (*props).apiVersion < raw.vk.VK_API_VERSION_1_3 as u32 {
+        instance.fns.get_physical_device_properties(devices[i], props)
+        if props.apiVersion < raw.vk.VK_API_VERSION_1_3 as u32 {
             continue
         }
         worth := score(props)
