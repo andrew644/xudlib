@@ -20,7 +20,7 @@ Everything in this table was run, not assumed. It constrains §8, §13 and §16.
 | `duxc test` | `#[test]` + `assert`, one process per test, leak report in the verdict | the test strategy in §13 is the harness as it ships |
 | `[deps]` + `import "xud/game"` | a game in one directory compiled and ran against an engine in another (`1280x720 len_sq=9`) | §5's layout is verified, not sketched |
 | `std/` | `prelude`, `c`, `fmt`, `math`, `mem`, `strings`. `math` is `sqrtf`; there is no `fs`, no `threads`, no `time` | the engine writes its own math, file and thread plumbing (§6, §9.5, §8.14) |
-| `$DUX_STDLIB` | must name the **tree that holds `std/`** (`…/duxlang`), not `…/duxlang/std` | an env var in every shell and CI job |
+| `$DUX_STDLIB` | not needed: `duxc` carries `std/` in the binary (duxlang D33). When it is set it must name the **tree that holds `std/`** (`…/duxlang`), not `…/duxlang/std`, and it answers before the built-in copy | nothing, in any shell or CI job |
 | Vulkan runtime | loader 1.4.350; ICDs for the whole Mesa family; the reachable device is **`llvmpipe (LLVM 23.1.5, 256 bits)`, a CPU device, apiVersion 1.4** | headless GPU tests work today; perf numbers on this box measure nothing about real hardware |
 | Validation | `VK_LAYER_KHRONOS_validation` installed | on by default in debug (§8.15) |
 | Shader tools | `glslangValidator`, `spirv-val` present; no `glslc`, no `spirv-cross`, no `dxc` | GLSL 450 → SPIR-V with `glslangValidator -V`, validated in CI (§8.11) |

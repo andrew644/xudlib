@@ -20,7 +20,6 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-export DUX_STDLIB=${DUX_STDLIB:-$HOME/repos/duxlang}
 PATH="$HOME/bin:$PATH"
 
 step() {

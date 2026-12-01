@@ -81,8 +81,8 @@ lines with `c"wb"`, and it is what the screenshot/golden path (§13.3) and the p
 (§8.8) use.
 
 `string ↔ *c_char` also goes through `std/c` (`to_string`, `to_string_lossy`) when a C call hands
-back a `char *`; `DUX_STDLIB` must point at the tree that holds `std/` or the import fails with a
-message naming `std/c.dux` (§3).
+back a `char *`; the `std` the compiler carries answers that import, and `DUX_STDLIB`, when
+anyone sets it, only names a root tried first (§3).
 
 ---
 
