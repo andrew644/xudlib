@@ -73,7 +73,7 @@ g.end_frame(cam)
 Two consequences worth stating because they are what "simple" buys and costs:
 
 - **Anything allocated between the two calls is frame-scoped.** `g.begin_frame()` rebinds the
-  engine's arena into `context`, so `$"{}"` interpolation, `Vec.push`, a `Mat4` stack, a glTF
+  engine's arena into `context`, so `$"{}"` interpolation, `List.push`, a `Mat4` stack, a glTF
   parse — none of it needs a `free`, and none of it survives the frame. Long-lived data must be
   created before the loop or from a persistent allocator (`game.PERSISTENT`).
 - **`end_frame` does not block** except on its own fence. There is no hidden `vkWaitForIdle` and
