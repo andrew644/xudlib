@@ -2,10 +2,9 @@ package xud.platform.glfw
 
 import xud.platform.glfw_raw
 import xud.platform.states
+import xud.vk.instance
 import xud.vk.raw
 import xud.vk.error
-
-const EXTENSIONS: usize = 8
 
 struct Window {
     handle: *glfw_raw.glfw3.GLFWwindow,
@@ -123,7 +122,7 @@ fn close(made: *Window) {
     sleep()
 }
 
-fn extensions() -> Result<Requests, error.Error> {
+fn extensions() -> Result<instance.Requests, error.Error> {
     boot()?
     count: u32 = 0
     given := glfw_raw.glfw3.glfwGetRequiredInstanceExtensions(Some(&count))
@@ -134,20 +133,16 @@ fn extensions() -> Result<Requests, error.Error> {
     if names == 0 as *Option<*c_char> {
         return Err(error.Error::Unsupported("glfw named no instance extensions"))
     }
+    out := instance.none_requested()
     wanted := count
-    if wanted > EXTENSIONS as u32 {
-        wanted = EXTENSIONS as u32
+    if wanted > instance.EXTENSIONS as u32 {
+        wanted = instance.EXTENSIONS as u32
     }
-    out: [Option<*c_char>; EXTENSIONS] = [None; EXTENSIONS]
     for i in 0..wanted as i64 {
-        out[i] = names[i]
+        out.names[i] = names[i]
     }
-    return Ok(Requests { names: out, count: wanted })
-}
-
-struct Requests {
-    names: [Option<*c_char>; EXTENSIONS],
-    count: u32,
+    out.count = wanted
+    return Ok(out)
 }
 
 fn surface(instance: rawptr, made: *Window) -> Result<rawptr, error.Error> {
@@ -160,8 +155,8 @@ fn surface(instance: rawptr, made: *Window) -> Result<rawptr, error.Error> {
     return Ok(handle)
 }
 
-fn supports_presentation(instance: rawptr, physical: rawptr, family: u32) -> bool {
-    return glfw_raw.glfw3.glfwGetPhysicalDevicePresentationSupport(instance as glfw_raw.glfw3.VkInstance, physical as glfw_raw.glfw3.VkPhysicalDevice, family) != 0
+fn presents(made: rawptr, physical: rawptr, family: u32) -> bool {
+    return glfw_raw.glfw3.glfwGetPhysicalDevicePresentationSupport(made as glfw_raw.glfw3.VkInstance, physical as glfw_raw.glfw3.VkPhysicalDevice, family) != 0
 }
 
 fn pump() {

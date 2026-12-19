@@ -16,6 +16,9 @@ struct InstanceFns {
     create_device: raw.vk.PFN_vkCreateDevice,
     create_debug_utils_messenger_ext: raw.vk.PFN_vkCreateDebugUtilsMessengerEXT,
     destroy_debug_utils_messenger_ext: raw.vk.PFN_vkDestroyDebugUtilsMessengerEXT,
+    get_physical_device_surface_capabilities_khr: raw.vk.PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR,
+    get_physical_device_surface_formats_khr: raw.vk.PFN_vkGetPhysicalDeviceSurfaceFormatsKHR,
+    get_physical_device_surface_present_modes_khr: raw.vk.PFN_vkGetPhysicalDeviceSurfacePresentModesKHR,
 }
 
 struct DeviceFns {
@@ -49,6 +52,13 @@ struct DeviceFns {
     destroy_fence: raw.vk.PFN_vkDestroyFence,
     wait_fences: raw.vk.PFN_vkWaitForFences,
     reset_fences: raw.vk.PFN_vkResetFences,
+    create_semaphore: raw.vk.PFN_vkCreateSemaphore,
+    destroy_semaphore: raw.vk.PFN_vkDestroySemaphore,
+    create_swapchain_khr: raw.vk.PFN_vkCreateSwapchainKHR,
+    destroy_swapchain_khr: raw.vk.PFN_vkDestroySwapchainKHR,
+    get_swapchain_images_khr: raw.vk.PFN_vkGetSwapchainImagesKHR,
+    acquire_next_image_khr: raw.vk.PFN_vkAcquireNextImageKHR,
+    queue_present_khr: raw.vk.PFN_vkQueuePresentKHR,
     cmd_pipeline_barrier2: raw.vk.PFN_vkCmdPipelineBarrier2,
     cmd_clear_color_image: raw.vk.PFN_vkCmdClearColorImage,
     cmd_copy_image_to_buffer: raw.vk.PFN_vkCmdCopyImageToBuffer,
@@ -97,6 +107,10 @@ fn soft(instance: rawptr, name: Option<*c_char>) -> rawptr {
     return raw.vk.vkGetInstanceProcAddr(instance, name) as rawptr
 }
 
+fn soft_device(get: raw.vk.PFN_vkGetDeviceProcAddr, device: rawptr, name: Option<*c_char>) -> rawptr {
+    return get(device, name) as rawptr
+}
+
 fn load_instance_fns(instance: rawptr) -> Result<InstanceFns, error.Error> {
     get_instance_proc_addr := want(0 as rawptr, c"vkGetInstanceProcAddr")? as raw.vk.PFN_vkGetInstanceProcAddr
     destroy_instance := want(instance, c"vkDestroyInstance")? as raw.vk.PFN_vkDestroyInstance
@@ -109,6 +123,9 @@ fn load_instance_fns(instance: rawptr) -> Result<InstanceFns, error.Error> {
     create_device := want(instance, c"vkCreateDevice")? as raw.vk.PFN_vkCreateDevice
     create_debug_utils_messenger_ext := soft(instance, c"vkCreateDebugUtilsMessengerEXT") as raw.vk.PFN_vkCreateDebugUtilsMessengerEXT
     destroy_debug_utils_messenger_ext := soft(instance, c"vkDestroyDebugUtilsMessengerEXT") as raw.vk.PFN_vkDestroyDebugUtilsMessengerEXT
+    get_physical_device_surface_capabilities_khr := soft(instance, c"vkGetPhysicalDeviceSurfaceCapabilitiesKHR") as raw.vk.PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR
+    get_physical_device_surface_formats_khr := soft(instance, c"vkGetPhysicalDeviceSurfaceFormatsKHR") as raw.vk.PFN_vkGetPhysicalDeviceSurfaceFormatsKHR
+    get_physical_device_surface_present_modes_khr := soft(instance, c"vkGetPhysicalDeviceSurfacePresentModesKHR") as raw.vk.PFN_vkGetPhysicalDeviceSurfacePresentModesKHR
     return Ok(InstanceFns {
         get_instance_proc_addr: get_instance_proc_addr,
         destroy_instance: destroy_instance,
@@ -121,6 +138,9 @@ fn load_instance_fns(instance: rawptr) -> Result<InstanceFns, error.Error> {
         create_device: create_device,
         create_debug_utils_messenger_ext: create_debug_utils_messenger_ext,
         destroy_debug_utils_messenger_ext: destroy_debug_utils_messenger_ext,
+        get_physical_device_surface_capabilities_khr: get_physical_device_surface_capabilities_khr,
+        get_physical_device_surface_formats_khr: get_physical_device_surface_formats_khr,
+        get_physical_device_surface_present_modes_khr: get_physical_device_surface_present_modes_khr,
     })
 }
 
@@ -156,6 +176,13 @@ fn load_device_fns(instance: rawptr, device: rawptr) -> Result<DeviceFns, error.
     destroy_fence := want_device(get, device, c"vkDestroyFence")? as raw.vk.PFN_vkDestroyFence
     wait_fences := want_device(get, device, c"vkWaitForFences")? as raw.vk.PFN_vkWaitForFences
     reset_fences := want_device(get, device, c"vkResetFences")? as raw.vk.PFN_vkResetFences
+    create_semaphore := want_device(get, device, c"vkCreateSemaphore")? as raw.vk.PFN_vkCreateSemaphore
+    destroy_semaphore := want_device(get, device, c"vkDestroySemaphore")? as raw.vk.PFN_vkDestroySemaphore
+    create_swapchain_khr := soft_device(get, device, c"vkCreateSwapchainKHR") as raw.vk.PFN_vkCreateSwapchainKHR
+    destroy_swapchain_khr := soft_device(get, device, c"vkDestroySwapchainKHR") as raw.vk.PFN_vkDestroySwapchainKHR
+    get_swapchain_images_khr := soft_device(get, device, c"vkGetSwapchainImagesKHR") as raw.vk.PFN_vkGetSwapchainImagesKHR
+    acquire_next_image_khr := soft_device(get, device, c"vkAcquireNextImageKHR") as raw.vk.PFN_vkAcquireNextImageKHR
+    queue_present_khr := soft_device(get, device, c"vkQueuePresentKHR") as raw.vk.PFN_vkQueuePresentKHR
     cmd_pipeline_barrier2 := want_device(get, device, c"vkCmdPipelineBarrier2")? as raw.vk.PFN_vkCmdPipelineBarrier2
     cmd_clear_color_image := want_device(get, device, c"vkCmdClearColorImage")? as raw.vk.PFN_vkCmdClearColorImage
     cmd_copy_image_to_buffer := want_device(get, device, c"vkCmdCopyImageToBuffer")? as raw.vk.PFN_vkCmdCopyImageToBuffer
@@ -206,6 +233,13 @@ fn load_device_fns(instance: rawptr, device: rawptr) -> Result<DeviceFns, error.
         destroy_fence: destroy_fence,
         wait_fences: wait_fences,
         reset_fences: reset_fences,
+        create_semaphore: create_semaphore,
+        destroy_semaphore: destroy_semaphore,
+        create_swapchain_khr: create_swapchain_khr,
+        destroy_swapchain_khr: destroy_swapchain_khr,
+        get_swapchain_images_khr: get_swapchain_images_khr,
+        acquire_next_image_khr: acquire_next_image_khr,
+        queue_present_khr: queue_present_khr,
         cmd_pipeline_barrier2: cmd_pipeline_barrier2,
         cmd_clear_color_image: cmd_clear_color_image,
         cmd_copy_image_to_buffer: cmd_copy_image_to_buffer,

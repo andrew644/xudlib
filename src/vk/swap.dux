@@ -1,0 +1,291 @@
+package xud.vk.swap
+
+import xud.vk.raw
+import xud.vk.error
+import xud.vk.device
+import xud.vk.alloc
+
+const MISSING: string = "the swapchain entry points were never loaded"
+const NO_SURFACE: string = "VK_KHR_surface is not in front of this device"
+const NO_FORMAT: string = "the surface named no format to draw in"
+const NO_MODE: string = "the surface offers no present mode"
+const UNWANTED: u32 = 0xFFFFFFFF
+const FOREVER: u64 = 18446744073709551615
+
+struct Choice {
+    format: raw.vk.VkSurfaceFormatKHR,
+    present: raw.vk.VkPresentModeKHR,
+    width: u32,
+    height: u32,
+    transform: c_uint,
+}
+
+fn wants(format: c_uint, space: c_uint) -> bool {
+    return format == raw.vk.VK_FORMAT_B8G8R8A8_SRGB as c_uint && space == raw.vk.VK_COLOR_SPACE_SRGB_NONLINEAR_KHR as c_uint
+}
+
+fn accepts(format: c_uint) -> bool {
+    return format == raw.vk.VK_FORMAT_B8G8R8A8_SRGB as c_uint || format == raw.vk.VK_FORMAT_B8G8R8A8_UNORM as c_uint
+}
+
+fn pick_format(list: []raw.vk.VkSurfaceFormatKHR) -> Option<raw.vk.VkSurfaceFormatKHR> {
+    for i in 0..list.len() {
+        if wants(list[i].format as c_uint, list[i].colorSpace as c_uint) {
+            return Some(list[i])
+        }
+    }
+    for i in 0..list.len() {
+        if accepts(list[i].format as c_uint) {
+            return Some(list[i])
+        }
+    }
+    if list.len() > 0 {
+        return Some(list[0])
+    }
+    return None
+}
+
+fn first_mode(list: []raw.vk.VkPresentModeKHR, wants: []raw.vk.VkPresentModeKHR) -> Option<raw.vk.VkPresentModeKHR> {
+    for i in 0..wants.len() {
+        for j in 0..list.len() {
+            if list[j] == wants[i] {
+                return Some(wants[i])
+            }
+        }
+    }
+    return None
+}
+
+fn pick_present(modes: []raw.vk.VkPresentModeKHR, vsync: bool) -> Option<raw.vk.VkPresentModeKHR> {
+    if vsync {
+        return first_mode(modes, [raw.vk.VK_PRESENT_MODE_FIFO_KHR, raw.vk.VK_PRESENT_MODE_FIFO_RELAXED_KHR, raw.vk.VK_PRESENT_MODE_MAILBOX_KHR])
+    }
+    return first_mode(modes, [raw.vk.VK_PRESENT_MODE_MAILBOX_KHR, raw.vk.VK_PRESENT_MODE_FIFO_RELAXED_KHR, raw.vk.VK_PRESENT_MODE_FIFO_KHR])
+}
+
+fn clamp(wanted: u32, floor: u32, ceiling: u32) -> u32 {
+    if wanted < floor {
+        return floor
+    }
+    if wanted > ceiling {
+        return ceiling
+    }
+    return wanted
+}
+
+fn pick_extent(caps: *raw.vk.VkSurfaceCapabilitiesKHR, width: u32, height: u32) -> raw.vk.VkExtent2D {
+    if (*caps).currentExtent.width != UNWANTED {
+        return (*caps).currentExtent
+    }
+    return raw.vk.VkExtent2D {
+        width: clamp(width, (*caps).minImageExtent.width, (*caps).maxImageExtent.width),
+        height: clamp(height, (*caps).minImageExtent.height, (*caps).maxImageExtent.height),
+    }
+}
+
+fn pick_count(caps: *raw.vk.VkSurfaceCapabilitiesKHR, wanted: u32) -> u32 {
+    least := (*caps).minImageCount
+    if wanted > least {
+        least = wanted
+    }
+    if (*caps).maxImageCount > 0 && least > (*caps).maxImageCount {
+        least = (*caps).maxImageCount
+    }
+    return least
+}
+
+struct Pair {
+    images: []rawptr,
+    views: []rawptr,
+}
+
+fn pair_of(born: *device.Device, handle: rawptr, format: c_uint) -> Result<Pair, error.Error> {
+    get := born.fns.get_swapchain_images_khr
+    count: u32 = 0
+    error.check(get(born.handle, handle, &count, None), "vkGetSwapchainImagesKHR")?
+    listed := make(raw.vk.VkImage, count as usize)
+    error.check(get(born.handle, handle, &count, Some(&listed[0])), "vkGetSwapchainImagesKHR")?
+    images := listed[0..count as usize]
+    views := make(rawptr, count as usize)
+    for i in 0..count as usize {
+        views[i] = alloc.create_view(born, images[i] as rawptr, format)?
+    }
+    return Ok(Pair { images: images, views: views })
+}
+
+fn caps_of(born: *device.Device, surface: rawptr) -> Result<raw.vk.VkSurfaceCapabilitiesKHR, error.Error> {
+    get := born.instance.fns.get_physical_device_surface_capabilities_khr
+    if get as rawptr == 0 as rawptr {
+        return Err(error.Error::Unsupported(NO_SURFACE))
+    }
+    caps := new(raw.vk.VkSurfaceCapabilitiesKHR)
+    defer free(caps)
+    error.check(get(born.physical, surface, caps), "vkGetPhysicalDeviceSurfaceCapabilitiesKHR")?
+    return Ok(*caps)
+}
+
+fn formats_of(born: *device.Device, surface: rawptr) -> Result<[]raw.vk.VkSurfaceFormatKHR, error.Error> {
+    get := born.instance.fns.get_physical_device_surface_formats_khr
+    if get as rawptr == 0 as rawptr {
+        return Err(error.Error::Unsupported(NO_SURFACE))
+    }
+    count: u32 = 0
+    error.check(get(born.physical, surface, &count, None), "vkGetPhysicalDeviceSurfaceFormatsKHR")?
+    if count == 0 {
+        return Err(error.Error::Unsupported(NO_FORMAT))
+    }
+    list := make(raw.vk.VkSurfaceFormatKHR, count as i64)
+    error.check(get(born.physical, surface, &count, Some(&list[0])), "vkGetPhysicalDeviceSurfaceFormatsKHR")?
+    return Ok(list[0..count as usize])
+}
+
+fn modes_of(born: *device.Device, surface: rawptr) -> Result<[]raw.vk.VkPresentModeKHR, error.Error> {
+    get := born.instance.fns.get_physical_device_surface_present_modes_khr
+    if get as rawptr == 0 as rawptr {
+        return Err(error.Error::Unsupported(NO_SURFACE))
+    }
+    count: u32 = 0
+    error.check(get(born.physical, surface, &count, None), "vkGetPhysicalDeviceSurfacePresentModesKHR")?
+    if count == 0 {
+        return Err(error.Error::Unsupported(NO_MODE))
+    }
+    listed := make(raw.vk.VkPresentModeKHR, count as i64)
+    error.check(get(born.physical, surface, &count, Some(&listed[0])), "vkGetPhysicalDeviceSurfacePresentModesKHR")?
+    return Ok(listed[0..count as usize])
+}
+
+fn choose(born: *device.Device, surface: rawptr, width: u32, height: u32, vsync: bool) -> Result<Choice, error.Error> {
+    caps := caps_of(born, surface)?
+    listed := formats_of(born, surface)?
+    format := match pick_format(listed) {
+        Some(got) => got,
+        None => return Err(error.Error::Unsupported(NO_FORMAT)),
+    }
+    del(listed)
+    modes := modes_of(born, surface)?
+    present := match pick_present(modes, vsync) {
+        Some(got) => got,
+        None => return Err(error.Error::Unsupported(NO_MODE)),
+    }
+    del(modes)
+    extent := pick_extent(&caps, width, height)
+    return Ok(Choice {
+        format: format,
+        present: present,
+        width: extent.width,
+        height: extent.height,
+        transform: caps.currentTransform as c_uint,
+    })
+}
+
+struct Swap {
+    handle: rawptr,
+    surface: rawptr,
+    format: c_uint,
+    present: raw.vk.VkPresentModeKHR,
+    width: u32,
+    height: u32,
+    images: []rawptr,
+    views: []rawptr,
+}
+
+fn create(born: *device.Device, surface: rawptr, width: u32, height: u32, vsync: bool, before: rawptr) -> Result<Swap, error.Error> {
+    raise := born.fns.create_swapchain_khr
+    if raise as rawptr == 0 as rawptr {
+        return Err(error.Error::Unsupported(MISSING))
+    }
+    plan := choose(born, surface, width, height, vsync)?
+    caps := caps_of(born, surface)?
+    color_usage: u32 = raw.vk.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT as u32
+    src_usage: u32 = raw.vk.VK_IMAGE_USAGE_TRANSFER_SRC_BIT as u32
+    info := raw.vk.VkSwapchainCreateInfoKHR {
+        sType: raw.vk.VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
+        pNext: 0 as rawptr,
+        flags: 0,
+        surface: surface,
+        minImageCount: pick_count(&caps, 3),
+        imageFormat: plan.format.format,
+        imageColorSpace: plan.format.colorSpace,
+        imageExtent: raw.vk.VkExtent2D { width: plan.width, height: plan.height },
+        imageArrayLayers: 1,
+        imageUsage: (color_usage | src_usage) as c_uint,
+        imageSharingMode: raw.vk.VK_SHARING_MODE_EXCLUSIVE,
+        queueFamilyIndexCount: 0,
+        pQueueFamilyIndices: None,
+        preTransform: plan.transform,
+        compositeAlpha: raw.vk.VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
+        presentMode: plan.present,
+        clipped: raw.vk.VK_TRUE as c_uint,
+        oldSwapchain: before,
+    }
+    handle: rawptr = 0 as rawptr
+    pin := &info
+    error.check(raise(born.handle, Some(pin), None, &handle), "vkCreateSwapchainKHR")?
+    held := pair_of(born, handle, plan.format.format as c_uint)?
+    return Ok(Swap {
+        handle: handle,
+        surface: surface,
+        format: plan.format.format as c_uint,
+        present: plan.present,
+        width: plan.width,
+        height: plan.height,
+        images: held.images,
+        views: held.views,
+    })
+}
+
+fn acquire(born: *device.Device, swap: *Swap, signal: rawptr) -> Result<u32, error.Error> {
+    get := born.fns.acquire_next_image_khr
+    if get as rawptr == 0 as rawptr {
+        return Err(error.Error::Unsupported(MISSING))
+    }
+    index: u32 = 0
+    code := get(born.handle, (*swap).handle, FOREVER, signal, 0 as rawptr, &index)
+    if code == raw.vk.VK_TIMEOUT {
+        return Err(error.Error::SurfaceUnavailable)
+    }
+    if error.stale(code) {
+        return Err(error.Error::OutOfDate)
+    }
+    error.check(code, "vkAcquireNextImageKHR")?
+    return Ok(index)
+}
+
+fn present(born: *device.Device, swap: *Swap, index: u32, done: rawptr) -> Result<(), error.Error> {
+    show := born.fns.queue_present_khr
+    if show as rawptr == 0 as rawptr {
+        return Err(error.Error::Unsupported(MISSING))
+    }
+    waits: [rawptr; 1] = [done]
+    chain: [rawptr; 1] = [(*swap).handle]
+    indices: [u32; 1] = [index]
+    info := raw.vk.VkPresentInfoKHR {
+        sType: raw.vk.VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
+        pNext: 0 as rawptr,
+        waitSemaphoreCount: 1,
+        pWaitSemaphores: &waits[0] as rawptr,
+        swapchainCount: 1,
+        pSwapchains: &chain[0] as rawptr,
+        pImageIndices: Some(&indices[0] as *u32),
+        pResults: None,
+    }
+    pin := &info
+    code := show(born.queue, Some(pin))
+    if error.stale(code) {
+        return Err(error.Error::OutOfDate)
+    }
+    error.check(code, "vkQueuePresentKHR")?
+    return Ok(())
+}
+
+fn destroy(born: *device.Device, swap: *Swap) {
+    if (*swap).handle != 0 as rawptr {
+        for i in 0..(*swap).views.len() {
+            born.fns.destroy_image_view(born.handle, (*swap).views[i], None)
+        }
+        del((*swap).views)
+        del((*swap).images)
+        born.fns.destroy_swapchain_khr(born.handle, (*swap).handle, None)
+        (*swap).handle = 0 as rawptr
+    }
+}

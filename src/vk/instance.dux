@@ -10,6 +10,17 @@ struct Instance {
     fns: fns.InstanceFns,
 }
 
+const EXTENSIONS: usize = 9
+
+struct Requests {
+    names: [Option<*c_char>; EXTENSIONS],
+    count: u32,
+}
+
+fn none_requested() -> Requests {
+    return Requests { names: [None; EXTENSIONS], count: 0 }
+}
+
 global messages: u32 = 0
 
 #[no_context]
@@ -27,7 +38,7 @@ fn validation_count() -> u32 {
     return messages
 }
 
-fn create(app_name: Option<*c_char>, validation: bool) -> Result<Instance, error.Error> {
+fn create(app_name: Option<*c_char>, validation: bool, extra: *Requests) -> Result<Instance, error.Error> {
     app := raw.vk.VkApplicationInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_APPLICATION_INFO,
         pNext: 0 as rawptr,
@@ -38,7 +49,18 @@ fn create(app_name: Option<*c_char>, validation: bool) -> Result<Instance, error
         apiVersion: raw.vk.VK_API_VERSION_1_3 as u32,
     }
     layer_names: [Option<*c_char>; 1] = [Some(c"VK_LAYER_KHRONOS_validation")]
-    extension_names: [Option<*c_char>; 1] = [Some(c"VK_EXT_debug_utils")]
+    wanted: [Option<*c_char>; EXTENSIONS] = [None; EXTENSIONS]
+    held: u32 = 0
+    if validation {
+        wanted[0] = Some(c"VK_EXT_debug_utils")
+        held = 1
+    }
+    for i in 0..(*extra).count {
+        if held < EXTENSIONS as u32 {
+            wanted[held as usize] = (*extra).names[i]
+            held = (held + 1) as u32
+        }
+    }
     pa := &app
     info := raw.vk.VkInstanceCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
@@ -47,14 +69,12 @@ fn create(app_name: Option<*c_char>, validation: bool) -> Result<Instance, error
         pApplicationInfo: Some(pa as rawptr),
         enabledLayerCount: 0,
         ppEnabledLayerNames: None,
-        enabledExtensionCount: 0,
-        ppEnabledExtensionNames: None,
+        enabledExtensionCount: held,
+        ppEnabledExtensionNames: Some(&wanted[0] as *Option<*c_char>),
     }
     if validation {
         info.enabledLayerCount = 1
         info.ppEnabledLayerNames = Some(&layer_names[0] as *Option<*c_char>)
-        info.enabledExtensionCount = 1
-        info.ppEnabledExtensionNames = Some(&extension_names[0] as *Option<*c_char>)
     }
     handle: rawptr = 0 as rawptr
     pin := &info
@@ -102,7 +122,23 @@ fn score(props: *raw.vk.VkPhysicalDeviceProperties) -> i32 {
     return 0
 }
 
-fn pick_physical(instance: *Instance) -> Result<rawptr, error.Error> {
+type Presents = fn(rawptr, rawptr, u32) -> bool
+
+fn presents_any(check: Presents, born: *Instance, physical: rawptr) -> bool {
+    count: u32 = 0
+    born.fns.get_physical_device_queue_family_properties(physical, &count, None)
+    props := make(raw.vk.VkQueueFamilyProperties, count as i64)
+    defer del(props)
+    born.fns.get_physical_device_queue_family_properties(physical, &count, Some(&props[0]))
+    for i in 0..count as i64 {
+        if (props[i].queueFlags & 0x1) != 0 && check(born.handle, physical, i as u32) {
+            return true
+        }
+    }
+    return false
+}
+
+fn pick_physical(instance: *Instance, presents: Option<Presents>) -> Result<rawptr, error.Error> {
     count: u32 = 0
     error.check(instance.fns.enumerate_physical_devices(instance.handle, &count, None), "vkEnumeratePhysicalDevices")?
     if count == 0 {
@@ -121,6 +157,11 @@ fn pick_physical(instance: *Instance) -> Result<rawptr, error.Error> {
         if props.apiVersion < raw.vk.VK_API_VERSION_1_3 as u32 {
             continue
         }
+        if Some(look) := presents {
+            if !presents_any(look, instance, devices[i]) {
+                continue
+            }
+        }
         worth := score(props)
         if worth > best_score {
             best = devices[i]
@@ -128,7 +169,7 @@ fn pick_physical(instance: *Instance) -> Result<rawptr, error.Error> {
         }
     }
     if best == 0 as rawptr {
-        return Err(error.Error::Unsupported("no physical device speaking Vulkan 1.3"))
+        return Err(error.Error::Unsupported("no physical device speaks Vulkan 1.3 and shows this surface"))
     }
     return Ok(best)
 }

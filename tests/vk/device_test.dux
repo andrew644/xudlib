@@ -7,10 +7,10 @@ import xud.vk.error
 
 #[test]
 fn a_device_is_born_and_buried() -> Result<(), error.Error> {
-    made := instance.create(c"xudlib-device-test", true)?
+    made := instance.create(c"xudlib-device-test", true, &instance.none_requested())?
     defer instance.destroy(&made)
-    physical := instance.pick_physical(&made)?
-    born := device.create(&made, physical)?
+    physical := instance.pick_physical(&made, None)?
+    born := device.create(&made, physical, None)?
     device.destroy(&born)
     return Ok(())
     println($"family={} queue={} handle={}", born.queue_family, born.queue != 0 as rawptr, born.handle != 0 as rawptr)
