@@ -1,5 +1,6 @@
-package main
-import "xud/math"
+package dux_layout
+
+import xud.math
 
 struct Padded {
     flag: u8,

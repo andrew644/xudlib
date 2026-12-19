@@ -3,8 +3,10 @@
 
 R4 makes both doors public from the first commit, and AGENTS.md keeps comments out of the
 code, so the documentation a public declaration owes lives in docs/api/<module>.md and this
-checker is what keeps the reference and the source in step. A new public name with no entry,
-an entry naming something that no longer exists, and a bare heading are all build failures.
+checker is what keeps the reference and the source in step. A name is public unless it says
+`private`, so every top-level declaration in xud/ that does not is published. A new public
+name with no entry, an entry naming something that no longer exists, and a bare heading are
+all build failures.
 """
 
 import argparse
@@ -13,7 +15,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-DECLARATION = re.compile(r"^pub\s+(?:fn|struct|enum|const|global|type)\s+([A-Za-z_]\w*)")
+DECLARATION = re.compile(r"^(?:fn|struct|enum|const|global|type)\s+([A-Za-z_]\w*)")
 ENTRY = re.compile(r"^### `([A-Za-z_]\w*)`\s*$")
 ANY_HEADING = re.compile(r"^#{1,4}\s")
 FENCE = "```"
@@ -146,7 +148,11 @@ def check(root: Path) -> tuple:
 
 
 HEAD = "| module | state | note |\n|---|---|---|\n"
-SOURCE = "pub struct Thing {\n    x: u32,\n}\n\npub fn make() -> Thing {\n    return Thing {}\n}\n"
+SOURCE = (
+    "struct Thing {\n    x: u32,\n}\n\n"
+    "fn make() -> Thing {\n    return Thing {}\n}\n\n"
+    "private fn helper() -> u32 {\n    return 0\n}\n"
+)
 
 
 def row(module: str, state: str) -> str:
@@ -193,7 +199,7 @@ def cases() -> list:
     return [
         ("every declaration documented", fixture(modules, listed, full), []),
         ("a public name with no entry",
-         fixture({"one.dux": SOURCE + "\npub fn extra() -> u32 {\n    return 1\n}\n"}, listed, full),
+         fixture({"one.dux": SOURCE + "\nfn extra() -> u32 {\n    return 1\n}\n"}, listed, full),
          ["`extra` is public"]),
         ("an entry naming nothing",
          fixture(modules, listed, {"one.md": leftovers_reference()}),

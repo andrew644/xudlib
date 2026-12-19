@@ -1,5 +1,7 @@
+package xud.platform.glfw_raw
+
 #[c_flag("-Icinterop/glfw")]
 #[c_include("xud_glfw.h")]
 #[c_pkgconfig("glfw3")]
 #[c_link("vulkan")]
-pub mod glfw3;
+namespace glfw3;

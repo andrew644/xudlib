@@ -1,6 +1,6 @@
-package main
+package window_test
 
-import "src/platform/glfw"
+import xud.platform.glfw
 
 #[test]
 fn a_window_opens_when_a_display_is_reached() {

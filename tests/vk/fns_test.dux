@@ -1,17 +1,27 @@
-package main
-import "src/vk/fns"
-import "src/vk/raw"
+package fns_test
+
+import xud.vk.fns
+import xud.vk.raw
 
 fn make_instance() -> rawptr {
     app := raw.vk.VkApplicationInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_APPLICATION_INFO,
+        pNext: 0 as rawptr,
         pApplicationName: c"xudlib",
+        applicationVersion: 0,
         pEngineName: c"xudlib",
+        engineVersion: 0,
         apiVersion: raw.vk.VK_API_VERSION_1_3 as u32,
     }
     info := raw.vk.VkInstanceCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
+        pNext: 0 as rawptr,
+        flags: 0,
         pApplicationInfo: Some(&app as rawptr),
+        enabledLayerCount: 0,
+        ppEnabledLayerNames: None,
+        enabledExtensionCount: 0,
+        ppEnabledExtensionNames: None,
     }
     instance: rawptr = 0 as rawptr
     r := raw.vk.vkCreateInstance(Some(&info), None, &instance)
@@ -33,8 +43,9 @@ fn the_instance_table_arrives_whole() {
     device: rawptr = 0 as rawptr
     r = table.enumerate_physical_devices(instance, &count, Some(&device))
     assert(r == raw.vk.VK_SUCCESS)
-    props := raw.vk.VkPhysicalDeviceProperties {}
-    table.get_physical_device_properties(device, &props)
+    props := new(raw.vk.VkPhysicalDeviceProperties)
+    defer free(props)
+    table.get_physical_device_properties(device, props)
     assert(props.apiVersion >= raw.vk.VK_API_VERSION_1_3)
     table.destroy_instance(instance, None)
     println($"table=whole devices={} api={}", count, props.apiVersion)

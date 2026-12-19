@@ -1,15 +1,18 @@
-import "src/vk/raw"
-import "src/vk/error"
-import "src/vk/device"
+package xud.vk.cmd
 
-pub struct Pool {
+import xud.vk.raw
+import xud.vk.error
+import xud.vk.device
+
+struct Pool {
     handle: rawptr,
     buffer: rawptr,
 }
 
-pub fn begin_once(born: *device.Device, pool: *Pool) -> Result<rawptr, error.Error> {
+fn begin_once(born: *device.Device, pool: *Pool) -> Result<rawptr, error.Error> {
     info := raw.vk.VkCommandPoolCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+        pNext: 0 as rawptr,
         flags: raw.vk.VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
         queueFamilyIndex: born.queue_family,
     }
@@ -18,6 +21,7 @@ pub fn begin_once(born: *device.Device, pool: *Pool) -> Result<rawptr, error.Err
     error.check(born.fns.create_command_pool(born.handle, Some(pin), None, &handle), "vkCreateCommandPool")?
     grab := raw.vk.VkCommandBufferAllocateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+        pNext: 0 as rawptr,
         commandPool: handle,
         level: raw.vk.VK_COMMAND_BUFFER_LEVEL_PRIMARY,
         commandBufferCount: 1,
@@ -27,7 +31,9 @@ pub fn begin_once(born: *device.Device, pool: *Pool) -> Result<rawptr, error.Err
     error.check(born.fns.allocate_command_buffers(born.handle, Some(ping), &buffer), "vkAllocateCommandBuffers")?
     use := raw.vk.VkCommandBufferBeginInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        pNext: 0 as rawptr,
         flags: raw.vk.VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
+        pInheritanceInfo: None,
     }
     pun := &use
     error.check(born.fns.begin_command_buffer(buffer, Some(pun)), "vkBeginCommandBuffer")?
@@ -36,19 +42,27 @@ pub fn begin_once(born: *device.Device, pool: *Pool) -> Result<rawptr, error.Err
     return Ok(buffer)
 }
 
-pub fn finish(born: *device.Device, pool: *Pool) -> Result<rawptr, error.Error> {
+fn finish(born: *device.Device, pool: *Pool) -> Result<rawptr, error.Error> {
     error.check(born.fns.end_command_buffer(pool.buffer), "vkEndCommandBuffer")?
     return Ok(pool.buffer)
 }
 
-pub fn submit_and_wait(born: *device.Device, buffer: rawptr) -> Result<(), error.Error> {
+fn submit_and_wait(born: *device.Device, buffer: rawptr) -> Result<(), error.Error> {
     submit := raw.vk.VkSubmitInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_SUBMIT_INFO,
+        pNext: 0 as rawptr,
+        waitSemaphoreCount: 0,
+        pWaitSemaphores: None,
+        pWaitDstStageMask: None,
         commandBufferCount: 1,
         pCommandBuffers: Some(&buffer as rawptr),
+        signalSemaphoreCount: 0,
+        pSignalSemaphores: None,
     }
     fence_info := raw.vk.VkFenceCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
+        pNext: 0 as rawptr,
+        flags: 0,
     }
     fence: rawptr = 0 as rawptr
     pfin := &fence_info
@@ -64,7 +78,7 @@ pub fn submit_and_wait(born: *device.Device, buffer: rawptr) -> Result<(), error
     return Ok(())
 }
 
-pub fn end(born: *device.Device, pool: *Pool) {
+fn end(born: *device.Device, pool: *Pool) {
     born.fns.free_command_buffers(born.handle, pool.handle, 1, &pool.buffer)
     born.fns.destroy_command_pool(born.handle, pool.handle, None)
     pool.handle = 0 as rawptr

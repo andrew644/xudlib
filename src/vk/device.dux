@@ -1,9 +1,11 @@
-import "src/vk/raw"
-import "src/vk/error"
-import "src/vk/fns"
-import "src/vk/instance"
+package xud.vk.device
 
-pub struct Device {
+import xud.vk.raw
+import xud.vk.error
+import xud.vk.fns
+import xud.vk.instance
+
+struct Device {
     instance: *instance.Instance,
     physical: rawptr,
     handle: rawptr,
@@ -12,7 +14,7 @@ pub struct Device {
     fns: fns.DeviceFns,
 }
 
-pub fn create(instance: *instance.Instance, physical: rawptr) -> Result<Device, error.Error> {
+fn create(instance: *instance.Instance, physical: rawptr) -> Result<Device, error.Error> {
     families: u32 = 0
     instance.fns.get_physical_device_queue_family_properties(physical, &families, None)
     if families == 0 {
@@ -38,6 +40,8 @@ pub fn create(instance: *instance.Instance, physical: rawptr) -> Result<Device, 
     priorities[0] = 1.0
     queue_info := raw.vk.VkDeviceQueueCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
+        pNext: 0 as rawptr,
+        flags: 0,
         queueFamilyIndex: family,
         queueCount: 1,
         pQueuePriorities: Some(&priorities[0] as *f32),
@@ -45,13 +49,34 @@ pub fn create(instance: *instance.Instance, physical: rawptr) -> Result<Device, 
     qi := &queue_info
     info := raw.vk.VkDeviceCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
+        pNext: 0 as rawptr,
+        flags: 0,
         queueCreateInfoCount: 1,
         pQueueCreateInfos: Some(qi as rawptr),
+        enabledLayerCount: 0,
+        ppEnabledLayerNames: None,
+        enabledExtensionCount: 0,
+        ppEnabledExtensionNames: None,
+        pEnabledFeatures: None,
     }
     features_13 := raw.vk.VkPhysicalDeviceVulkan13Features {
         sType: raw.vk.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
-        dynamicRendering: raw.vk.VK_TRUE as c_uint,
+        pNext: 0 as rawptr,
+        robustImageAccess: 0,
+        inlineUniformBlock: 0,
+        descriptorBindingInlineUniformBlockUpdateAfterBind: 0,
+        pipelineCreationCacheControl: 0,
+        privateData: 0,
+        shaderDemoteToHelperInvocation: 0,
+        shaderTerminateInvocation: 0,
+        subgroupSizeControl: 0,
+        computeFullSubgroups: 0,
         synchronization2: raw.vk.VK_TRUE as c_uint,
+        textureCompressionASTC_HDR: 0,
+        shaderZeroInitializeWorkgroupMemory: 0,
+        dynamicRendering: raw.vk.VK_TRUE as c_uint,
+        shaderIntegerDotProduct: 0,
+        maintenance4: 0,
     }
     pfeat := &features_13
     info.pNext = pfeat as rawptr
@@ -71,7 +96,7 @@ pub fn create(instance: *instance.Instance, physical: rawptr) -> Result<Device, 
     })
 }
 
-pub fn destroy(device: *Device) {
+fn destroy(device: *Device) {
     device.fns.device_wait_idle(device.handle)
     device.fns.destroy_device(device.handle, None)
     device.handle = 0 as rawptr

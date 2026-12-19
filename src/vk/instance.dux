@@ -1,8 +1,10 @@
-import "src/vk/raw"
-import "src/vk/error"
-import "src/vk/fns"
+package xud.vk.instance
 
-pub struct Instance {
+import xud.vk.raw
+import xud.vk.error
+import xud.vk.fns
+
+struct Instance {
     handle: rawptr,
     messenger: rawptr,
     fns: fns.InstanceFns,
@@ -21,15 +23,18 @@ fn tally(
     return 0
 }
 
-pub fn validation_count() -> u32 {
+fn validation_count() -> u32 {
     return messages
 }
 
-pub fn create(app_name: Option<*c_char>, validation: bool) -> Result<Instance, error.Error> {
+fn create(app_name: Option<*c_char>, validation: bool) -> Result<Instance, error.Error> {
     app := raw.vk.VkApplicationInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_APPLICATION_INFO,
+        pNext: 0 as rawptr,
         pApplicationName: app_name,
+        applicationVersion: 0,
         pEngineName: app_name,
+        engineVersion: 0,
         apiVersion: raw.vk.VK_API_VERSION_1_3 as u32,
     }
     layer_names: [Option<*c_char>; 1] = [Some(c"VK_LAYER_KHRONOS_validation")]
@@ -37,7 +42,13 @@ pub fn create(app_name: Option<*c_char>, validation: bool) -> Result<Instance, e
     pa := &app
     info := raw.vk.VkInstanceCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
+        pNext: 0 as rawptr,
+        flags: 0,
         pApplicationInfo: Some(pa as rawptr),
+        enabledLayerCount: 0,
+        ppEnabledLayerNames: None,
+        enabledExtensionCount: 0,
+        ppEnabledExtensionNames: None,
     }
     if validation {
         info.enabledLayerCount = 1
@@ -59,9 +70,12 @@ pub fn create(app_name: Option<*c_char>, validation: bool) -> Result<Instance, e
         kind: c_uint = (general | check) as c_uint
         watch := raw.vk.VkDebugUtilsMessengerCreateInfoEXT {
             sType: raw.vk.VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT,
+            pNext: 0 as rawptr,
+            flags: 0,
             messageSeverity: severity,
             messageType: kind,
             pfnUserCallback: &tally,
+            pUserData: 0 as rawptr,
         }
         pwat := &watch
         error.check(loaded.create_debug_utils_messenger_ext(handle, Some(pwat), None, &messenger), "vkCreateDebugUtilsMessengerEXT")?
@@ -69,7 +83,7 @@ pub fn create(app_name: Option<*c_char>, validation: bool) -> Result<Instance, e
     return Ok(Instance { handle: handle, messenger: messenger, fns: loaded, })
 }
 
-pub fn destroy(instance: *Instance) {
+fn destroy(instance: *Instance) {
     if instance.messenger != 0 as rawptr {
         instance.fns.destroy_debug_utils_messenger_ext(instance.handle, instance.messenger, None)
         instance.messenger = 0 as rawptr
@@ -88,7 +102,7 @@ fn score(props: *raw.vk.VkPhysicalDeviceProperties) -> i32 {
     return 0
 }
 
-pub fn pick_physical(instance: *Instance) -> Result<rawptr, error.Error> {
+fn pick_physical(instance: *Instance) -> Result<rawptr, error.Error> {
     count: u32 = 0
     error.check(instance.fns.enumerate_physical_devices(instance.handle, &count, None), "vkEnumeratePhysicalDevices")?
     if count == 0 {

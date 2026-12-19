@@ -1,8 +1,10 @@
-import "src/vk/raw"
-import "src/vk/error"
-import "src/vk/device"
+package xud.vk.alloc
 
-pub struct Chunk {
+import xud.vk.raw
+import xud.vk.error
+import xud.vk.device
+
+struct Chunk {
     memory: rawptr,
     memory_type: u32,
 }
@@ -11,7 +13,7 @@ const HOST_VISIBLE: u32 = 0x00000002
 const HOST_COHERENT: u32 = 0x00000004
 const DEVICE_LOCAL: u32 = 0x00000001
 
-pub fn find_memory_type(born: *device.Device, bits: u32, required: u32) -> Result<u32, error.Error> {
+fn find_memory_type(born: *device.Device, bits: u32, required: u32) -> Result<u32, error.Error> {
     props := new(raw.vk.VkPhysicalDeviceMemoryProperties)
     defer free(props)
     born.instance.fns.get_physical_device_memory_properties(born.physical, props)
@@ -25,10 +27,11 @@ pub fn find_memory_type(born: *device.Device, bits: u32, required: u32) -> Resul
     return Err(error.Error::Unsupported("no memory type carries the bits this allocation wants"))
 }
 
-pub fn allocate(born: *device.Device, size: u64, bits: u32, required: u32) -> Result<Chunk, error.Error> {
+fn allocate(born: *device.Device, size: u64, bits: u32, required: u32) -> Result<Chunk, error.Error> {
     kind := find_memory_type(born, bits, required)?
     info := raw.vk.VkMemoryAllocateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+        pNext: 0 as rawptr,
         allocationSize: size as c_ulong,
         memoryTypeIndex: kind,
     }
@@ -38,25 +41,29 @@ pub fn allocate(born: *device.Device, size: u64, bits: u32, required: u32) -> Re
     return Ok(Chunk { memory: memory, memory_type: kind, })
 }
 
-pub fn release(born: *device.Device, chunk: *Chunk) {
+fn release(born: *device.Device, chunk: *Chunk) {
     if chunk.memory != 0 as rawptr {
         born.fns.free_memory(born.handle, chunk.memory, None)
         chunk.memory = 0 as rawptr
     }
 }
 
-pub struct Buffer {
+struct Buffer {
     handle: rawptr,
     chunk: Chunk,
     size: u64,
 }
 
-pub fn create_buffer(born: *device.Device, size: u64, usage: c_uint, required: u32) -> Result<Buffer, error.Error> {
+fn create_buffer(born: *device.Device, size: u64, usage: c_uint, required: u32) -> Result<Buffer, error.Error> {
     info := raw.vk.VkBufferCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+        pNext: 0 as rawptr,
+        flags: 0,
         size: size as c_ulong,
         usage: usage,
         sharingMode: raw.vk.VK_SHARING_MODE_EXCLUSIVE,
+        queueFamilyIndexCount: 0,
+        pQueueFamilyIndices: None,
     }
     handle: rawptr = 0 as rawptr
     pin := &info
@@ -69,7 +76,7 @@ pub fn create_buffer(born: *device.Device, size: u64, usage: c_uint, required: u
     return Ok(Buffer { handle: handle, chunk: chunk, size: size, })
 }
 
-pub fn destroy_buffer(born: *device.Device, buffer: *Buffer) {
+fn destroy_buffer(born: *device.Device, buffer: *Buffer) {
     if buffer.handle != 0 as rawptr {
         born.fns.destroy_buffer(born.handle, buffer.handle, None)
         release(born, &buffer.chunk)
@@ -77,27 +84,29 @@ pub fn destroy_buffer(born: *device.Device, buffer: *Buffer) {
     }
 }
 
-pub struct Image {
+struct Image {
     handle: rawptr,
     chunk: Chunk,
 }
 
-pub fn create_image(born: *device.Device, width: u32, height: u32, format: c_uint, tiling: c_uint, usage: c_uint) -> Result<Image, error.Error> {
+fn create_image(born: *device.Device, width: u32, height: u32, format: c_uint, tiling: c_uint, usage: c_uint) -> Result<Image, error.Error> {
     info := raw.vk.VkImageCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+        pNext: 0 as rawptr,
+        flags: 0,
         imageType: raw.vk.VK_IMAGE_TYPE_2D,
         format: format,
+        extent: raw.vk.VkExtent3D { width: width, height: height, depth: 1 },
         mipLevels: 1,
         arrayLayers: 1,
         samples: raw.vk.VK_SAMPLE_COUNT_1_BIT,
         tiling: tiling,
         usage: usage,
         sharingMode: raw.vk.VK_SHARING_MODE_EXCLUSIVE,
+        queueFamilyIndexCount: 0,
+        pQueueFamilyIndices: None,
         initialLayout: raw.vk.VK_IMAGE_LAYOUT_UNDEFINED,
     }
-    info.extent.width = width
-    info.extent.height = height
-    info.extent.depth = 1
     handle: rawptr = 0 as rawptr
     pin := &info
     error.check(born.fns.create_image(born.handle, Some(pin), None, &handle), "vkCreateImage")?
@@ -113,7 +122,7 @@ pub fn create_image(born: *device.Device, width: u32, height: u32, format: c_uin
     return Ok(Image { handle: handle, chunk: chunk, })
 }
 
-pub fn destroy_image(born: *device.Device, image: *Image) {
+fn destroy_image(born: *device.Device, image: *Image) {
     if image.handle != 0 as rawptr {
         born.fns.destroy_image(born.handle, image.handle, None)
         release(born, &image.chunk)
@@ -121,15 +130,25 @@ pub fn destroy_image(born: *device.Device, image: *Image) {
     }
 }
 
-pub fn create_view(born: *device.Device, image: rawptr, format: c_uint) -> Result<rawptr, error.Error> {
+fn create_view(born: *device.Device, image: rawptr, format: c_uint) -> Result<rawptr, error.Error> {
     view := raw.vk.VkImageViewCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+        pNext: 0 as rawptr,
+        flags: 0,
         image: image,
         viewType: raw.vk.VK_IMAGE_VIEW_TYPE_2D,
         format: format,
+        components: raw.vk.VkComponentMapping {
+            r: raw.vk.VK_COMPONENT_SWIZZLE_IDENTITY,
+            g: raw.vk.VK_COMPONENT_SWIZZLE_IDENTITY,
+            b: raw.vk.VK_COMPONENT_SWIZZLE_IDENTITY,
+            a: raw.vk.VK_COMPONENT_SWIZZLE_IDENTITY,
+        },
         subresourceRange: raw.vk.VkImageSubresourceRange {
             aspectMask: raw.vk.VK_IMAGE_ASPECT_COLOR_BIT,
+            baseMipLevel: 0,
             levelCount: 1,
+            baseArrayLayer: 0,
             layerCount: 1,
         },
     }

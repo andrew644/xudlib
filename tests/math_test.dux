@@ -1,5 +1,6 @@
-package main
-import "xud/math"
+package math_test
+
+import xud.math
 
 fn same(a: f32, b: f32) -> bool {
     return math.approx(a, b, 0.0001)

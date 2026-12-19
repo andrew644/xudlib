@@ -1,16 +1,18 @@
+package xud.gfx.core
+
 // `src/gfx/core`. The whole machine behind one offscreen picture: a device,
 // a color image, a pipeline that draws one triangle, and the readback that
 // turns pixels into bytes. The headless path the tests and tools use; the
 // windowed path joins later without disturbing what is here.
 
-import "src/vk/error"
-import "src/vk/instance"
-import "src/vk/device"
-import "src/vk/raw"
-import "src/vk/fns"
-import "src/vk/alloc"
-import "src/vk/cmd"
-import "src/vk/spirv_table"
+import xud.vk.error
+import xud.vk.instance
+import xud.vk.device
+import xud.vk.raw
+import xud.vk.fns
+import xud.vk.alloc
+import xud.vk.cmd
+import xud.vk.spirv_table
 
 const PUSH_BYTES: u32 = 80
 
@@ -19,12 +21,12 @@ const PUSH_BYTES: u32 = 80
 const HOST_CACHED: u32 = 0x6
 const WHOLE: c_ulong = 18446744073709551615
 
-pub struct Gfx {
+struct Gfx {
     instance: *instance.Instance,
     device: device.Device,
 }
 
-pub fn headless(validate: bool) -> Result<Gfx, error.Error> {
+fn headless(validate: bool) -> Result<Gfx, error.Error> {
     made := instance.create(None, validate)?
     born := new(instance.Instance)
     *born = made
@@ -33,20 +35,20 @@ pub fn headless(validate: bool) -> Result<Gfx, error.Error> {
     return Ok(Gfx { instance: born, device: awake })
 }
 
-pub fn close(gfx: *Gfx) {
+fn close(gfx: *Gfx) {
     device.destroy(&gfx.device)
     instance.destroy(gfx.instance)
     free(gfx.instance)
 }
 
-pub struct Target {
+struct Target {
     width: u32,
     height: u32,
     image: alloc.Image,
     view: rawptr,
 }
 
-pub fn target(gfx: *Gfx, width: u32, height: u32) -> Result<Target, error.Error> {
+fn target(gfx: *Gfx, width: u32, height: u32) -> Result<Target, error.Error> {
     color_usage: u32 = raw.vk.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT as u32
     src_usage: u32 = raw.vk.VK_IMAGE_USAGE_TRANSFER_SRC_BIT as u32
     dst_usage: u32 = raw.vk.VK_IMAGE_USAGE_TRANSFER_DST_BIT as u32
@@ -58,7 +60,7 @@ pub fn target(gfx: *Gfx, width: u32, height: u32) -> Result<Target, error.Error>
     return Ok(Target { width: width, height: height, image: made, view: view })
 }
 
-pub fn destroy_target(gfx: *Gfx, made: *Target) {
+fn destroy_target(gfx: *Gfx, made: *Target) {
     gfx.device.fns.destroy_image_view(gfx.device.handle, made.view, None)
     alloc.destroy_image(&gfx.device, &made.image)
 }
@@ -71,6 +73,8 @@ fn module_from(gfx: *Gfx, name: string) -> Result<rawptr, error.Error> {
                 sType: raw.vk.VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
                 codeSize: (words.len() * 4) as u64,
                 pCode: Some(words.data()),
+                pNext: 0 as rawptr,
+                flags: 0,
             }
             handle: rawptr = 0 as rawptr
             pin := &info
@@ -83,7 +87,7 @@ fn module_from(gfx: *Gfx, name: string) -> Result<rawptr, error.Error> {
     }
 }
 
-pub struct Tri {
+struct Tri {
     pipeline: rawptr,
     layout: rawptr,
     vs: rawptr,
@@ -92,7 +96,7 @@ pub struct Tri {
     staging: alloc.Buffer,
 }
 
-pub fn tri(gfx: *Gfx, width: u32, height: u32) -> Result<Tri, error.Error> {
+fn tri(gfx: *Gfx, width: u32, height: u32) -> Result<Tri, error.Error> {
     vs := module_from(gfx, "vs/model")?
     fs := module_from(gfx, "fs/model_unlit")?
     fns := &gfx.device.fns
@@ -104,6 +108,10 @@ pub fn tri(gfx: *Gfx, width: u32, height: u32) -> Result<Tri, error.Error> {
         sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
         pushConstantRangeCount: 1,
         pPushConstantRanges: Some(&range as rawptr),
+        pNext: 0 as rawptr,
+        flags: 0,
+        setLayoutCount: 0,
+        pSetLayouts: None,
     }
     layout: rawptr = 0 as rawptr
     pin := &layout_info
@@ -116,12 +124,18 @@ pub fn tri(gfx: *Gfx, width: u32, height: u32) -> Result<Tri, error.Error> {
             stage: raw.vk.VK_SHADER_STAGE_VERTEX_BIT,
             module: vs,
             pName: Some(c"main"),
+            pNext: 0 as rawptr,
+            flags: 0,
+            pSpecializationInfo: None,
         },
         raw.vk.VkPipelineShaderStageCreateInfo {
             sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
             stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT,
             module: fs,
             pName: Some(c"main"),
+            pNext: 0 as rawptr,
+            flags: 0,
+            pSpecializationInfo: None,
         },
     ]
     binding := raw.vk.VkVertexInputBindingDescription {
@@ -142,11 +156,15 @@ pub fn tri(gfx: *Gfx, width: u32, height: u32) -> Result<Tri, error.Error> {
         pVertexBindingDescriptions: &binding as rawptr,
         vertexAttributeDescriptionCount: 2,
         pVertexAttributeDescriptions: &attrs[0] as rawptr,
+        pNext: 0 as rawptr,
+        flags: 0,
     }
     assembly := raw.vk.VkPipelineInputAssemblyStateCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
         topology: raw.vk.VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
         primitiveRestartEnable: raw.vk.VK_FALSE as c_uint,
+        pNext: 0 as rawptr,
+        flags: 0,
     }
     viewports: [raw.vk.VkViewport; 1] = [raw.vk.VkViewport {
         x: 0.0, y: 0.0,
@@ -161,6 +179,8 @@ pub fn tri(gfx: *Gfx, width: u32, height: u32) -> Result<Tri, error.Error> {
         sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
         viewportCount: 1, pViewports: &viewports[0] as rawptr,
         scissorCount: 1, pScissors: &scissors[0] as rawptr,
+        pNext: 0 as rawptr,
+        flags: 0,
     }
     raster := raw.vk.VkPipelineRasterizationStateCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
@@ -168,11 +188,25 @@ pub fn tri(gfx: *Gfx, width: u32, height: u32) -> Result<Tri, error.Error> {
         cullMode: raw.vk.VK_CULL_MODE_NONE,
         frontFace: raw.vk.VK_FRONT_FACE_COUNTER_CLOCKWISE,
         lineWidth: 1.0,
+        pNext: 0 as rawptr,
+        flags: 0,
+        depthClampEnable: 0,
+        rasterizerDiscardEnable: 0,
+        depthBiasEnable: 0,
+        depthBiasConstantFactor: 0.0,
+        depthBiasClamp: 0.0,
+        depthBiasSlopeFactor: 0.0,
     }
     multisample := raw.vk.VkPipelineMultisampleStateCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
         rasterizationSamples: raw.vk.VK_SAMPLE_COUNT_1_BIT,
         minSampleShading: 1.0,
+        pNext: 0 as rawptr,
+        flags: 0,
+        sampleShadingEnable: 0,
+        pSampleMask: None,
+        alphaToCoverageEnable: 0,
+        alphaToOneEnable: 0,
     }
     blend := raw.vk.VkPipelineColorBlendAttachmentState {
         srcColorBlendFactor: raw.vk.VK_BLEND_FACTOR_ONE,
@@ -180,11 +214,18 @@ pub fn tri(gfx: *Gfx, width: u32, height: u32) -> Result<Tri, error.Error> {
         srcAlphaBlendFactor: raw.vk.VK_BLEND_FACTOR_ONE,
         dstAlphaBlendFactor: raw.vk.VK_BLEND_FACTOR_ZERO,
         colorWriteMask: 0xF,
+        blendEnable: 0,
+        colorBlendOp: 0,
+        alphaBlendOp: 0,
     }
     blended := raw.vk.VkPipelineColorBlendStateCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
         logicOp: raw.vk.VK_LOGIC_OP_COPY,
         attachmentCount: 1, pAttachments: &blend as rawptr,
+        pNext: 0 as rawptr,
+        flags: 0,
+        logicOpEnable: 0,
+        blendConstants: [0.0, 0.0, 0.0, 0.0],
     }
     dynamics: [c_uint; 2] = [
         raw.vk.VK_DYNAMIC_STATE_VIEWPORT,
@@ -193,12 +234,17 @@ pub fn tri(gfx: *Gfx, width: u32, height: u32) -> Result<Tri, error.Error> {
     dynamic_state := raw.vk.VkPipelineDynamicStateCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
         dynamicStateCount: 2, pDynamicStates: &dynamics[0] as rawptr,
+        pNext: 0 as rawptr,
+        flags: 0,
     }
     rendering := raw.vk.VkPipelineRenderingCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
         colorAttachmentCount: 1,
         depthAttachmentFormat: raw.vk.VK_FORMAT_UNDEFINED,
         stencilAttachmentFormat: raw.vk.VK_FORMAT_UNDEFINED,
+        pNext: 0 as rawptr,
+        viewMask: 0,
+        pColorAttachmentFormats: None,
     }
     format: u32 = raw.vk.VK_FORMAT_B8G8R8A8_UNORM as u32
     rendering.pColorAttachmentFormats = Some(&format as rawptr)
@@ -217,6 +263,12 @@ pub fn tri(gfx: *Gfx, width: u32, height: u32) -> Result<Tri, error.Error> {
         pDynamicState: Some(&dynamic_state as rawptr),
         layout: layout,
         basePipelineIndex: -1,
+        flags: 0,
+        pTessellationState: None,
+        pDepthStencilState: None,
+        renderPass: 0 as rawptr,
+        subpass: 0,
+        basePipelineHandle: 0 as rawptr,
     }
     pipeline: rawptr = 0 as rawptr
     pin2 := &pipe_info
@@ -244,7 +296,7 @@ pub fn tri(gfx: *Gfx, width: u32, height: u32) -> Result<Tri, error.Error> {
     fns.unmap_memory(gfx.device.handle, staging.chunk.memory)
 
     copy := raw.vk.VkBufferCopy { srcOffset: 0, dstOffset: 0, size: 60 }
-    pool := cmd.Pool {}
+    pool := cmd.Pool { handle: 0 as rawptr, buffer: 0 as rawptr }
     worker := cmd.begin_once(&gfx.device, &pool)?
     fns.cmd_copy_buffer(worker, staging.handle, vertex.handle, 1, &copy as rawptr)
     to_vertex := raw.vk.VkMemoryBarrier2 {
@@ -253,9 +305,16 @@ pub fn tri(gfx: *Gfx, width: u32, height: u32) -> Result<Tri, error.Error> {
         srcAccessMask: raw.vk.VK_ACCESS_2_TRANSFER_WRITE_BIT,
         dstStageMask: raw.vk.VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
         dstAccessMask: raw.vk.VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT,
+        pNext: 0 as rawptr,
     }
     dependence := raw.vk.VkDependencyInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        pNext: 0 as rawptr,
+        dependencyFlags: 0,
+        bufferMemoryBarrierCount: 0,
+        pBufferMemoryBarriers: None,
+        imageMemoryBarrierCount: 0,
+        pImageMemoryBarriers: None,
         memoryBarrierCount: 1, pMemoryBarriers: Some(&to_vertex as rawptr),
     }
     fns.cmd_pipeline_barrier2(worker, Some(&dependence as rawptr))
@@ -278,13 +337,14 @@ fn peek_u8(at: rawptr, index: usize) -> u8 {
     return *(room.offset(index as i64))
 }
 
-pub fn draw(gfx: *Gfx, parts: *Tri, made: *Target) -> Result<(), error.Error> {
+fn draw(gfx: *Gfx, parts: *Tri, made: *Target) -> Result<(), error.Error> {
     fns := &gfx.device.fns
-    pool := cmd.Pool {}
+    pool := cmd.Pool { handle: 0 as rawptr, buffer: 0 as rawptr }
     worker := cmd.begin_once(&gfx.device, &pool)?
 
     let_colour := raw.vk.VkImageMemoryBarrier2 {
         sType: raw.vk.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+        pNext: 0 as rawptr,
         srcStageMask: raw.vk.VK_PIPELINE_STAGE_2_NONE,
         srcAccessMask: raw.vk.VK_ACCESS_2_NONE,
         dstStageMask: raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -296,17 +356,25 @@ pub fn draw(gfx: *Gfx, parts: *Tri, made: *Target) -> Result<(), error.Error> {
         image: made.image.handle,
         subresourceRange: raw.vk.VkImageSubresourceRange {
             aspectMask: raw.vk.VK_IMAGE_ASPECT_COLOR_BIT,
+            baseMipLevel: 0,
             levelCount: 1,
+            baseArrayLayer: 0,
             layerCount: 1,
         },
     }
     let_dependence := raw.vk.VkDependencyInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        pNext: 0 as rawptr,
+        dependencyFlags: 0,
+        memoryBarrierCount: 0,
+        pMemoryBarriers: None,
+        bufferMemoryBarrierCount: 0,
+        pBufferMemoryBarriers: None,
         imageMemoryBarrierCount: 1, pImageMemoryBarriers: Some(&let_colour as rawptr),
     }
     fns.cmd_pipeline_barrier2(worker, Some(&let_dependence as rawptr))
 
-    clear := raw.vk.VkClearValue {}
+    clear := raw.vk.VkClearValue { __dux_bytes: [0, 0, 0, 0] }
     punch := &clear as rawptr
     poke_f32(punch, 0, 0.0)
     poke_f32(punch, 1, 0.0)
@@ -314,9 +382,11 @@ pub fn draw(gfx: *Gfx, parts: *Tri, made: *Target) -> Result<(), error.Error> {
     poke_f32(punch, 3, 1.0)
     attachment := raw.vk.VkRenderingAttachmentInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+        pNext: 0 as rawptr,
         imageView: made.view,
         imageLayout: raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
         resolveMode: raw.vk.VK_RESOLVE_MODE_NONE,
+        resolveImageView: 0 as rawptr,
         resolveImageLayout: raw.vk.VK_IMAGE_LAYOUT_GENERAL,
         loadOp: raw.vk.VK_ATTACHMENT_LOAD_OP_CLEAR,
         storeOp: raw.vk.VK_ATTACHMENT_STORE_OP_STORE,
@@ -324,14 +394,19 @@ pub fn draw(gfx: *Gfx, parts: *Tri, made: *Target) -> Result<(), error.Error> {
     }
     scene := raw.vk.VkRenderingInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_RENDERING_INFO,
+        pNext: 0 as rawptr,
+        flags: 0,
         renderArea: raw.vk.VkRect2D {
             offset: raw.vk.VkOffset2D { x: 0, y: 0 },
             extent: raw.vk.VkExtent2D {
                 width: made.width, height: made.height, },
         },
         layerCount: 1,
+        viewMask: 0,
         colorAttachmentCount: 1,
         pColorAttachments: &attachment as rawptr,
+        pDepthAttachment: None,
+        pStencilAttachment: None,
     }
     fns.cmd_begin_rendering(worker, Some(&scene as rawptr))
 
@@ -377,17 +452,18 @@ pub fn draw(gfx: *Gfx, parts: *Tri, made: *Target) -> Result<(), error.Error> {
     return Ok(())
 }
 
-pub fn read(gfx: *Gfx, made: *Target) -> Result<[]u8, error.Error> {
+fn read(gfx: *Gfx, made: *Target) -> Result<[]u8, error.Error> {
     fns := &gfx.device.fns
     bytes := (made.width as usize) * (made.height as usize) * 4
     staging := alloc.create_buffer(
         &gfx.device, bytes as u64,
         raw.vk.VK_BUFFER_USAGE_TRANSFER_DST_BIT as c_uint, HOST_CACHED)?
 
-    pool := cmd.Pool {}
+    pool := cmd.Pool { handle: 0 as rawptr, buffer: 0 as rawptr }
     worker := cmd.begin_once(&gfx.device, &pool)?
     settled := raw.vk.VkImageMemoryBarrier2 {
         sType: raw.vk.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+        pNext: 0 as rawptr,
         srcStageMask: raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
         srcAccessMask: raw.vk.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
         dstStageMask: raw.vk.VK_PIPELINE_STAGE_2_TRANSFER_BIT,
@@ -399,21 +475,35 @@ pub fn read(gfx: *Gfx, made: *Target) -> Result<[]u8, error.Error> {
         image: made.image.handle,
         subresourceRange: raw.vk.VkImageSubresourceRange {
             aspectMask: raw.vk.VK_IMAGE_ASPECT_COLOR_BIT,
+            baseMipLevel: 0,
             levelCount: 1,
+            baseArrayLayer: 0,
             layerCount: 1,
         },
     }
     dependence := raw.vk.VkDependencyInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        pNext: 0 as rawptr,
+        dependencyFlags: 0,
+        memoryBarrierCount: 0,
+        pMemoryBarriers: None,
+        bufferMemoryBarrierCount: 0,
+        pBufferMemoryBarriers: None,
         imageMemoryBarrierCount: 1, pImageMemoryBarriers: Some(&settled as rawptr),
     }
     fns.cmd_pipeline_barrier2(worker, Some(&dependence))
 
     region := raw.vk.VkBufferImageCopy {
+        bufferOffset: 0,
+        bufferRowLength: 0,
+        bufferImageHeight: 0,
         imageSubresource: raw.vk.VkImageSubresourceLayers {
             aspectMask: raw.vk.VK_IMAGE_ASPECT_COLOR_BIT,
+            mipLevel: 0,
+            baseArrayLayer: 0,
             layerCount: 1,
         },
+        imageOffset: raw.vk.VkOffset3D { x: 0, y: 0, z: 0 },
         imageExtent: raw.vk.VkExtent3D {
             width: made.width, height: made.height, depth: 1, },
     }
@@ -441,7 +531,7 @@ pub fn read(gfx: *Gfx, made: *Target) -> Result<[]u8, error.Error> {
     return Ok(pixels)
 }
 
-pub fn destroy_tri(gfx: *Gfx, parts: *Tri) {
+fn destroy_tri(gfx: *Gfx, parts: *Tri) {
     fns := &gfx.device.fns
     fns.destroy_pipeline(gfx.device.handle, parts.pipeline, None)
     fns.destroy_pipeline_layout(gfx.device.handle, parts.layout, None)

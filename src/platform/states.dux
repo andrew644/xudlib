@@ -1,10 +1,12 @@
-pub const KEYS: usize = 352
-pub const BUTTONS: usize = 8
+package xud.platform.states
 
-pub const STILL: i32 = 0
-pub const RISEN: i32 = 1
-pub const REPEATED: i32 = 2
-pub const FALLEN: i32 = 3
+const KEYS: usize = 352
+const BUTTONS: usize = 8
+
+const STILL: i32 = 0
+const RISEN: i32 = 1
+const REPEATED: i32 = 2
+const FALLEN: i32 = 3
 
 global key_held: [bool; KEYS] = [false; KEYS]
 global key_edge: [i32; KEYS] = [0; KEYS]
@@ -15,29 +17,29 @@ global cursor_y: f64 = 0.0
 global scroll_x: f64 = 0.0
 global scroll_y: f64 = 0.0
 
-pub fn note_key(key: usize, action: i32) {
+fn note_key(key: usize, action: i32) {
     if key < KEYS {
         key_edge[key] = action
     }
 }
 
-pub fn note_button(button: usize, action: i32) {
+fn note_button(button: usize, action: i32) {
     if button < BUTTONS {
         button_edge[button] = action
     }
 }
 
-pub fn note_cursor(x: f64, y: f64) {
+fn note_cursor(x: f64, y: f64) {
     cursor_x = x
     cursor_y = y
 }
 
-pub fn note_scroll(dx: f64, dy: f64) {
+fn note_scroll(dx: f64, dy: f64) {
     scroll_x += dx
     scroll_y += dy
 }
 
-pub fn settle() {
+fn settle() {
     for i in 0..KEYS {
         if key_edge[i] == RISEN {
             key_held[i] = true
@@ -60,46 +62,46 @@ pub fn settle() {
     scroll_y = 0.0
 }
 
-pub fn at(key: usize) -> i32 {
+fn at(key: usize) -> i32 {
     if key < KEYS {
         return key_edge[key]
     }
     return STILL
 }
 
-pub fn holding(key: usize) -> bool {
+fn holding(key: usize) -> bool {
     if key < KEYS {
         return key_held[key]
     }
     return false
 }
 
-pub fn button_at(button: usize) -> i32 {
+fn button_at(button: usize) -> i32 {
     if button < BUTTONS {
         return button_edge[button]
     }
     return STILL
 }
 
-pub fn holding_button(button: usize) -> bool {
+fn holding_button(button: usize) -> bool {
     if button < BUTTONS {
         return button_held[button]
     }
     return false
 }
 
-pub fn pointer_x() -> f64 {
+fn pointer_x() -> f64 {
     return cursor_x
 }
 
-pub fn pointer_y() -> f64 {
+fn pointer_y() -> f64 {
     return cursor_y
 }
 
-pub fn wheel_x() -> f64 {
+fn wheel_x() -> f64 {
     return scroll_x
 }
 
-pub fn wheel_y() -> f64 {
+fn wheel_y() -> f64 {
     return scroll_y
 }

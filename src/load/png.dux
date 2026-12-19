@@ -1,8 +1,10 @@
+package xud.load.png
+
 // `src/load/png`. The smallest writer that still says PNG: RGBA8, one
 // filter-zero row per scanline, and a zlib stream of stored (uncompressed)
 // blocks. Test pictures do not need to be small; they need no dependency.
 
-import "std/fs"
+import std.fs
 
 const PNG_SIGNATURE: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10]
 
@@ -60,7 +62,7 @@ fn deflate_stored(data: []u8, out: []u8, at: usize) -> usize {
         put_u16(out, at + 3, 0xFFFF)
         at += 5
     }
-    while pos < body {
+    for pos < body {
         take := body - pos
         if take > 65535 {
             take = 65535
@@ -99,7 +101,7 @@ fn chunk(out: []u8, at: usize, kind: u32, data: []u8) -> usize {
     return at + 12 + data.len()
 }
 
-pub fn encode(width: u32, height: u32, rgba: []u8) -> Option<[]u8> {
+fn encode(width: u32, height: u32, rgba: []u8) -> Option<[]u8> {
     rows := height as usize
     per := (width as usize) * 4
     raw_len := rows * (per + 1)
@@ -140,7 +142,7 @@ pub fn encode(width: u32, height: u32, rgba: []u8) -> Option<[]u8> {
     return Some(out[0..at])
 }
 
-pub fn write_file(path: string, width: u32, height: u32, rgba: []u8) -> bool {
+fn write_file(path: string, width: u32, height: u32, rgba: []u8) -> bool {
     picture := encode(width, height, rgba)
     match picture {
         Some(bytes) => {

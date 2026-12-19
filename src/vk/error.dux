@@ -1,6 +1,8 @@
-import "src/vk/raw"
+package xud.vk.error
 
-pub enum Error {
+import xud.vk.raw
+
+enum Error {
     Vk(raw.vk.VkResult, string),
     Unsupported(string),
     OutOfMemory,
@@ -13,7 +15,7 @@ pub enum Error {
     Internal(string),
 }
 
-pub fn check(result: raw.vk.VkResult, what: string) -> Result<(), Error> {
+fn check(result: raw.vk.VkResult, what: string) -> Result<(), Error> {
     if result == raw.vk.VK_SUCCESS {
         return Ok(())
     }

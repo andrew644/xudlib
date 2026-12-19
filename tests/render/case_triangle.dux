@@ -1,10 +1,10 @@
+package case_triangle
+
 // The opening frame: 64x64, one clear, one draw. The centre pixel must be
 // the triangle's red and a corner the dark blue behind it; the same frame
 // lands in out/triangle.png for eyes as well as assertions.
 
-package main
-
-import "xud/gfx"
+import xud.gfx
 
 fn byte_at(pixels: []u8, index: usize) -> i64 {
     return pixels[index] as i64

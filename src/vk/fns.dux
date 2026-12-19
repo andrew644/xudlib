@@ -1,8 +1,10 @@
-import "src/vk/raw"
-import "src/vk/error"
-import "std/c"
+package xud.vk.fns
 
-pub struct InstanceFns {
+import xud.vk.raw
+import xud.vk.error
+import std.c
+
+struct InstanceFns {
     get_instance_proc_addr: raw.vk.PFN_vkGetInstanceProcAddr,
     destroy_instance: raw.vk.PFN_vkDestroyInstance,
     enumerate_physical_devices: raw.vk.PFN_vkEnumeratePhysicalDevices,
@@ -16,7 +18,7 @@ pub struct InstanceFns {
     destroy_debug_utils_messenger_ext: raw.vk.PFN_vkDestroyDebugUtilsMessengerEXT,
 }
 
-pub struct DeviceFns {
+struct DeviceFns {
     destroy_device: raw.vk.PFN_vkDestroyDevice,
     get_device_queue: raw.vk.PFN_vkGetDeviceQueue,
     device_wait_idle: raw.vk.PFN_vkDeviceWaitIdle,
@@ -95,7 +97,7 @@ fn soft(instance: rawptr, name: Option<*c_char>) -> rawptr {
     return raw.vk.vkGetInstanceProcAddr(instance, name) as rawptr
 }
 
-pub fn load_instance_fns(instance: rawptr) -> Result<InstanceFns, error.Error> {
+fn load_instance_fns(instance: rawptr) -> Result<InstanceFns, error.Error> {
     get_instance_proc_addr := want(0 as rawptr, c"vkGetInstanceProcAddr")? as raw.vk.PFN_vkGetInstanceProcAddr
     destroy_instance := want(instance, c"vkDestroyInstance")? as raw.vk.PFN_vkDestroyInstance
     enumerate_physical_devices := want(instance, c"vkEnumeratePhysicalDevices")? as raw.vk.PFN_vkEnumeratePhysicalDevices
@@ -122,7 +124,7 @@ pub fn load_instance_fns(instance: rawptr) -> Result<InstanceFns, error.Error> {
     })
 }
 
-pub fn load_device_fns(instance: rawptr, device: rawptr) -> Result<DeviceFns, error.Error> {
+fn load_device_fns(instance: rawptr, device: rawptr) -> Result<DeviceFns, error.Error> {
     get := want(instance, c"vkGetDeviceProcAddr")? as raw.vk.PFN_vkGetDeviceProcAddr
     destroy_device := want_device(get, device, c"vkDestroyDevice")? as raw.vk.PFN_vkDestroyDevice
     get_device_queue := want_device(get, device, c"vkGetDeviceQueue")? as raw.vk.PFN_vkGetDeviceQueue

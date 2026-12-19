@@ -1,5 +1,6 @@
-package main
-import "src/vk/spirv_table"
+package spirv_table_test
+
+import xud.vk.spirv_table
 
 fn check(name: string) {
     found := spirv_table.find(name)

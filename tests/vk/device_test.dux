@@ -1,8 +1,9 @@
-package main
-import "src/vk/instance"
-import "src/vk/device"
-import "src/vk/raw"
-import "src/vk/error"
+package device_test
+
+import xud.vk.instance
+import xud.vk.device
+import xud.vk.raw
+import xud.vk.error
 
 #[test]
 fn a_device_is_born_and_buried() -> Result<(), error.Error> {

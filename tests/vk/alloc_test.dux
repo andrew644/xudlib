@@ -1,9 +1,10 @@
-package main
-import "src/vk/instance"
-import "src/vk/device"
-import "src/vk/alloc"
-import "src/vk/cmd"
-import "src/vk/error"
+package alloc_test
+
+import xud.vk.instance
+import xud.vk.device
+import xud.vk.alloc
+import xud.vk.cmd
+import xud.vk.error
 
 #[test]
 fn buffers_are_made_and_memory_answer() -> Result<(), error.Error> {

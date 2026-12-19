@@ -1,6 +1,6 @@
-package main
+package states_test
 
-import "src/platform/states"
+import xud.platform.states
 
 const KEY: usize = 256
 const BUTTON: usize = 0

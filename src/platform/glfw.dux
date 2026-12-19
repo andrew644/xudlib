@@ -1,11 +1,13 @@
-import "src/platform/glfw_raw"
-import "src/platform/states"
-import "src/vk/raw"
-import "src/vk/error"
+package xud.platform.glfw
 
-pub const EXTENSIONS: usize = 8
+import xud.platform.glfw_raw
+import xud.platform.states
+import xud.vk.raw
+import xud.vk.error
 
-pub struct Window {
+const EXTENSIONS: usize = 8
+
+struct Window {
     handle: *glfw_raw.glfw3.GLFWwindow,
     width: u32,
     height: u32,
@@ -75,15 +77,15 @@ fn bool_of(visible: bool) -> c_int {
     return glfw_raw.glfw3.GLFW_FALSE as c_int
 }
 
-pub fn blank() -> Window {
+fn blank() -> Window {
     return Window { handle: none(), width: 0, height: 0 }
 }
 
-pub fn unmade(made: *Window) -> bool {
+fn unmade(made: *Window) -> bool {
     return (*made).handle == none()
 }
 
-pub fn open(title: Option<*c_char>, width: u32, height: u32, visible: bool) -> Result<Window, error.Error> {
+fn open(title: Option<*c_char>, width: u32, height: u32, visible: bool) -> Result<Window, error.Error> {
     boot()?
     glfw_raw.glfw3.glfwWindowHint(glfw_raw.glfw3.GLFW_CLIENT_API as c_int, glfw_raw.glfw3.GLFW_NO_API as c_int)
     glfw_raw.glfw3.glfwWindowHint(glfw_raw.glfw3.GLFW_VISIBLE as c_int, bool_of(visible))
@@ -104,7 +106,7 @@ pub fn open(title: Option<*c_char>, width: u32, height: u32, visible: bool) -> R
     return Ok(Window { handle: win, width: width, height: height })
 }
 
-pub fn reach(title: Option<*c_char>, width: u32, height: u32, visible: bool, made: *Window) -> bool {
+fn reach(title: Option<*c_char>, width: u32, height: u32, visible: bool, made: *Window) -> bool {
     opening := open(title, width, height, visible)
     match opening {
         Ok(got) => {
@@ -115,13 +117,13 @@ pub fn reach(title: Option<*c_char>, width: u32, height: u32, visible: bool, mad
     return (*made).handle != none()
 }
 
-pub fn close(made: *Window) {
+fn close(made: *Window) {
     glfw_raw.glfw3.glfwDestroyWindow(Some((*made).handle))
     (*made).handle = none()
     sleep()
 }
 
-pub fn extensions() -> Result<Requests, error.Error> {
+fn extensions() -> Result<Requests, error.Error> {
     boot()?
     count: u32 = 0
     given := glfw_raw.glfw3.glfwGetRequiredInstanceExtensions(Some(&count))
@@ -143,12 +145,12 @@ pub fn extensions() -> Result<Requests, error.Error> {
     return Ok(Requests { names: out, count: wanted })
 }
 
-pub struct Requests {
+struct Requests {
     names: [Option<*c_char>; EXTENSIONS],
     count: u32,
 }
 
-pub fn surface(instance: rawptr, made: *Window) -> Result<rawptr, error.Error> {
+fn surface(instance: rawptr, made: *Window) -> Result<rawptr, error.Error> {
     handle: rawptr = 0 as rawptr
     code := glfw_raw.glfw3.glfwCreateWindowSurface(instance as glfw_raw.glfw3.VkInstance, (*made).handle, None, &handle)
     error.check(code, "glfwCreateWindowSurface")?
@@ -158,27 +160,27 @@ pub fn surface(instance: rawptr, made: *Window) -> Result<rawptr, error.Error> {
     return Ok(handle)
 }
 
-pub fn supports_presentation(instance: rawptr, physical: rawptr, family: u32) -> bool {
+fn supports_presentation(instance: rawptr, physical: rawptr, family: u32) -> bool {
     return glfw_raw.glfw3.glfwGetPhysicalDevicePresentationSupport(instance as glfw_raw.glfw3.VkInstance, physical as glfw_raw.glfw3.VkPhysicalDevice, family) != 0
 }
 
-pub fn pump() {
+fn pump() {
     glfw_raw.glfw3.glfwPollEvents()
 }
 
-pub fn settle() {
+fn settle() {
     states.settle()
 }
 
-pub fn closing(made: *Window) -> bool {
+fn closing(made: *Window) -> bool {
     return glfw_raw.glfw3.glfwWindowShouldClose(Some((*made).handle)) != 0
 }
 
-pub fn ask_to_close(made: *Window) {
+fn ask_to_close(made: *Window) {
     glfw_raw.glfw3.glfwSetWindowShouldClose(Some((*made).handle), glfw_raw.glfw3.GLFW_TRUE as c_int)
 }
 
-pub fn refresh(made: *Window) {
+fn refresh(made: *Window) {
     width: c_int = 0
     height: c_int = 0
     glfw_raw.glfw3.glfwGetFramebufferSize(Some((*made).handle), Some(&width), Some(&height))
@@ -186,10 +188,10 @@ pub fn refresh(made: *Window) {
     (*made).height = height as u32
 }
 
-pub fn title(made: *Window, text: Option<*c_char>) {
+fn title(made: *Window, text: Option<*c_char>) {
     glfw_raw.glfw3.glfwSetWindowTitle(Some((*made).handle), text)
 }
 
-pub fn platform() -> u32 {
+fn platform() -> u32 {
     return glfw_raw.glfw3.glfwGetPlatform() as u32
 }
