@@ -13,10 +13,10 @@ The anchor sample — this is the shape the whole document serves:
 ```dux
 package main
 
-import "xud/game"
-import "xud/shapes"
-import "xud/camera"
-import "xud/math"
+import xud.game
+import xud.shapes
+import xud.camera
+import xud.math
 
 fn main() {
     g := game.start("xudlib: spinning cube")
@@ -24,7 +24,7 @@ fn main() {
 
     cam := camera.orbit(math.vec3(0.0, 1.0, 0.0), 6.0)
 
-    while !g.should_close() {
+    for !g.should_close() {
         dt := g.frame_time()
         cam.turn(0.6, dt)
 

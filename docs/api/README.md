@@ -1,18 +1,18 @@
 # xudlib's published surface
 
-`xud/` is the engine's public face (§5): a game writes `import "xud/<name>"` and reaches nothing
+`xud/` is the engine's public face (§5): a game writes `import xud.<name>` and reaches nothing
 else. R4 put both doors under one rule — a published declaration is a documented one, from the
 commit that added it — and `AGENTS.md` keeps comments out of the code, so the documentation a
 public declaration owes lives in this directory instead of above it in the `.dux` file.
 
-[`tools/doccheck`](../../tools/doccheck) is the half that makes that stick. It reads every `pub`
+[`tools/doccheck`](../../tools/doccheck) is the half that makes that stick. It reads every public (not `private`)
 declaration in `xud/*.dux` and fails the build (§13.1, ring 4) unless:
 
 | Check | What fails it |
 |---|---|
 | The module has a row below | a new `xud/<name>.dux` with no row, in either state |
 | A `documented` module names `docs/api/<name>.md` | a missing or misplaced reference file |
-| Every `pub` declaration has a `` ### `name` `` heading | a public name nobody wrote down |
+| Every public declaration has a `` ### `name` `` heading | a public name nobody wrote down |
 | Every heading names a live declaration | prose left behind by a rename or a removal |
 | Every heading carries real prose | a bare heading, or a signature with no sentence under it |
 

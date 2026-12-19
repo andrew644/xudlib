@@ -11,10 +11,10 @@ the drawing calls take values. The API deliberately has no state beyond the game
 games could exist in one process and a test can make one without touching a global.
 
 ```dux
-import "xud/game"
-import "xud/model"
-import "xud/material"
-import "xud/light"
+import xud.game
+import xud.model
+import xud.material
+import xud.light
 
 fn main() {
     g := game.start(game.Desc {
@@ -36,7 +36,7 @@ fn main() {
 
     cam := camera.third_person(hero.position())
 
-    while !g.should_close() {
+    for !g.should_close() {
         dt := g.frame_time()
         hero.animate(dt)                       ⚑ vertex skinning is M7; today: rigid nodes only
         cam.update(g.input(), dt)
@@ -83,7 +83,7 @@ Two consequences worth stating because they are what "simple" buys and costs:
 
 | Thing | Rule | Example |
 |---|---|---|
-| module (file) | `snake_case` path under `xud/`, last segment becomes the namespace | `import "xud/render_graph"` → `render_graph.add(..)` |
+| module (file) | `snake_case` path under `xud/`, last segment becomes the namespace | `import xud.render_graph` → `render_graph.add(..)` |
 | function | `snake_case` | `game.start`, `model.load`, `tex.upload` |
 | type | `PascalCase` | `Game`, `Model`, `Camera`, `Result` |
 | field / binding | `snake_case`, `:=` infers, `=` assigns | `frame_time`, `dt := g.frame_time()` |
@@ -92,8 +92,9 @@ Two consequences worth stating because they are what "simple" buys and costs:
 | fallible call | returns `Result<T, E>`; **never** an out-param | `fn load(path: string) -> Result<Model, LoadError>` |
 | builder-ish option | method on a pointer receiver, returns nothing | `sun.cast_shadow = true`, `m.set_roughness(0.4)` |
 
-Dux grows `pub` in M0 (§15 L-4, R2), so from the first engine commit the door-1/door-2 boundary is
-enforced by the compiler rather than by convention: what is not `pub` in `xud/` is not reachable by
+Dux grew visibility in M0 (§15 L-4, R2) and landed it inverted in dux 0.3 — a name is open by
+default and `private` is what keeps it in — so from the first engine commit the door-1/door-2
+boundary is enforced by the compiler rather than by convention: what is `private` in `src/` is not reachable by
 a game. The directory split stays anyway (§5) because it is also the documentation of intent — a
 reader should be able to see which modules are the engine's promises without reading attributes.
 

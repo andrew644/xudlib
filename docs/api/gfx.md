@@ -8,7 +8,7 @@ M3 (§16), and the scene behind `frame` is still the M2 triangle rather than any
 A program imports one module:
 
 ```dux
-import "xud/gfx"
+import xud.gfx
 ```
 
 Everything is single-threaded. One renderer per thread; nothing here takes a lock, and Vulkan's
@@ -31,7 +31,7 @@ gfx.destroy(&renderer)
 ### `Renderer`
 
 ```dux
-pub struct Renderer {
+struct Renderer {
     inner: *core.Gfx,
 }
 ```
@@ -47,7 +47,7 @@ where a function wants it, as the example does.
 ### `Frame`
 
 ```dux
-pub struct Frame {
+struct Frame {
     target: *core.Target,
     parts: *core.Tri,
 }
@@ -66,7 +66,7 @@ The dimensions are fixed when the frame is made. A resize is a new `Frame`, not 
 ### `headless`
 
 ```dux
-pub fn headless(validate: bool) -> Result<Renderer, error.Error>
+fn headless(validate: bool) -> Result<Renderer, error.Error>
 ```
 
 Creates an instance, picks a physical device and wakes a logical one, asking for no surface, no
@@ -88,7 +88,7 @@ host says no.
 ### `destroy`
 
 ```dux
-pub fn destroy(renderer: *Renderer)
+fn destroy(renderer: *Renderer)
 ```
 
 Waits for the device, then destroys it and the instance with it, and frees what `headless`
@@ -103,7 +103,7 @@ handle's worth of Vulkan objects, which the validation layer will report loudly 
 ### `frame`
 
 ```dux
-pub fn frame(renderer: *Renderer, width: u32, height: u32) -> Result<Frame, error.Error>
+fn frame(renderer: *Renderer, width: u32, height: u32) -> Result<Frame, error.Error>
 ```
 
 Makes a colour attachment of `width` × `height` in `B8G8R8A8_UNORM`, optimal tiling, device-local,
@@ -118,7 +118,7 @@ and fits the usage; `Error::OutOfDeviceMemory` and `Error::Vk` cover the API say
 ### `destroy_frame`
 
 ```dux
-pub fn destroy_frame(renderer: *Renderer, made: *Frame)
+fn destroy_frame(renderer: *Renderer, made: *Frame)
 ```
 
 Destroys the pipeline, the layout, the shader modules, the buffers, the view and the image, then
@@ -131,7 +131,7 @@ automatic. After the call the `Frame` names nothing; do not draw with it again.
 ### `draw`
 
 ```dux
-pub fn draw(renderer: *Renderer, made: *Frame) -> Result<(), error.Error>
+fn draw(renderer: *Renderer, made: *Frame) -> Result<(), error.Error>
 ```
 
 Records one frame, submits it and waits for it. The whole sequence is: a layout transition into
@@ -152,7 +152,7 @@ second")` when the wait times out after a second, which in practice means a hung
 ### `pixels`
 
 ```dux
-pub fn pixels(renderer: *Renderer, made: *Frame) -> Result<[]u8, error.Error>
+fn pixels(renderer: *Renderer, made: *Frame) -> Result<[]u8, error.Error>
 ```
 
 Copies the frame into host-visible memory and returns `width * height * 4` bytes, row-major from
@@ -167,7 +167,7 @@ leak bookkeeping at exit (§13.4). Reading the same frame twice allocates twice.
 ### `save_png`
 
 ```dux
-pub fn save_png(made: *Frame, path: string, rgba: []u8) -> bool
+fn save_png(made: *Frame, path: string, rgba: []u8) -> bool
 ```
 
 Writes `rgba` to `path` as an 8-bit RGBA PNG, using the frame only for its `width` and `height`.
@@ -181,7 +181,7 @@ touches the device, so a picture can be re-saved from bytes alone without a rend
 ### `validation_messages`
 
 ```dux
-pub fn validation_messages(renderer: *Renderer) -> u32
+fn validation_messages(renderer: *Renderer) -> u32
 ```
 
 How many times the validation messenger has spoken since the process started (§8.15). Every render

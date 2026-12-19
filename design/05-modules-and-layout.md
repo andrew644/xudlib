@@ -7,7 +7,7 @@
 ```
 xudlib/
   DESIGN.md  design/  todo.md  ADMIN.md  README.md  LICENSE.md  dux.mod
-  xud/                     # ← the engine's public surface; `import "xud/<name>"`
+  xud/                     # ← the engine's public surface; `import xud.<name>`
     game.dux  camera.dux  shapes.dux  model.dux  material.dux  light.dux  text.dux
     input.dux  audio.dux  math.dux  gfx.dux  pass.dux  tex.dux  buf.dux  target.dux
   src/
@@ -33,17 +33,20 @@ Dependency direction is one-way: `xud/ → gfx/scene/post/load → vk/ → platf
 **`src/vk/` is the only code allowed to spell a `Vk*` type**, exactly as `dux_codegen` is the only
 crate in duxlang that may touch LLVM. A review can therefore check "is door 1 clean" by grepping.
 
-The engine's manifest, and a game's — both verified on this box:
+The engine's manifest, and a game's — both verified on this box. Since dux 0.3 a package
+is a name, not a path: every file says its own `package xud.<name>`, and `[deps]` only names
+the directories a build scans for those names.
 
 ```toml
 # xudlib/dux.mod                          #  a game/dux.mod
 [package]                                 #  [package]
 name = "xudlib"                           #  name = "rogue"
 version = "0.1.0"                         #
-dux = "0.1"                               #  [deps]
+dux = "0.3"                               #  [deps]
                                           #  xud = "../xudlib"
 [deps]                                    #
-math = "src/math"                         #  `import "xud/game"` then compiles.
+xud = "xud"                               #  `import xud.game` then compiles.
+src = "src"                               #
 ```
 
 ---

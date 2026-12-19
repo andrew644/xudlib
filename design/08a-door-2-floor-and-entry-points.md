@@ -48,7 +48,7 @@ compiles and runs against llvmpipe on this box:
 #[c_include("vulkan/vulkan.h")]
 #[c_link("vulkan")]
 mod vk;
-import "std/c";
+import std.c;
 
 fn probe() {
     app := vk.VkApplicationInfo { sType: 1,                 // VK_STRUCTURE_TYPE_APPLICATION_INFO
