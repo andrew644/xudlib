@@ -1,7 +1,8 @@
 package xud.platform.glfw_raw
 
-#[c_flag("-Icinterop/glfw")]
-#[c_include("xud_glfw.h")]
-#[c_pkgconfig("glfw3")]
-#[c_link("vulkan")]
-namespace glfw3;
+c_import glfw3 {
+    flag: "-Icinterop/glfw",
+    include: "xud_glfw.h",
+    pkg_config: "glfw3",
+    link: "vulkan",
+}

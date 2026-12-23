@@ -1,5 +1,6 @@
 package xud.vk.raw
 
-#[c_include("vulkan/vulkan.h")]
-#[c_link("vulkan")]
-namespace vk;
+c_import vk {
+    include: "vulkan/vulkan.h",
+    link: "vulkan",
+}
