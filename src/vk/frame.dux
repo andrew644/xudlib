@@ -1,0 +1,121 @@
+package xud.vk.frame
+
+import xud.vk.raw
+import xud.vk.error
+import xud.vk.device
+import xud.vk.cmd
+
+const IN_FLIGHT: usize = 3
+const FOREVER: u64 = 18446744073709551615
+
+struct Cell {
+    fence: rawptr,
+    got: rawptr,
+    shown: rawptr,
+    pool: cmd.Pool,
+}
+
+struct Wheel {
+    cells: []Cell,
+    index: usize,
+}
+
+fn semaphore(born: *device.Device) -> Result<rawptr, error.Error> {
+    info := raw.vk.VkSemaphoreCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
+        pNext: 0 as rawptr,
+        flags: 0,
+    }
+    pin := &info
+    handle: rawptr = 0 as rawptr
+    error.check(born.fns.create_semaphore(born.handle, Some(pin), None, &handle), "vkCreateSemaphore")?
+    return Ok(handle)
+}
+
+fn signaled_fence(born: *device.Device) -> Result<rawptr, error.Error> {
+    signaled: u32 = raw.vk.VK_FENCE_CREATE_SIGNALED_BIT as u32
+    info := raw.vk.VkFenceCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
+        pNext: 0 as rawptr,
+        flags: signaled as c_uint,
+    }
+    pin := &info
+    handle: rawptr = 0 as rawptr
+    error.check(born.fns.create_fence(born.handle, Some(pin), None, &handle), "vkCreateFence")?
+    return Ok(handle)
+}
+
+fn cell(born: *device.Device) -> Result<Cell, error.Error> {
+    wake := signaled_fence(born)?
+    made := semaphore(born)?
+    shown := semaphore(born)?
+    pool := cmd.Pool { handle: 0 as rawptr, buffer: 0 as rawptr }
+    cmd.open(born, &pool)?
+    return Ok(Cell { fence: wake, got: made, shown: shown, pool: pool })
+}
+
+fn spin(born: *device.Device) -> Result<Wheel, error.Error> {
+    cells := makes(Cell, IN_FLIGHT)
+    for i in 0..IN_FLIGHT {
+        cells[i] = cell(born)?
+    }
+    return Ok(Wheel { cells: cells, index: 0 })
+}
+
+fn hand(wheel: *Wheel) -> *Cell {
+    return &(*wheel).cells[(*wheel).index]
+}
+
+fn at(wheel: *Wheel, index: usize) -> *Cell {
+    return &(*wheel).cells[index]
+}
+
+fn turn(wheel: *Wheel) {
+    (*wheel).index = ((*wheel).index + 1) % IN_FLIGHT
+}
+
+fn begin(born: *device.Device, slot: *Cell) -> Result<rawptr, error.Error> {
+    wait := born.fns.wait_fences(born.handle, 1, Some(&(*slot).fence), raw.vk.VK_TRUE as c_uint, FOREVER)
+    error.check(wait, "vkWaitForFences")?
+    error.check(born.fns.reset_fences(born.handle, 1, Some(&(*slot).fence)), "vkResetFences")?
+    return cmd.again(born, &(*slot).pool)
+}
+
+fn end(born: *device.Device, slot: *Cell, buffer: rawptr, before: Option<rawptr>) -> Result<(), error.Error> {
+    error.check(born.fns.end_command_buffer(buffer), "vkEndCommandBuffer")?
+    stages: [c_uint, 1] = [raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT as c_uint]
+    signals: [rawptr, 1] = [(*slot).shown]
+    submit := raw.vk.VkSubmitInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_SUBMIT_INFO,
+        pNext: 0 as rawptr,
+        waitSemaphoreCount: 0,
+        pWaitSemaphores: None,
+        pWaitDstStageMask: None,
+        commandBufferCount: 1,
+        pCommandBuffers: Some(&buffer as rawptr),
+        signalSemaphoreCount: 0,
+        pSignalSemaphores: None,
+    }
+    if Some(arrived) := before {
+        submit.waitSemaphoreCount = 1
+        submit.pWaitSemaphores = Some(arrived)
+        submit.pWaitDstStageMask = Some(&stages[0] as rawptr)
+        submit.signalSemaphoreCount = 1
+        submit.pSignalSemaphores = Some(&signals[0] as rawptr)
+    }
+    pin := &submit
+    error.check(born.fns.queue_submit(born.queue, 1, Some(pin), (*slot).fence), "vkQueueSubmit")?
+    return Ok(())
+}
+
+fn sleep(born: *device.Device, wheel: *Wheel) {
+    born.fns.device_wait_idle(born.handle)
+    for i in 0..(*wheel).cells.len() {
+        slot := &(*wheel).cells[i]
+        born.fns.destroy_semaphore(born.handle, (*slot).got, None)
+        born.fns.destroy_semaphore(born.handle, (*slot).shown, None)
+        born.fns.destroy_fence(born.handle, (*slot).fence, None)
+        cmd.end(born, &(*slot).pool)
+    }
+    free((*wheel).cells)
+}

@@ -9,6 +9,44 @@ struct Pool {
     buffer: rawptr,
 }
 
+fn open(born: *device.Device, pool: *Pool) -> Result<rawptr, error.Error> {
+    info := raw.vk.VkCommandPoolCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+        pNext: 0 as rawptr,
+        flags: raw.vk.VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
+        queueFamilyIndex: born.queue_family,
+    }
+    handle: rawptr = 0 as rawptr
+    pin := &info
+    error.check(born.fns.create_command_pool(born.handle, Some(pin), None, &handle), "vkCreateCommandPool")?
+    grab := raw.vk.VkCommandBufferAllocateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+        pNext: 0 as rawptr,
+        commandPool: handle,
+        level: raw.vk.VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+        commandBufferCount: 1,
+    }
+    buffer: rawptr = 0 as rawptr
+    ping := &grab
+    error.check(born.fns.allocate_command_buffers(born.handle, Some(ping), &buffer), "vkAllocateCommandBuffers")?
+    pool.handle = handle
+    pool.buffer = buffer
+    return Ok(buffer)
+}
+
+fn again(born: *device.Device, pool: *Pool) -> Result<rawptr, error.Error> {
+    error.check(born.fns.reset_command_pool(born.handle, pool.handle, 0), "vkResetCommandPool")?
+    use := raw.vk.VkCommandBufferBeginInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        pNext: 0 as rawptr,
+        flags: raw.vk.VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
+        pInheritanceInfo: None,
+    }
+    pun := &use
+    error.check(born.fns.begin_command_buffer(pool.buffer, Some(pun)), "vkBeginCommandBuffer")?
+    return Ok(pool.buffer)
+}
+
 fn begin_once(born: *device.Device, pool: *Pool) -> Result<rawptr, error.Error> {
     info := raw.vk.VkCommandPoolCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,

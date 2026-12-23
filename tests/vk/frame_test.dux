@@ -1,0 +1,49 @@
+package frame_test
+
+import xud.vk.instance
+import xud.vk.device
+import xud.vk.frame
+import xud.vk.error
+
+#[test]
+fn the_wheel_turns_three_frames_round_and_round() -> Result<(), error.Error> {
+    made := instance.create(c"xudlib-frame", true, &instance.none_requested())?
+    defer instance.destroy(&made)
+    physical := instance.pick_physical(&made, None)?
+    born := device.create(&made, physical, None)?
+    defer device.destroy(&born)
+    wheel := frame.spin(&born)?
+    defer frame.sleep(&born, &wheel)
+    for round in 0..7 {
+        slot := frame.hand(&wheel)
+        buffer := frame.begin(&born, slot)?
+        frame.end(&born, slot, buffer, None)?
+        frame.turn(&wheel)
+    }
+    assert(frame.hand(&wheel) == frame.at(&wheel, 1))
+    assert(instance.validation_count() == 0)
+    return Ok(())
+}
+
+#[test]
+fn the_wheel_holds_one_cell_per_frame_in_flight() -> Result<(), error.Error> {
+    made := instance.create(c"xudlib-frame", true, &instance.none_requested())?
+    defer instance.destroy(&made)
+    physical := instance.pick_physical(&made, None)?
+    born := device.create(&made, physical, None)?
+    defer device.destroy(&born)
+    wheel := frame.spin(&born)?
+    defer frame.sleep(&born, &wheel)
+    assert(wheel.cells.len() == frame.IN_FLIGHT)
+    first := frame.hand(&wheel)
+    second := frame.at(&wheel, 1)
+    assert((*first).fence != (*second).fence)
+    assert((*first).got != (*second).got)
+    assert((*first).shown != (*second).shown)
+    frame.turn(&wheel)
+    assert(frame.hand(&wheel) == second)
+    frame.turn(&wheel)
+    frame.turn(&wheel)
+    assert(frame.hand(&wheel) == first)
+    return Ok(())
+}
