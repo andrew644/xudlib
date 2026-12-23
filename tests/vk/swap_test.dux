@@ -141,3 +141,25 @@ fn the_image_count_reaches_for_three_and_the_limit_says_how_far() {
     demanding := capacity(4, 0, UNWANTED, UNWANTED, 1, 1, 64, 64)
     assert(swap.pick_count(&demanding, 3) == 4)
 }
+
+fn sized(width: u32, height: u32) -> swap.Swap {
+    return swap.Swap {
+        handle: 0 as rawptr,
+        surface: 0 as rawptr,
+        format: 0,
+        present: raw.vk.VK_PRESENT_MODE_FIFO_KHR,
+        width: width,
+        height: height,
+        images: [0 as rawptr # 0],
+        views: [0 as rawptr # 0],
+    }
+}
+
+#[test]
+fn only_a_different_extent_calls_for_a_new_swapchain() {
+    held := sized(800, 600)
+    assert(!swap.resized(&held, 800, 600))
+    assert(swap.resized(&held, 801, 600))
+    assert(swap.resized(&held, 800, 599))
+    assert(swap.resized(&held, 0, 0))
+}

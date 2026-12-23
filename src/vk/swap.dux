@@ -278,6 +278,19 @@ fn present(born: *device.Device, swap: *Swap, index: u32, done: rawptr) -> Resul
     return Ok(())
 }
 
+fn resized(swap: *Swap, width: u32, height: u32) -> bool {
+    return (*swap).width != width || (*swap).height != height
+}
+
+fn remake(born: *device.Device, swap: *Swap, width: u32, height: u32, vsync: bool) -> Result<(), error.Error> {
+    previous := (*swap).handle
+    surface := (*swap).surface
+    fresh := create(born, surface, width, height, vsync, previous)?
+    destroy(born, swap)
+    *swap = fresh
+    return Ok(())
+}
+
 fn destroy(born: *device.Device, swap: *Swap) {
     if (*swap).handle != 0 as rawptr {
         for i in 0..(*swap).views.len() {
