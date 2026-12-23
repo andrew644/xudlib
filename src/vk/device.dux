@@ -54,7 +54,7 @@ fn create(instance: *instance.Instance, physical: rawptr, presents: Option<insta
         pQueuePriorities: Some(&priorities[0] as *f32),
     }
     qi := &queue_info
-    extensions: [Option<*c_char>; 1] = [Some(c"VK_KHR_swapchain")]
+    extensions: [Option<*c_char>, 1] = [Some(c"VK_KHR_swapchain")]
     count := match presents {
         Some(_) => 1,
         None => 0,

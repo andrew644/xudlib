@@ -8,10 +8,10 @@ const RISEN: i32 = 1
 const REPEATED: i32 = 2
 const FALLEN: i32 = 3
 
-global key_held: [bool; KEYS] = [false; KEYS]
-global key_edge: [i32; KEYS] = [0; KEYS]
-global button_held: [bool; BUTTONS] = [false; BUTTONS]
-global button_edge: [i32; BUTTONS] = [0; BUTTONS]
+global key_held: [bool, KEYS] = [false # KEYS]
+global key_edge: [i32, KEYS] = [0 # KEYS]
+global button_held: [bool, BUTTONS] = [false # BUTTONS]
+global button_edge: [i32, BUTTONS] = [0 # BUTTONS]
 global cursor_x: f64 = 0.0
 global cursor_y: f64 = 0.0
 global scroll_x: f64 = 0.0

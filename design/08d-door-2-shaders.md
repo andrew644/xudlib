@@ -24,7 +24,7 @@ uses them, so a shader's binding numbers are a source file's fact and not a head
 Where the SPIR-V bytes live was `[Q-10]`; **R2 settles it** — the language item that made option (1)
 impossible is delivered by M0, so the preferred answer is now simply the answer. Recorded with the
 alternatives, because the reasoning is the interesting part:
-1. **A generated Dux source file** (`spirv_table.dux`: `const MODEL_PBR: [u32; N] = &[…]`),
+1. **A generated Dux source file** (`spirv_table.dux`: `const MODEL_PBR: [u32] = &[…]`),
    produced by `shaders/build.sh` from the `.spv` files → zero file-system dependency at run time,
    one binary, tests cannot forget to copy a directory. Needs L-5 (`const`/`global` arrays), which
    M0 delivers. **← v1 takes this.**

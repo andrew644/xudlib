@@ -13,12 +13,12 @@ struct Instance {
 const EXTENSIONS: usize = 9
 
 struct Requests {
-    names: [Option<*c_char>; EXTENSIONS],
+    names: [Option<*c_char>, EXTENSIONS],
     count: u32,
 }
 
 fn none_requested() -> Requests {
-    return Requests { names: [None; EXTENSIONS], count: 0 }
+    return Requests { names: [None # EXTENSIONS], count: 0 }
 }
 
 global messages: u32 = 0
@@ -48,8 +48,8 @@ fn create(app_name: Option<*c_char>, validation: bool, extra: *Requests) -> Resu
         engineVersion: 0,
         apiVersion: raw.vk.VK_API_VERSION_1_3 as u32,
     }
-    layer_names: [Option<*c_char>; 1] = [Some(c"VK_LAYER_KHRONOS_validation")]
-    wanted: [Option<*c_char>; EXTENSIONS] = [None; EXTENSIONS]
+    layer_names: [Option<*c_char>, 1] = [Some(c"VK_LAYER_KHRONOS_validation")]
+    wanted: [Option<*c_char>, EXTENSIONS] = [None # EXTENSIONS]
     held: u32 = 0
     if validation {
         wanted[0] = Some(c"VK_EXT_debug_utils")

@@ -118,7 +118,7 @@ fn tri(gfx: *Gfx, width: u32, height: u32) -> Result<Tri, error.Error> {
     error.check(fns.create_pipeline_layout(
         gfx.device.handle, Some(pin), None, &layout), "vkCreatePipelineLayout")?
 
-    stages: [raw.vk.VkPipelineShaderStageCreateInfo; 2] = [
+    stages: [raw.vk.VkPipelineShaderStageCreateInfo, 2] = [
         raw.vk.VkPipelineShaderStageCreateInfo {
             sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
             stage: raw.vk.VK_SHADER_STAGE_VERTEX_BIT,
@@ -142,7 +142,7 @@ fn tri(gfx: *Gfx, width: u32, height: u32) -> Result<Tri, error.Error> {
         binding: 0, stride: 20,
         inputRate: raw.vk.VK_VERTEX_INPUT_RATE_VERTEX,
     }
-    attrs: [raw.vk.VkVertexInputAttributeDescription; 2] = [
+    attrs: [raw.vk.VkVertexInputAttributeDescription, 2] = [
         raw.vk.VkVertexInputAttributeDescription {
             location: 0, binding: 0, offset: 0,
             format: raw.vk.VK_FORMAT_R32G32B32_SFLOAT, },
@@ -166,12 +166,12 @@ fn tri(gfx: *Gfx, width: u32, height: u32) -> Result<Tri, error.Error> {
         pNext: 0 as rawptr,
         flags: 0,
     }
-    viewports: [raw.vk.VkViewport; 1] = [raw.vk.VkViewport {
+    viewports: [raw.vk.VkViewport, 1] = [raw.vk.VkViewport {
         x: 0.0, y: 0.0,
         width: width as f32, height: height as f32,
         minDepth: 0.0, maxDepth: 1.0,
     }]
-    scissors: [raw.vk.VkRect2D; 1] = [raw.vk.VkRect2D {
+    scissors: [raw.vk.VkRect2D, 1] = [raw.vk.VkRect2D {
         offset: raw.vk.VkOffset2D { x: 0, y: 0 },
         extent: raw.vk.VkExtent2D { width: width, height: height },
     }]
@@ -227,7 +227,7 @@ fn tri(gfx: *Gfx, width: u32, height: u32) -> Result<Tri, error.Error> {
         logicOpEnable: 0,
         blendConstants: [0.0, 0.0, 0.0, 0.0],
     }
-    dynamics: [c_uint; 2] = [
+    dynamics: [c_uint, 2] = [
         raw.vk.VK_DYNAMIC_STATE_VIEWPORT,
         raw.vk.VK_DYNAMIC_STATE_SCISSOR,
     ]
@@ -275,7 +275,7 @@ fn tri(gfx: *Gfx, width: u32, height: u32) -> Result<Tri, error.Error> {
     error.check(fns.create_graphics_pipelines(gfx.device.handle,
         0 as rawptr, 1, Some(pin2), None, &pipeline), "vkCreateGraphicsPipelines")?
 
-    verts: [f32; 15] = [
+    verts: [f32, 15] = [
         -0.5, -0.5, 0.0, 0.0, 0.0,
         0.5, -0.5, 0.0, 1.0, 0.0,
         0.0, 0.7, 0.0, 0.5, 1.0,
@@ -437,8 +437,8 @@ fn draw(gfx: *Gfx, parts: *Tri, made: *Target) -> Result<(), error.Error> {
     fns.cmd_push_constants(
         worker, parts.layout, raw.vk.VK_SHADER_STAGE_ALL, 0, PUSH_BYTES, head as rawptr)
 
-    offsets: [c_ulong; 1] = [0]
-    handles: [rawptr; 1] = [parts.vertex.handle]
+    offsets: [c_ulong, 1] = [0]
+    handles: [rawptr, 1] = [parts.vertex.handle]
     fns.cmd_bind_vertex_buffers(
         worker, 0, 1, &handles[0] as rawptr, Some(&offsets[0] as rawptr))
     fns.cmd_bind_pipeline(

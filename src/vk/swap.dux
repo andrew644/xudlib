@@ -256,9 +256,9 @@ fn present(born: *device.Device, swap: *Swap, index: u32, done: rawptr) -> Resul
     if show as rawptr == 0 as rawptr {
         return Err(error.Error::Unsupported(MISSING))
     }
-    waits: [rawptr; 1] = [done]
-    chain: [rawptr; 1] = [(*swap).handle]
-    indices: [u32; 1] = [index]
+    waits: [rawptr, 1] = [done]
+    chain: [rawptr, 1] = [(*swap).handle]
+    indices: [u32, 1] = [index]
     info := raw.vk.VkPresentInfoKHR {
         sType: raw.vk.VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
         pNext: 0 as rawptr,

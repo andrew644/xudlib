@@ -6,7 +6,7 @@ package xud.load.png
 
 import std.fs
 
-const PNG_SIGNATURE: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10]
+const PNG_SIGNATURE: [u8, 8] = [137, 80, 78, 71, 13, 10, 26, 10]
 
 fn crc_update(crc: u32, byte: u8) -> u32 {
     acc := crc ^ (byte as u32)

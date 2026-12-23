@@ -421,7 +421,7 @@ impl Vec4 {
 }
 
 struct Mat4 {
-    m: [f32; 16],
+    m: [f32, 16],
 }
 
 impl Mat4 {
@@ -430,7 +430,7 @@ impl Mat4 {
     }
 
     fn zero() -> Mat4 {
-        return Mat4 { m: [0.0; 16] }
+        return Mat4 { m: [0.0 # 16] }
     }
 
     fn translate(to: Vec3) -> Mat4 {
@@ -505,7 +505,7 @@ impl Mat4 {
     }
 
     fn inverted(self) -> Option<Mat4> {
-        inv: [f32; 16] = [0.0; 16]
+        inv: [f32, 16] = [0.0 # 16]
         a := self.m
         inv[0] = a[5] * a[10] * a[15] - a[5] * a[11] * a[14] - a[9] * a[6] * a[15] + a[9] * a[7] * a[14] + a[13] * a[6] * a[11] - a[13] * a[7] * a[10]
         inv[4] = -a[4] * a[10] * a[15] + a[4] * a[11] * a[14] + a[8] * a[6] * a[15] - a[8] * a[7] * a[14] - a[12] * a[6] * a[11] + a[12] * a[7] * a[10]
@@ -1087,7 +1087,7 @@ fn linear_to_srgb(channel: f32) -> f32 {
 }
 
 fn cofactor3(m: Mat4, r: i64, c: i64) -> f32 {
-    minor: [f32; 9] = [0.0; 9]
+    minor: [f32, 9] = [0.0 # 9]
     at := 0
     for column in 0..4 {
         if column == c {

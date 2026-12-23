@@ -60,7 +60,7 @@ lines = [
 ]
 for key, _data, values in words:
     name = key.replace("/", "_").upper()
-    lines.append(f"const {name}: [u32; {len(values)}] = [")
+    lines.append(f"const {name}: [u32, {len(values)}] = [")
     for i in range(0, len(values), 8):
         row = ", ".join(f"0x{v:08x}" for v in values[i:i + 8])
         lines.append(f"    {row},")
