@@ -27,11 +27,11 @@ struct Gfx {
 }
 
 fn headless(validate: bool) -> Result<Gfx, error.Error> {
-    made := instance.create(None, validate)?
+    made := instance.create(None, validate, &instance.none_requested())?
     born := make(instance.Instance)
     *born = made
-    physical := instance.pick_physical(born)?
-    awake := device.create(born, physical)?
+    physical := instance.pick_physical(born, None)?
+    awake := device.create(born, physical, None)?
     return Ok(Gfx { instance: born, device: awake })
 }
 

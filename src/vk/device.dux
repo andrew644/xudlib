@@ -14,7 +14,7 @@ struct Device {
     fns: fns.DeviceFns,
 }
 
-fn create(instance: *instance.Instance, physical: rawptr) -> Result<Device, error.Error> {
+fn create(instance: *instance.Instance, physical: rawptr, presents: Option<instance.Presents>) -> Result<Device, error.Error> {
     families: u32 = 0
     instance.fns.get_physical_device_queue_family_properties(physical, &families, None)
     if families == 0 {
@@ -28,12 +28,19 @@ fn create(instance: *instance.Instance, physical: rawptr) -> Result<Device, erro
     family_count := families as i64
     for i in 0..family_count {
         if !found && (family_props[i].queueFlags & 0x1) != 0 {
-            family = i as u32
-            found = true
+            if Some(look) := presents {
+                if look(instance.handle, physical, i as u32) {
+                    family = i as u32
+                    found = true
+                }
+            } else {
+                family = i as u32
+                found = true
+            }
         }
     }
     if !found {
-        return Err(error.Error::Unsupported("no queue family draws"))
+        return Err(error.Error::Unsupported("no queue family draws and presents"))
     }
     priorities := makes(f32, 1)
     defer free(priorities)
@@ -47,6 +54,15 @@ fn create(instance: *instance.Instance, physical: rawptr) -> Result<Device, erro
         pQueuePriorities: Some(&priorities[0] as *f32),
     }
     qi := &queue_info
+    extensions: [Option<*c_char>; 1] = [Some(c"VK_KHR_swapchain")]
+    count := match presents {
+        Some(_) => 1,
+        None => 0,
+    }
+    names := match presents {
+        Some(_) => Some(&extensions[0] as *Option<*c_char>),
+        None => None,
+    }
     info := raw.vk.VkDeviceCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
         pNext: 0 as rawptr,
@@ -55,8 +71,8 @@ fn create(instance: *instance.Instance, physical: rawptr) -> Result<Device, erro
         pQueueCreateInfos: Some(qi as rawptr),
         enabledLayerCount: 0,
         ppEnabledLayerNames: None,
-        enabledExtensionCount: 0,
-        ppEnabledExtensionNames: None,
+        enabledExtensionCount: count as u32,
+        ppEnabledExtensionNames: names,
         pEnabledFeatures: None,
     }
     features_13 := raw.vk.VkPhysicalDeviceVulkan13Features {

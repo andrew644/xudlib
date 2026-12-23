@@ -1,0 +1,143 @@
+package swap_test
+
+import xud.vk.swap
+import xud.vk.raw
+
+const UNWANTED: u32 = 0xFFFFFFFF
+
+fn capacity(
+    min_images: u32,
+    max_images: u32,
+    current_w: u32,
+    current_h: u32,
+    min_w: u32,
+    min_h: u32,
+    max_w: u32,
+    max_h: u32,
+) -> raw.vk.VkSurfaceCapabilitiesKHR {
+    return raw.vk.VkSurfaceCapabilitiesKHR {
+        minImageCount: min_images,
+        maxImageCount: max_images,
+        currentExtent: raw.vk.VkExtent2D { width: current_w, height: current_h },
+        minImageExtent: raw.vk.VkExtent2D { width: min_w, height: min_h },
+        maxImageExtent: raw.vk.VkExtent2D { width: max_w, height: max_h },
+        maxImageArrayLayers: 1,
+        supportedTransforms: raw.vk.VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR,
+        currentTransform: raw.vk.VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR,
+        supportedCompositeAlpha: raw.vk.VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
+        supportedUsageFlags: 0xFFFFFFFF,
+    }
+}
+
+#[test]
+fn the_srgb_format_wins_even_when_it_is_not_first() {
+    room := makes(raw.vk.VkSurfaceFormatKHR, 3)
+    room[0] = raw.vk.VkSurfaceFormatKHR {
+        format: raw.vk.VK_FORMAT_R8G8B8A8_UNORM,
+        colorSpace: raw.vk.VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,
+    }
+    room[1] = raw.vk.VkSurfaceFormatKHR {
+        format: raw.vk.VK_FORMAT_B8G8R8A8_UNORM,
+        colorSpace: raw.vk.VK_COLOR_SPACE_DISPLAY_P3_NONLINEAR_EXT,
+    }
+    room[2] = raw.vk.VkSurfaceFormatKHR {
+        format: raw.vk.VK_FORMAT_B8G8R8A8_SRGB,
+        colorSpace: raw.vk.VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,
+    }
+    got := match swap.pick_format(room[0..3]) {
+        Some(f) => f,
+        None => panic("the preferred format went unseen"),
+    }
+    assert(got.format == raw.vk.VK_FORMAT_B8G8R8A8_SRGB)
+    assert(got.colorSpace == raw.vk.VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)
+    free(room)
+}
+
+#[test]
+fn an_acceptable_format_beats_a_stranger_and_a_stranger_beats_nothing() {
+    room := makes(raw.vk.VkSurfaceFormatKHR, 2)
+    room[0] = raw.vk.VkSurfaceFormatKHR {
+        format: raw.vk.VK_FORMAT_R8G8B8A8_UNORM,
+        colorSpace: raw.vk.VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,
+    }
+    room[1] = raw.vk.VkSurfaceFormatKHR {
+        format: raw.vk.VK_FORMAT_B8G8R8A8_UNORM,
+        colorSpace: raw.vk.VK_COLOR_SPACE_DISPLAY_P3_NONLINEAR_EXT,
+    }
+    got := match swap.pick_format(room[0..2]) {
+        Some(f) => f,
+        None => panic("an acceptable format went unseen"),
+    }
+    assert(got.format == raw.vk.VK_FORMAT_B8G8R8A8_UNORM)
+    free(room)
+    odd := makes(raw.vk.VkSurfaceFormatKHR, 1)
+    odd[0] = raw.vk.VkSurfaceFormatKHR {
+        format: raw.vk.VK_FORMAT_R8G8B8A8_UNORM,
+        colorSpace: raw.vk.VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,
+    }
+    settled := match swap.pick_format(odd[0..1]) {
+        Some(f) => f,
+        None => panic("the only format went unseen"),
+    }
+    assert(settled.format == raw.vk.VK_FORMAT_R8G8B8A8_UNORM)
+    free(odd)
+    empty := makes(raw.vk.VkSurfaceFormatKHR, 1)
+    gone := match swap.pick_format(empty[0..0]) {
+        Some(_) => false,
+        None => true,
+    }
+    assert(gone)
+    free(empty)
+}
+
+#[test]
+fn vsync_walks_fifo_relaxed_then_mailbox_and_its_absence_walks_back() {
+    room := makes(raw.vk.VkPresentModeKHR, 3)
+    room[0] = raw.vk.VK_PRESENT_MODE_IMMEDIATE_KHR
+    room[1] = raw.vk.VK_PRESENT_MODE_MAILBOX_KHR
+    room[2] = raw.vk.VK_PRESENT_MODE_FIFO_KHR
+    held := match swap.pick_present(room[0..3], true) {
+        Some(m) => m,
+        None => panic("fifo went unseen"),
+    }
+    assert(held == raw.vk.VK_PRESENT_MODE_FIFO_KHR)
+    loose := match swap.pick_present(room[0..3], false) {
+        Some(m) => m,
+        None => panic("mailbox went unseen"),
+    }
+    assert(loose == raw.vk.VK_PRESENT_MODE_MAILBOX_KHR)
+    free(room)
+    plain := makes(raw.vk.VkPresentModeKHR, 1)
+    plain[0] = raw.vk.VK_PRESENT_MODE_FIFO_KHR
+    only := match swap.pick_present(plain[0..1], false) {
+        Some(m) => m,
+        None => panic("fifo went unseen twice"),
+    }
+    assert(only == raw.vk.VK_PRESENT_MODE_FIFO_KHR)
+    free(plain)
+}
+
+#[test]
+fn the_surface_extents_win_and_a_floating_extent_meets_its_bounds() {
+    held := capacity(2, 0, 800, 600, 1, 1, 4096, 4096)
+    got := swap.pick_extent(&held, 1024, 768)
+    assert(got.width == 800)
+    assert(got.height == 600)
+    floating := capacity(2, 0, UNWANTED, UNWANTED, 16, 16, 2048, 1024)
+    small := swap.pick_extent(&floating, 4, 4096)
+    assert(small.width == 16)
+    assert(small.height == 1024)
+    exact := swap.pick_extent(&floating, 640, 480)
+    assert(exact.width == 640)
+    assert(exact.height == 480)
+}
+
+#[test]
+fn the_image_count_reaches_for_three_and_the_limit_says_how_far() {
+    roomy := capacity(2, 0, UNWANTED, UNWANTED, 1, 1, 64, 64)
+    assert(swap.pick_count(&roomy, 3) == 3)
+    tight := capacity(2, 2, UNWANTED, UNWANTED, 1, 1, 64, 64)
+    assert(swap.pick_count(&tight, 3) == 2)
+    demanding := capacity(4, 0, UNWANTED, UNWANTED, 1, 1, 64, 64)
+    assert(swap.pick_count(&demanding, 3) == 4)
+}

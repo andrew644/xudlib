@@ -9,6 +9,8 @@ enum Error {
     OutOfDeviceMemory,
     DeviceLost,
     SurfaceUnavailable,
+    OutOfDate,
+    Suboptimal,
     NotFound(string),
     Malformed(string),
     OutOfHandles,
@@ -25,5 +27,15 @@ fn check(result: raw.vk.VkResult, what: string) -> Result<(), Error> {
     if result == -2 || result == -7 {
         return Err(Error::OutOfDeviceMemory)
     }
+    if result == raw.vk.VK_ERROR_OUT_OF_DATE_KHR {
+        return Err(Error::OutOfDate)
+    }
+    if result == raw.vk.VK_SUBOPTIMAL_KHR {
+        return Err(Error::Suboptimal)
+    }
     return Err(Error::Vk(result, what))
+}
+
+fn stale(result: raw.vk.VkResult) -> bool {
+    return result == raw.vk.VK_ERROR_OUT_OF_DATE_KHR || result == raw.vk.VK_SUBOPTIMAL_KHR
 }
