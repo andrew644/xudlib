@@ -7,6 +7,10 @@
 Every row was run on this box with `DUX_STDLIB=/home/andrew/repos/duxlang` and
 `~/repos/duxlang/target/debug/duxc` (the `PATH` `duxc` is a stale M5 build — `ADMIN.md`).
 
+The words for memory have been renamed in duxlang since these rows ran (D55): `make(T)` is what
+`new(T)` was, `makes(T, n)` what `make(T, n)` was, and `free` what `del` was. The quotations below
+are left in the words the compiler used at the time.
+
 | Probe | Result |
 |---|---|
 | `v6/v7/v8.dux` — instance probe | `vkCreateInstance=0`, `enumerate=0 devices=1`, `device=llvmpipe (LLVM 23.1.5, 256 bits) type=4 api=4211042`; the six spellings it took are in §8.2b, and the handle/macro gaps it hit are L-13 |

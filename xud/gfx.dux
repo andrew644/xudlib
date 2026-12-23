@@ -21,7 +21,7 @@ struct Frame {
 
 fn headless(validate: bool) -> Result<Renderer, error.Error> {
     made := core.headless(validate)?
-    slot := new(core.Gfx)
+    slot := make(core.Gfx)
     *slot = made
     return Ok(Renderer { inner: slot })
 }
@@ -34,9 +34,9 @@ fn destroy(renderer: *Renderer) {
 fn frame(renderer: *Renderer, width: u32, height: u32) -> Result<Frame, error.Error> {
     made := core.target(renderer.inner, width, height)?
     parts := core.tri(renderer.inner, width, height)?
-    home := new(core.Target)
+    home := make(core.Target)
     *home = made
-    gear := new(core.Tri)
+    gear := make(core.Tri)
     *gear = parts
     return Ok(Frame { target: home, parts: gear })
 }

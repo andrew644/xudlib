@@ -41,7 +41,7 @@ fn main() {
     saved := gfx.save_png(&scene, "out/triangle.png", shot)
     assert(saved)
     assert(gfx.validation_messages(&renderer) == 0)
-    del(shot)
+    free(shot)
     gfx.destroy_frame(&renderer, &scene)
     gfx.destroy(&renderer)
     println("case_triangle: draws={} clears={} saved={}", centre, 1, 1)

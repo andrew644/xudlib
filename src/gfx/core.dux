@@ -28,7 +28,7 @@ struct Gfx {
 
 fn headless(validate: bool) -> Result<Gfx, error.Error> {
     made := instance.create(None, validate)?
-    born := new(instance.Instance)
+    born := make(instance.Instance)
     *born = made
     physical := instance.pick_physical(born)?
     awake := device.create(born, physical)?
@@ -423,8 +423,8 @@ fn draw(gfx: *Gfx, parts: *Tri, made: *Target) -> Result<(), error.Error> {
     fns.cmd_set_viewport(worker, 0, 1, Some(&viewport as rawptr))
     fns.cmd_set_scissor(worker, 0, 1, Some(&scissor as rawptr))
 
-    push := make(f32, 20)
-    defer del(push)
+    push := makes(f32, 20)
+    defer free(push)
     push[0] = 1.0
     push[5] = 1.0
     push[10] = 1.0
@@ -517,7 +517,7 @@ fn read(gfx: *Gfx, made: *Target) -> Result<[]u8, error.Error> {
     staged: rawptr = 0 as rawptr
     error.check(fns.map_memory(gfx.device.handle, staging.chunk.memory,
         0, WHOLE, 0, &staged), "vkMapMemory")?
-    pixels := make(u8, bytes)
+    pixels := makes(u8, bytes)
     for i in 0..bytes {
         pixels[i] = peek_u8(staged, i as usize)
     }

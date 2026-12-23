@@ -21,7 +21,7 @@ picture := match gfx.frame(&renderer, 64, 64) { Ok(f) => f, Err(why) => panic("n
 gfx.draw(&renderer, &picture)?
 bits := gfx.pixels(&renderer, &picture)?
 gfx.save_png(&picture, "out/shot.png", bits)
-del(bits)
+free(bits)
 gfx.destroy_frame(&renderer, &picture)
 gfx.destroy(&renderer)
 ```
@@ -161,7 +161,7 @@ the first byte of a pixel is its red. Values are display-encoded — the shader 
 curve on the way to the attachment (§6 §6.6), so `255` is full white, not linear 1.0 — and no
 un-projecting is done here.
 
-The slice is allocated and belongs to the caller: `del` it when finished, or it is reported by the
+The slice is allocated and belongs to the caller: `free` it when finished, or it is reported by the
 leak bookkeeping at exit (§13.4). Reading the same frame twice allocates twice.
 
 ### `save_png`

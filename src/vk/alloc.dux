@@ -14,7 +14,7 @@ const HOST_COHERENT: u32 = 0x00000004
 const DEVICE_LOCAL: u32 = 0x00000001
 
 fn find_memory_type(born: *device.Device, bits: u32, required: u32) -> Result<u32, error.Error> {
-    props := new(raw.vk.VkPhysicalDeviceMemoryProperties)
+    props := make(raw.vk.VkPhysicalDeviceMemoryProperties)
     defer free(props)
     born.instance.fns.get_physical_device_memory_properties(born.physical, props)
     kinds := props.memoryTypeCount as i64
@@ -68,7 +68,7 @@ fn create_buffer(born: *device.Device, size: u64, usage: c_uint, required: u32) 
     handle: rawptr = 0 as rawptr
     pin := &info
     error.check(born.fns.create_buffer(born.handle, Some(pin), None, &handle), "vkCreateBuffer")?
-    needs := new(raw.vk.VkMemoryRequirements)
+    needs := make(raw.vk.VkMemoryRequirements)
     defer free(needs)
     born.fns.get_buffer_memory_requirements(born.handle, handle, needs)
     chunk := allocate(born, needs.size as u64, needs.memoryTypeBits, required)?
@@ -110,7 +110,7 @@ fn create_image(born: *device.Device, width: u32, height: u32, format: c_uint, t
     handle: rawptr = 0 as rawptr
     pin := &info
     error.check(born.fns.create_image(born.handle, Some(pin), None, &handle), "vkCreateImage")?
-    needs := new(raw.vk.VkMemoryRequirements)
+    needs := make(raw.vk.VkMemoryRequirements)
     defer free(needs)
     born.fns.get_image_memory_requirements(born.handle, handle, needs)
     wanted: u32 = DEVICE_LOCAL

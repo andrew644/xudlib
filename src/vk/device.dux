@@ -20,8 +20,8 @@ fn create(instance: *instance.Instance, physical: rawptr) -> Result<Device, erro
     if families == 0 {
         return Err(error.Error::Unsupported("the device offers no queue families"))
     }
-    family_props := make(raw.vk.VkQueueFamilyProperties, families as i64)
-    defer del(family_props)
+    family_props := makes(raw.vk.VkQueueFamilyProperties, families as i64)
+    defer free(family_props)
     instance.fns.get_physical_device_queue_family_properties(physical, &families, Some(&family_props[0]))
     family: u32 = 0
     found := false
@@ -35,8 +35,8 @@ fn create(instance: *instance.Instance, physical: rawptr) -> Result<Device, erro
     if !found {
         return Err(error.Error::Unsupported("no queue family draws"))
     }
-    priorities := make(f32, 1)
-    defer del(priorities)
+    priorities := makes(f32, 1)
+    defer free(priorities)
     priorities[0] = 1.0
     queue_info := raw.vk.VkDeviceQueueCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,

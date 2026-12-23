@@ -55,7 +55,7 @@ fn read_file(path: string) -> Result<[]u8, Error> {
         cs.fseek(h, 0, 2)                       // SEEK_END
         n := cs.ftell(h) as u64                 // c_long -> u64 is a written `as`
         cs.fseek(h, 0, 0)
-        buf := make(u8, n)                      // []u8, zero-initialised, context allocator
+        buf := makes(u8, n)                     // []u8, zero-initialised, context allocator
         p := &buf[0]                            // bind first: `&buf[0] as rawptr` parses as
         got := cs.fread(p as rawptr, 1, n, h)   //   &(buf[0] as rawptr) — L-9
         closed := cs.fclose(h)
@@ -70,7 +70,7 @@ Three facts that are not obvious and are paid for in probes: a `match` in `retur
 its arms to agree, and a `return Ok(..)` inside a block arm makes that arm a `()`, which is why the
 shape is `if Some(h) :=` plus trailing returns rather than `return match`; the pointer handed to
 `fread` has to be bound to a name before it is cast (§15 L-9); and the buffer this returns is the
-caller's to `del` — forgetting produced the leak report (`leaked 382 bytes, allocated at rf3.dux:11`)
+caller's to `free` — forgetting produced the leak report (`leaked 382 bytes, allocated at rf3.dux:11`)
 that §13.4 is built on.
 
 Rules that come from having lived with this: one `fopen` per file, always closed on every path

@@ -43,7 +43,7 @@ fn the_instance_table_arrives_whole() {
     device: rawptr = 0 as rawptr
     r = table.enumerate_physical_devices(instance, &count, Some(&device))
     assert(r == raw.vk.VK_SUCCESS)
-    props := new(raw.vk.VkPhysicalDeviceProperties)
+    props := make(raw.vk.VkPhysicalDeviceProperties)
     defer free(props)
     table.get_physical_device_properties(device, props)
     assert(props.apiVersion >= raw.vk.VK_API_VERSION_1_3)

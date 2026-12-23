@@ -86,7 +86,7 @@ Six rules fell out of it, and `src/vk/` encodes all six so no one rediscovers th
 | `const void *pNext` field | `0 as rawptr`, or `Some(p as rawptr)` when there is a chain |
 | `const VkXxx *pFoo` field | `Option<rawptr>` → `Some(&x as rawptr)` |
 | `VkXxx *` out-parameter of a function | `Option<*VkXxx>` → `Some(&x)`; but check the header: some are plain `*T` |
-| A handle (`VkInstance`, `VkDevice`, …) | `rawptr` — the typedef crosses as a *value*, so `new(vk.VkInstance)` and `make(vk.VkPhysicalDevice, 1)` are both errors (L-13); an out-parameter handle is `*rawptr` |
+| A handle (`VkInstance`, `VkDevice`, …) | `rawptr` — the typedef crosses as a *value*, so `make(vk.VkInstance)` and `makes(vk.VkPhysicalDevice, 1)` are both errors (L-13); an out-parameter handle is `*rawptr` |
 | A `char[N]` field (`deviceName`) | `&props.deviceName[0]` then `std/c.to_string` |
 | A structure with a union anywhere in it | not available until M0 (L-2) — there is no Dux spelling for it today |
 

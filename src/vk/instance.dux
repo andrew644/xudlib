@@ -108,12 +108,12 @@ fn pick_physical(instance: *Instance) -> Result<rawptr, error.Error> {
     if count == 0 {
         return Err(error.Error::Unsupported("no physical device at all"))
     }
-    devices := make(raw.vk.VkPhysicalDevice, count as i64)
-    defer del(devices)
+    devices := makes(raw.vk.VkPhysicalDevice, count as i64)
+    defer free(devices)
     error.check(instance.fns.enumerate_physical_devices(instance.handle, &count, Some(&devices[0])), "vkEnumeratePhysicalDevices")?
     best: rawptr = 0 as rawptr
     best_score: i32 = -1
-    props := new(raw.vk.VkPhysicalDeviceProperties)
+    props := make(raw.vk.VkPhysicalDeviceProperties)
     defer free(props)
     limit := count as i64
     for i in 0..limit {
