@@ -114,7 +114,7 @@ fn born(gfx: *core.Gfx, width: u32, height: u32, samples: u32, rig_words: usize)
     copy_use: u32 = (raw.vk.VK_BUFFER_USAGE_TRANSFER_DST_BIT as u32) | (storage_use as u32)
     rig := alloc.create_buffer(&gfx.device, (rig_words * 4) as u64, copy_use as c_uint, 0x1)?
     bounds := alloc.create_buffer(&gfx.device, (BOUNDS_WORDS * 4) as u64, copy_use as c_uint, 0x1)?
-    grid := alloc.create_buffer(&gfx.device, (GRID_BYTES as u64), storage_use, 0x1)?
+    grid := alloc.create_buffer(&gfx.device, (GRID_BYTES as u64), ((storage_use as u32) | (raw.vk.VK_BUFFER_USAGE_TRANSFER_SRC_BIT as u32)) as c_uint, 0x1)?
 
     rows := makes(desc.Binding, 4)
     rows[0] = desc.Binding { slot: 0, kind: raw.vk.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, stage: raw.vk.VK_SHADER_STAGE_ALL }
@@ -247,6 +247,63 @@ fn write_bounds(scene: *Scene, lane: i64, row: []f32) -> Push {
     staging := &(*scene).stagings[lane]
     pair := spill(staging, row)
     return Push { at: pair.0, bytes: pair.1, mark: 2 }
+}
+
+private fn unproject(back: *math.Mat4, x: f32, y: f32, z: f32) -> math.Vec3 {
+    hit := (*back).project(math.Vec4 { x: x, y: y, z: z, w: 1.0 })
+    return math.vec3(hit.x / hit.w, hit.y / hit.w, hit.z / hit.w)
+}
+
+// The cull pass asks which lights touch each cluster's world box; this is
+// the same grid the fragment shader walks (tiles across the screen, log
+// depth slices down) seen from the CPU: for every cluster the eight corner
+// points of its view frustum cell, reduced to a min/max pair. The row is
+// what write_bounds wants: per cluster a min vec4 then a max vec4.
+fn pack_boxes(view_proj: *math.Mat4, near: f32, far: f32) -> []f32 {
+    row := makes(f32, BOUNDS_WORDS)
+    back := match (*view_proj).inverted() {
+        Some(there) => there,
+        None => return row,
+    }
+    step := math.pow(far / near, 1.0 / (SLICES as f32))
+    for slice in 0..SLICES {
+        d0 := near * math.pow(step, slice as f32)
+        d1 := d0 * step
+        t0 := (d0 - near) / (far - near)
+        t1 := (d1 - near) / (far - near)
+        for ty in 0..TILE_Y {
+            for tx in 0..TILE_X {
+                x0 := (tx as f32) / (TILE_X as f32) * 2.0 - 1.0
+                x1 := ((tx + 1) as f32) / (TILE_X as f32) * 2.0 - 1.0
+                y0 := (ty as f32) / (TILE_Y as f32) * 2.0 - 1.0
+                y1 := ((ty + 1) as f32) / (TILE_Y as f32) * 2.0 - 1.0
+                low := math.vec3(9999.0, 9999.0, 9999.0)
+                high := math.vec3(-9999.0, -9999.0, -9999.0)
+                for side in 0..4 {
+                    cx := x0
+                    if side == 1 || side == 3 {
+                        cx = x1
+                    }
+                    cy := y0
+                    if side >= 2 {
+                        cy = y1
+                    }
+                    near_corner := unproject(&back, cx, cy, -1.0)
+                    far_corner := unproject(&back, cx, cy, 1.0)
+                    low = low.min(near_corner.lerp(far_corner, t0)).min(near_corner.lerp(far_corner, t1))
+                    high = high.max(near_corner.lerp(far_corner, t0)).max(near_corner.lerp(far_corner, t1))
+                }
+                at := ((slice * TILE_Y + ty) * TILE_X + tx) * 8
+                row[at] = low.x
+                row[at + 1] = low.y
+                row[at + 2] = low.z
+                row[at + 4] = high.x
+                row[at + 5] = high.y
+                row[at + 6] = high.z
+            }
+        }
+    }
+    return row
 }
 
 fn land(gfx: *core.Gfx, scene: *Scene, worker: rawptr, lane: i64, rows: []Push) {

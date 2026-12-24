@@ -158,3 +158,30 @@ fn the_frame_graph_records_shadow_cull_main_and_tone() -> Result<(), error.Error
     free(slot_target)
     return Ok(())
 }
+
+#[test]
+fn the_cluster_boxes_hold_the_camera_pyramid() {
+    eye := math.vec3(0.0, 0.0, 10.0)
+    view := math.Mat4.look_at(eye, math.vec3(0.0, 0.0, 0.0), math.vec3(0.0, 1.0, 0.0))
+    proj := math.Mat4.perspective(1.0472, 1.0, 0.1, 100.0)
+    view_proj := proj.mul(view)
+    boxes := scene.pack_boxes(&view_proj, 0.1, 100.0)
+    assert(boxes.len() == scene.bounds_words())
+
+    ahead := math.vec3(0.0, 0.0, 5.0)
+    behind := math.vec3(0.0, 0.0, 20.0)
+    far_off_side := math.vec3(60.0, 0.0, 5.0)
+    holds_ahead := false
+    for cluster in 0..(scene.CLUSTERS as usize) {
+        at := cluster * 8
+        low := math.vec3(boxes[at], boxes[at + 1], boxes[at + 2])
+        high := math.vec3(boxes[at + 4], boxes[at + 5], boxes[at + 6])
+        if ahead.x >= low.x && ahead.x <= high.x && ahead.y >= low.y && ahead.y <= high.y && ahead.z >= low.z && ahead.z <= high.z {
+            holds_ahead = true
+        }
+        assert(!(behind.x >= low.x && behind.x <= high.x && behind.y >= low.y && behind.y <= high.y && behind.z >= low.z && behind.z <= high.z))
+        assert(!(far_off_side.x >= low.x && far_off_side.x <= high.x && far_off_side.y >= low.y && far_off_side.y <= high.y && far_off_side.z >= low.z && far_off_side.z <= high.z))
+    }
+    assert(holds_ahead)
+    free(boxes)
+}
