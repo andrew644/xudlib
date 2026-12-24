@@ -1,0 +1,50 @@
+package case_cull
+
+import xud.camera
+import xud.math
+
+fn v(x: f32, y: f32, z: f32) -> math.Vec3 {
+    return math.Vec3 { x: x, y: y, z: z }
+}
+
+fn box_at(center: math.Vec3, half: f32) -> math.AABB {
+    return math.AABB.from_center_extents(center, math.Vec3.splat(half))
+}
+
+fn visible_count(cam: *camera.Camera, boxes: []math.AABB) -> usize {
+    seen: usize = 0
+    for one in boxes {
+        if cam.frustum.has_aabb(one) {
+            seen = seen + 1
+        }
+    }
+    return seen
+}
+
+fn main() {
+    cam := camera.orbit(v(0.0, 1.0, 0.0), 6.0)
+    cam.fit(16.0, 9.0)
+    at_target := box_at(v(0.0, 1.0, 0.0), 0.5)
+    spanning := box_at(v(0.0, 1.0, -40.0), 200.0)
+    behind := box_at(v(0.0, 1.0, 400.0), 0.5)
+    far_beyond_far := box_at(v(0.0, 1.0, -4000.0), 0.5)
+    off_to_the_side := box_at(v(400.0, 1.0, 0.0), 0.5)
+
+    assert(cam.frustum.has_aabb(at_target))
+    assert(cam.frustum.has_aabb(spanning))
+    assert(!cam.frustum.has_aabb(behind))
+    assert(!cam.frustum.has_aabb(far_beyond_far))
+    assert(!cam.frustum.has_aabb(off_to_the_side))
+    assert(!cam.frustum.has_point(cam.position))
+    assert(!cam.frustum.has_point(v(0.0, 1.0, 400.0)))
+
+    boxes: [math.AABB, 5] = [at_target, spanning, behind, far_beyond_far, off_to_the_side]
+    seen := visible_count(&cam, &boxes)
+    assert(seen == 2)
+
+    cam.turn(3.14159, 2.0)
+    after := visible_count(&cam, &boxes)
+    assert(after == 2)
+
+    println($"case_cull: visible={seen} kept_after_turn={after}")
+}

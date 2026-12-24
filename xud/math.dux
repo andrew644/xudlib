@@ -1117,3 +1117,82 @@ fn level_axis(forward: Vec3) -> Vec3 {
     }
     return Vec3.unit_x()
 }
+const GOLD: Color = Color { r: 1.0, g: 0.76, b: 0.04, a: 1.0 }
+const SILVER: Color = Color { r: 0.75, g: 0.78, b: 0.8, a: 1.0 }
+const CRIMSON: Color = Color { r: 0.86, g: 0.08, b: 0.15, a: 1.0 }
+const FOREST: Color = Color { r: 0.13, g: 0.55, b: 0.13, a: 1.0 }
+const SKY: Color = Color { r: 0.25, g: 0.41, b: 0.88, a: 1.0 }
+
+struct Plane {
+    normal: Vec3,
+    dist: f32,
+}
+
+impl Plane {
+    fn side(self, p: Vec3) -> f32 {
+        return self.normal.dot(p) + self.dist
+    }
+}
+
+struct Frustum {
+    planes: [Plane, 6],
+}
+
+impl Frustum {
+    fn from_view_proj(m: Mat4) -> Frustum {
+        rows: [Plane, 6] = [
+            row_edge(m, 3, 0, 1.0),
+            row_edge(m, 3, 0, -1.0),
+            row_edge(m, 3, 1, 1.0),
+            row_edge(m, 3, 1, -1.0),
+            row_edge(m, 2, 3, 0.0),
+            row_edge(m, 3, 2, -1.0),
+        ]
+        return Frustum { planes: rows }
+    }
+
+    fn has_point(self, p: Vec3) -> bool {
+        for i in 0..6 {
+            if self.planes[i].side(p) < 0.0 {
+                return false
+            }
+        }
+        return true
+    }
+
+    fn has_aabb(self, box: AABB) -> bool {
+        for i in 0..6 {
+            plane := self.planes[i]
+            n := plane.normal
+            p := Vec3 {
+                x: if n.x >= 0.0 { box.max.x } else { box.min.x },
+                y: if n.y >= 0.0 { box.max.y } else { box.min.y },
+                z: if n.z >= 0.0 { box.max.z } else { box.min.z },
+            }
+            if plane.side(p) < 0.0 {
+                return false
+            }
+        }
+        return true
+    }
+}
+
+fn row_edge(m: Mat4, a: i64, b: i64, sign: f32) -> Plane {
+    n := Vec3 {
+        x: m.at(a, 0) + sign * m.at(b, 0),
+        y: m.at(a, 1) + sign * m.at(b, 1),
+        z: m.at(a, 2) + sign * m.at(b, 2),
+    }
+    d := m.at(a, 3) + sign * m.at(b, 3)
+    length := n.length()
+    if length == 0.0 {
+        return Plane { normal: n, dist: d }
+    }
+    return Plane { normal: n.scaled(1.0 / length), dist: d / length }
+}
+
+impl Plane {
+    fn flipped(self) -> Plane {
+        return Plane { normal: self.normal.negated(), dist: -self.dist }
+    }
+}

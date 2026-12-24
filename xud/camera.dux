@@ -1,0 +1,130 @@
+package xud.camera
+
+import xud.math
+
+const PITCH_LIMIT: f32 = 1.5699
+
+struct Camera {
+    position: math.Vec3,
+    yaw: f32,
+    pitch: f32,
+    fov_y: f32,
+    aspect: f32,
+    near: f32,
+    far: f32,
+    target: math.Vec3,
+    distance: f32,
+    view: math.Mat4,
+    proj: math.Mat4,
+    view_proj: math.Mat4,
+    frustum: math.Frustum,
+}
+
+impl Camera {
+    fn forward(self) -> math.Vec3 {
+        cp := math.cos(self.pitch)
+        return math.Vec3 {
+            x: -math.sin(self.yaw) * cp,
+            y: math.sin(self.pitch),
+            z: -math.cos(self.yaw) * cp,
+        }
+    }
+
+    fn looking(self) -> math.Mat4 {
+        return math.Mat4.look_at(self.position, self.position.add(self.forward()), math.Vec3.unit_y())
+    }
+
+    fn turn(self: *Camera, yaw_rate: f32, dt: f32) {
+        self.yaw = math.wrap_angle(self.yaw + yaw_rate * dt)
+        self.pivot()
+        self.settle()
+    }
+
+    fn aim(self: *Camera, target: math.Vec3) {
+        to := target.sub(self.position)
+        flat := math.sqrt(to.x * to.x + to.z * to.z)
+        self.yaw = math.atan2(-to.x, -to.z)
+        self.pitch = math.atan2(to.y, flat)
+        self.pivot()
+        self.settle()
+    }
+
+    fn pitch(self: *Camera, delta: f32) {
+        self.pitch = math.clamp(self.pitch + delta, -PITCH_LIMIT, PITCH_LIMIT)
+        self.pivot()
+        self.settle()
+    }
+
+    fn zoom(self: *Camera, delta: f32) {
+        if self.distance > 0.0 {
+            self.distance = math.clamp(self.distance + delta, 0.1, self.far)
+            self.pivot()
+            self.settle()
+        }
+    }
+
+    fn fit(self: *Camera, width: f32, height: f32) {
+        if height > 0.0 {
+            self.aspect = width / height
+            self.settle()
+        }
+    }
+
+    fn pivot(self: *Camera) {
+        if self.distance > 0.0 {
+            self.position = self.target.sub(self.forward().scaled(self.distance))
+        }
+    }
+
+    fn settle(self: *Camera) {
+        self.view = self.looking()
+        self.proj = math.Mat4.perspective(self.fov_y, self.aspect, self.near, self.far)
+        self.view_proj = self.proj.mul(self.view)
+        self.frustum = math.Frustum.from_view_proj(self.view_proj)
+    }
+}
+
+private fn standing(origin: math.Vec3) -> Camera {
+    made := Camera {
+        position: origin,
+        yaw: 0.0,
+        pitch: 0.0,
+        fov_y: math.radians(60.0),
+        aspect: 1.0,
+        near: 0.05,
+        far: 500.0,
+        target: origin,
+        distance: 0.0,
+        view: math.Mat4.identity(),
+        proj: math.Mat4.identity(),
+        view_proj: math.Mat4.identity(),
+        frustum: math.Frustum.from_view_proj(math.Mat4.identity()),
+    }
+    made.settle()
+    return made
+}
+
+fn at_origin(origin: math.Vec3) -> Camera {
+    return standing(origin)
+}
+
+fn orbit(target: math.Vec3, distance: f32) -> Camera {
+    made := Camera {
+        position: target,
+        yaw: 0.7,
+        pitch: 0.35,
+        fov_y: math.radians(60.0),
+        aspect: 1.0,
+        near: 0.05,
+        far: 500.0,
+        target: target,
+        distance: distance,
+        view: math.Mat4.identity(),
+        proj: math.Mat4.identity(),
+        view_proj: math.Mat4.identity(),
+        frustum: math.Frustum.from_view_proj(math.Mat4.identity()),
+    }
+    made.pivot()
+    made.settle()
+    return made
+}

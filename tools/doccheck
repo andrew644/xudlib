@@ -16,6 +16,7 @@ import tempfile
 from pathlib import Path
 
 DECLARATION = re.compile(r"^(?:fn|struct|enum|const|global|type)\s+([A-Za-z_]\w*)")
+METHOD = re.compile(r"^    fn\s+([A-Za-z_]\w*)")
 ENTRY = re.compile(r"^### `([A-Za-z_]\w*)`\s*$")
 ANY_HEADING = re.compile(r"^#{1,4}\s")
 FENCE = "```"
@@ -39,7 +40,7 @@ def shown(path: Path, root: Path) -> str:
 def published_decls(module: Path) -> list:
     names = []
     for line in module.read_text().splitlines():
-        found = DECLARATION.match(line)
+        found = DECLARATION.match(line) or METHOD.match(line)
         if found and found.group(1) not in names:
             names.append(found.group(1))
     return names
@@ -151,7 +152,8 @@ HEAD = "| module | state | note |\n|---|---|---|\n"
 SOURCE = (
     "struct Thing {\n    x: u32,\n}\n\n"
     "fn make() -> Thing {\n    return Thing {}\n}\n\n"
-    "private fn helper() -> u32 {\n    return 0\n}\n"
+    "private fn helper() -> u32 {\n    return 0\n}\n\n"
+    "impl Thing {\n    fn count(self) -> u32 {\n        return self.x\n    }\n}\n"
 )
 
 
@@ -177,7 +179,9 @@ def complete_reference() -> str:
         "# one\n\n## Types\n\n### `Thing`\n\n"
         "A record with one field, and the reason the module exists at all.\n\n"
         "### `make`\n\n"
-        "Builds one. It allocates nothing, so a caller owes it no free of any kind.\n"
+        "Builds one. It allocates nothing, so a caller owes it no free of any kind.\n\n"
+        "### `count`\n\n"
+        "Reads the one field back. A method, and still a published name the entry owes.\n"
     )
 
 
@@ -204,6 +208,10 @@ def cases() -> list:
         ("an entry naming nothing",
          fixture(modules, listed, {"one.md": leftovers_reference()}),
          ["documents no declaration"]),
+        ("a method with no entry",
+         fixture(modules, listed, {"one.md": complete_reference().replace(
+             "### `count`\n\nReads the one field back. A method, and still a published name the entry owes.\n", "")}),
+         ["`count` is public"]),
         ("a heading with nothing under it",
          fixture(modules, listed, {"one.md": empty_reference()}),
          ["`Thing` has no prose", "`make` has no prose"]),

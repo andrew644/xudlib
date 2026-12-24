@@ -56,6 +56,9 @@ fi
 step "tools/layout_gate.sh"
 tools/layout_gate.sh
 
+step "the frustum cull"
+duxc run tests/scene/case_cull.dux
+
 step "the headless frame"
 mkdir -p out
 duxc run tests/render/case_triangle.dux
