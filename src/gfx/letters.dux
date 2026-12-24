@@ -1,0 +1,91 @@
+package xud.gfx.letters
+
+import xud.gfx.core
+import xud.vk.error
+import xud.gfx.shapes.kit
+import xud.gfx.letters.font
+import xud.math
+
+const SCALE: f32 = 2.0
+const ADVANCE: f32 = 12.0
+
+struct Overlay {
+    kit: kit.Kit,
+}
+
+fn make(gfx: *core.Gfx, format_wanted: c_uint, samples: c_uint) -> Result<Overlay, error.Error> {
+    built := kit.make_kit(gfx, format_wanted, samples)?
+    return Ok(Overlay { kit: built })
+}
+
+fn put(gfx: *core.Gfx, made: *Overlay) {
+    kit.put_kit(gfx, &(*made).kit)
+}
+
+fn open_frame(gfx: *core.Gfx, made: *Overlay, turn: usize) {
+    kit.open_frame(&(*made).kit, turn)
+}
+
+fn upper(letter: u8) -> u8 {
+    if letter >= 97 && letter <= 122 {
+        return (letter - 32) as u8
+    }
+    return letter
+}
+
+fn text(gfx: *core.Gfx, made: *Overlay, turn: usize, x: f32, y: f32, words: string, tone: math.Color) {
+    slot := kit.at_slot(&(*made).kit, turn)
+    if !kit.room_for(slot, 6 * font.WIDTH as u64 * font.HEIGHT as u64 * kit.VERTEX_BYTES, words.len()) {
+        kit.grow(gfx, &(*made).kit, turn, 6 * font.WIDTH as u64 * font.HEIGHT as u64 * kit.VERTEX_BYTES, words.len())
+        slot = kit.at_slot(&(*made).kit, turn)
+    }
+    for letter_at in 0..words.len() {
+        mark := upper(words[letter_at])
+        column := letter_at as f32
+        if !font.holds(mark) {
+            continue
+        }
+        first := (slot.cursor / kit.VERTEX_BYTES) as u32
+        drawn := 0
+        for row in 0..font.HEIGHT {
+            bits := font.row_of(mark, row as usize)
+            for pixel in 0..font.WIDTH as i64 {
+                if (bits >> (4 - pixel)) & 1 == 1 {
+                    left := x + column * ADVANCE + (pixel as f32) * SCALE
+                    top := y + (row as f32) * SCALE
+                    right := left + SCALE
+                    below := top + SCALE
+                    kit.emit(slot, left, top, 0.0, 0.0, 0.0)
+                    kit.emit(slot, right, top, 0.0, 0.0, 0.0)
+                    kit.emit(slot, right, below, 0.0, 0.0, 0.0)
+                    kit.emit(slot, left, top, 0.0, 0.0, 0.0)
+                    kit.emit(slot, right, below, 0.0, 0.0, 0.0)
+                    kit.emit(slot, left, below, 0.0, 0.0, 0.0)
+                    drawn = drawn + 6
+                }
+            }
+        }
+        if drawn == 0 {
+            continue
+        }
+        wide := (font.WIDTH as f32) * SCALE
+        tall := (font.HEIGHT as f32) * SCALE
+        middle := math.vec3(x + column * ADVANCE + wide * 0.5, y + tall * 0.5, 0.0)
+        kit.note(slot, first, drawn as u32, false, tone,
+            math.AABB.from_center_extents(middle, math.vec3(wide * 0.5, tall * 0.5, 1.0)))
+    }
+}
+
+fn draw(gfx: *core.Gfx, made: *Overlay, turn: usize, spare: rawptr, worker: rawptr, width: f32, height: f32) {
+    screen: [f32, 16] = [0.0 # 16]
+    screen[0] = 2.0 / width
+    screen[5] = 0.0 - 2.0 / height
+    screen[10] = 1.0
+    screen[12] = -1.0
+    screen[13] = 1.0
+    screen[15] = 1.0
+    view := math.Mat4 { m: screen }
+    sky: math.Frustum = math.Frustum.open_all()
+    kit.upload(gfx, &(*made).kit, turn, spare)
+    kit.paint(gfx, &(*made).kit, turn, worker, view, &sky)
+}

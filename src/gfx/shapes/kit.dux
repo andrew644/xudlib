@@ -260,3 +260,7 @@ fn paint(gfx: *core.Gfx, kit: *Kit, turn: usize, worker: rawptr, view_proj: math
     }
     free(push)
 }
+
+fn at_slot(kit: *Kit, turn: usize) -> *Slot {
+    return &(*kit).slots[turn]
+}

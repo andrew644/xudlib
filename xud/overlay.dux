@@ -1,0 +1,24 @@
+package xud.overlay
+
+import xud.gfx.core
+import xud.gfx.letters
+import xud.math
+
+global hold: [u64, 3] = [0 # 3]
+
+fn bind(gfx: *core.Gfx, made: *letters.Overlay, turn: usize) {
+    hold[0] = gfx as u64
+    hold[1] = made as u64
+    hold[2] = turn as u64
+}
+
+private fn bound() -> bool {
+    return hold[0] != 0
+}
+
+fn text(x: f32, y: f32, words: string, tone: math.Color) {
+    if !bound() {
+        return
+    }
+    letters.text(hold[0] as *core.Gfx, hold[1] as *letters.Overlay, hold[2] as usize, x, y, words, tone)
+}

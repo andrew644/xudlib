@@ -1212,3 +1212,18 @@ fn vec4(x: f32, y: f32, z: f32, w: f32) -> Vec4 {
 fn colour(r: f32, g: f32, b: f32, a: f32) -> Color {
     return Color { r: r, g: g, b: b, a: a }
 }
+
+impl Frustum {
+    fn open_all() -> Frustum {
+        far: f32 = 1000000000000000000000.0
+        sky := Frustum { planes: [
+            Plane { normal: Vec3 { x: 1.0, y: 0.0, z: 0.0 }, dist: far },
+            Plane { normal: Vec3 { x: -1.0, y: 0.0, z: 0.0 }, dist: far },
+            Plane { normal: Vec3 { x: 0.0, y: 1.0, z: 0.0 }, dist: far },
+            Plane { normal: Vec3 { x: 0.0, y: -1.0, z: 0.0 }, dist: far },
+            Plane { normal: Vec3 { x: 0.0, y: 0.0, z: 1.0 }, dist: far },
+            Plane { normal: Vec3 { x: 0.0, y: 0.0, z: -1.0 }, dist: far },
+        ] }
+        return sky
+    }
+}
