@@ -71,6 +71,9 @@ struct DeviceFns {
     create_graphics_pipelines: raw.vk.PFN_vkCreateGraphicsPipelines,
     destroy_pipeline: raw.vk.PFN_vkDestroyPipeline,
     create_pipeline_layout: raw.vk.PFN_vkCreatePipelineLayout,
+    create_pipeline_cache: raw.vk.PFN_vkCreatePipelineCache,
+    destroy_pipeline_cache: raw.vk.PFN_vkDestroyPipelineCache,
+    get_pipeline_cache_data: raw.vk.PFN_vkGetPipelineCacheData,
     destroy_pipeline_layout: raw.vk.PFN_vkDestroyPipelineLayout,
     cmd_begin_rendering: raw.vk.PFN_vkCmdBeginRendering,
     cmd_end_rendering: raw.vk.PFN_vkCmdEndRendering,
@@ -213,6 +216,9 @@ fn load_device_fns(instance: rawptr, device: rawptr) -> Result<DeviceFns, error.
     destroy_pipeline := want_device(get, device, c"vkDestroyPipeline")? as raw.vk.PFN_vkDestroyPipeline
     create_pipeline_layout := want_device(get, device, c"vkCreatePipelineLayout")? as raw.vk.PFN_vkCreatePipelineLayout
     destroy_pipeline_layout := want_device(get, device, c"vkDestroyPipelineLayout")? as raw.vk.PFN_vkDestroyPipelineLayout
+    create_pipeline_cache := want_device(get, device, c"vkCreatePipelineCache")? as raw.vk.PFN_vkCreatePipelineCache
+    destroy_pipeline_cache := want_device(get, device, c"vkDestroyPipelineCache")? as raw.vk.PFN_vkDestroyPipelineCache
+    get_pipeline_cache_data := want_device(get, device, c"vkGetPipelineCacheData")? as raw.vk.PFN_vkGetPipelineCacheData
     cmd_begin_rendering := want_device(get, device, c"vkCmdBeginRendering")? as raw.vk.PFN_vkCmdBeginRendering
     cmd_end_rendering := want_device(get, device, c"vkCmdEndRendering")? as raw.vk.PFN_vkCmdEndRendering
     cmd_bind_pipeline := want_device(get, device, c"vkCmdBindPipeline")? as raw.vk.PFN_vkCmdBindPipeline
@@ -282,6 +288,9 @@ fn load_device_fns(instance: rawptr, device: rawptr) -> Result<DeviceFns, error.
         create_graphics_pipelines: create_graphics_pipelines,
         destroy_pipeline: destroy_pipeline,
         create_pipeline_layout: create_pipeline_layout,
+        create_pipeline_cache: create_pipeline_cache,
+        destroy_pipeline_cache: destroy_pipeline_cache,
+        get_pipeline_cache_data: get_pipeline_cache_data,
         destroy_pipeline_layout: destroy_pipeline_layout,
         cmd_begin_rendering: cmd_begin_rendering,
         cmd_end_rendering: cmd_end_rendering,

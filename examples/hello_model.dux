@@ -23,9 +23,11 @@ import xud.material
 import xud.camera
 import xud.math
 import xud.model
+import xud.load.fs as files
 import std.strings
 
 const ASSET: string = "out/assets/tank.gltf"
+const NOTES: string = "out/hello_model.pipelines.bin"
 
 extern "C" {
     fn getenv(name: *c_char) -> *c_char
@@ -214,6 +216,15 @@ fn paint(stage: *Stage, see: *display.Shown, cam: *camera.Camera, at: model.Mesh
     free(marks)
 }
 
+// The driver's own notes from the last run, if it kept any (§8.8). Nothing
+// hangs on them: without them every pipeline is simply worked out again.
+fn read_notes(path: string) -> []u8 {
+    return match files.read_file(path) {
+        Ok(bytes) => bytes,
+        Err(why) => makes(u8, 0),
+    }
+}
+
 fn main() {
     win := glfw.blank()
     reached := glfw.reach(c"xudlib: hello model", 1280, 720, !wants_hidden(), &win)
@@ -248,6 +259,9 @@ fn main() {
         mind: pipeline.open_builder(gfx.engine(&renderer)),
         cull: 0 as *pipeline.Rite, tone: 0 as *pipeline.Rite,
     }
+    notes := read_notes(NOTES)
+    pipeline.warm(&stage.mind, notes)
+    free(notes)
     forge(&stage, win.width, win.height)
     asked_asset := model.load(ASSET)
     if !asked_asset.is_ok() {
@@ -352,7 +366,13 @@ fn main() {
     }
 
     gfx.wait_idle(&stage.renderer)
-    println($"hello_model: frames={counted} messages={gfx.validation_messages(&stage.renderer)}")
+    kept := pipeline.blob(&stage.mind)
+    wrote := false
+    if kept.len() > 0 {
+        wrote = files.write_file(NOTES, kept)
+    }
+    free(kept)
+    println($"hello_model: frames={counted} messages={gfx.validation_messages(&stage.renderer)} notes={wrote}")
     melt(&stage)
     pipeline.close_builder(&stage.mind)
     gfx.destroy_screen(&stage.renderer, &stage.board)

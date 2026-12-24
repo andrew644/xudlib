@@ -50,6 +50,7 @@ struct Builder {
     gfx: *core.Gfx,
     holds: []Held,
     held: usize,
+    cache: rawptr,
 }
 
 private fn mix(seen: u64, word: u64) -> u64 {
@@ -107,7 +108,57 @@ fn open_builder(gfx: *core.Gfx) -> Builder {
     for at in 0..SEATS {
         seats[at] = Held { key: 0, rite: Rite { layout: 0 as rawptr, pipeline: 0 as rawptr } }
     }
-    return Builder { gfx: gfx, holds: seats, held: 0 }
+    return Builder { gfx: gfx, holds: seats, held: 0, cache: 0 as rawptr }
+}
+
+// Seed the builder with the driver's own working notes from a previous run
+// (§8.8): the bytes are whatever `blob` wrote out last time, and it is fine
+// for them to be empty, stale or from a different driver — a cache the driver
+// does not recognise is only a colder start, so nothing here fails. Returns
+// whether there is a cache to learn from; without one every bake is as it was
+// before this call existed.
+fn warm(mind: *Builder, bytes: []u8) -> bool {
+    if (*mind).cache != 0 as rawptr {
+        return true
+    }
+    born := &(*mind).gfx.device
+    ask := raw.vk.VkPipelineCacheCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO,
+        pNext: 0 as rawptr,
+        flags: 0,
+        initialDataSize: bytes.len() as u64,
+        pInitialData: if bytes.len() > 0 { bytes.data() as rawptr } else { 0 as rawptr },
+    }
+    pin := &ask
+    made: rawptr = 0 as rawptr
+    if !error.check(born.fns.create_pipeline_cache(born.handle, Some(pin), None, &made), "vkCreatePipelineCache").is_ok() {
+        return false
+    }
+    (*mind).cache = made
+    return true
+}
+
+// What the driver has worked out so far, in the bytes it likes to keep them
+// in: hand these to the disk and hand them back to `warm` on the next run.
+// An empty answer means there is nothing to keep. The caller frees them.
+fn blob(mind: *Builder) -> []u8 {
+    if (*mind).cache == 0 as rawptr {
+        return makes(u8, 0)
+    }
+    born := &(*mind).gfx.device
+    room: u64 = 0
+    if !error.check(born.fns.get_pipeline_cache_data(born.handle, (*mind).cache, &room, 0 as rawptr), "vkGetPipelineCacheData").is_ok() {
+        return makes(u8, 0)
+    }
+    if room == 0 {
+        return makes(u8, 0)
+    }
+    bytes := makes(u8, room as usize)
+    if !error.check(born.fns.get_pipeline_cache_data(born.handle, (*mind).cache, &room, bytes.data() as rawptr), "vkGetPipelineCacheData").is_ok() {
+        free(bytes)
+        return makes(u8, 0)
+    }
+    return bytes
 }
 
 fn close_builder(mind: *Builder) {
@@ -117,6 +168,10 @@ fn close_builder(mind: *Builder) {
         fns.destroy_pipeline_layout((*mind).gfx.device.handle, (*mind).holds[at].rite.layout, None)
     }
     (*mind).held = 0
+    if (*mind).cache != 0 as rawptr {
+        fns.destroy_pipeline_cache((*mind).gfx.device.handle, (*mind).cache, None)
+        (*mind).cache = 0 as rawptr
+    }
     free((*mind).holds)
 }
 
@@ -390,7 +445,7 @@ private fn birth(mind: *Builder, wish: *Recipe, key: u64) -> Result<Rite, error.
     pipeline: rawptr = 0 as rawptr
     pin2 := &every
     error.check(fns.create_graphics_pipelines(gfx.device.handle,
-        0 as rawptr, 1, Some(pin2), None, &pipeline), "vkCreateGraphicsPipelines")?
+        (*mind).cache, 1, Some(pin2), None, &pipeline), "vkCreateGraphicsPipelines")?
     fns.destroy_shader_module(gfx.device.handle, vs, None)
     if lit {
         fns.destroy_shader_module(gfx.device.handle, fs, None)
@@ -460,7 +515,7 @@ fn bake_compute(mind: *Builder, name: string, sets: []rawptr) -> Result<Rite, er
     pipeline: rawptr = 0 as rawptr
     pin2 := &every
     error.check(fns.create_compute_pipelines(gfx.device.handle,
-        0 as rawptr, 1, Some(pin2), None, &pipeline), "vkCreateComputePipelines")?
+        (*mind).cache, 1, Some(pin2), None, &pipeline), "vkCreateComputePipelines")?
     fns.destroy_shader_module(gfx.device.handle, code, None)
     free(desks)
     made := Rite { layout: layout, pipeline: pipeline }

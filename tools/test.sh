@@ -78,6 +78,9 @@ duxc run tools/mint.dux
 step "the model case"
 duxc run tests/render/case_model.dux
 
+step "the pipeline cache blob"
+duxc run tests/render/case_pipeline_cache.dux
+
 step "the light cull"
 duxc run tests/render/case_light_cull.dux
 

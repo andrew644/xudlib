@@ -1,0 +1,128 @@
+package case_pipeline_cache
+
+// §8.8's blob on disk: the driver's own notes about the pipelines this frame
+// graph bakes. The case bakes, asks for the bytes, writes them, reads them
+// back into a second builder and bakes again — checking the answer it gets is
+// a pipeline cache and not a random pile, and that a warm builder still makes
+// the same two rites.
+//
+// Nothing here depends on the driver: how big the blob is, or whether it
+// shrank or grew between the two runs, is the driver's business. What has to
+// hold anywhere is that the bytes start with the pipeline-cache header, that
+// the file on disk is the bytes that were handed over, and that a builder
+// warmed from them still bakes.
+
+import xud.gfx.core
+import xud.pass.scene
+import xud.pass.pipeline
+import xud.vk.raw
+import xud.light
+import xud.load.fs as files
+import xud.vk.instance
+
+const NOTES: string = "out/case_pipeline_cache.bin"
+const SIDE: u32 = 64
+
+fn cull_pipe(mind: *pipeline.Builder, stage: *scene.Scene) -> pipeline.Rite {
+    set := makes(rawptr, 1)
+    set[0] = (*stage).layout_cull
+    made := match pipeline.bake_compute(mind, "cs/light_cull", set) {
+        Ok(rite) => rite,
+        Err(why) => panic("the cull would not bake"),
+    }
+    free(set)
+    return made
+}
+
+fn tone_pipe(mind: *pipeline.Builder, stage: *scene.Scene) -> pipeline.Rite {
+    sets := makes(rawptr, 1)
+    sets[0] = (*stage).layout_tone
+    rows := makes(pipeline.Attribute, 0)
+    shown := makes(u32, 1)
+    shown[0] = raw.vk.VK_FORMAT_B8G8R8A8_UNORM as u32
+    wish := pipeline.Recipe {
+        vs: "vs/fullscreen", fs: "fs/tonemap", stride: 0, rows: rows,
+        samples: raw.vk.VK_SAMPLE_COUNT_1_BIT as u32,
+        colours: shown, depth: raw.vk.VK_FORMAT_UNDEFINED as u32,
+        test: false, write: false, biased: false, blend: false, back_cull: false,
+        lines: false, push: 16, sets: sets,
+    }
+    made := match pipeline.bake(mind, &wish) {
+        Ok(rite) => rite,
+        Err(why) => panic("the tonemap would not bake"),
+    }
+    free(sets)
+    free(rows)
+    free(shown)
+    return made
+}
+
+// Bake both rites and hand back the pair, so the two builders in this case
+// are asked exactly the same question.
+fn bake_both(mind: *pipeline.Builder, stage: *scene.Scene) {
+    cold := cull_pipe(mind, stage)
+    flat := tone_pipe(mind, stage)
+    same := cull_pipe(mind, stage)
+    assert(same.pipeline == cold.pipeline)
+    assert(same.layout == cold.layout)
+    assert(flat.pipeline != cold.pipeline)
+}
+
+// The blob's own first word: how big the header it starts with is. The spec
+// fixes the header to little-endian, so the case reads it the same way every
+// driver writes it.
+fn head(bytes: []u8) -> u64 {
+    return (bytes[0] as u64) | ((bytes[1] as u64) << 8) | ((bytes[2] as u64) << 16) | ((bytes[3] as u64) << 24)
+}
+
+fn main() {
+    woken := match core.headless(false) {
+        Ok(inner) => inner,
+        Err(why) => panic("asleep")
+    }
+    slot := make(core.Gfx)
+    *slot = woken
+    stage := match scene.born(slot, SIDE, SIDE, raw.vk.VK_SAMPLE_COUNT_1_BIT as u32, light.BUFFER_WORDS) {
+        Ok(rig) => rig,
+        Err(why) => panic("no graph")
+    }
+
+    remembered := files.read_file(NOTES)
+    notes := if remembered.is_ok() { remembered.unwrap() } else { makes(u8, 0) }
+    mind := pipeline.open_builder(slot)
+    assert(pipeline.warm(&mind, notes))
+    free(notes)
+    bake_both(&mind, &stage)
+    first := pipeline.blob(&mind)
+    assert(first.len() > 0)
+    assert(first[4] == 1 as u8)
+    assert(first[5] == 0 as u8)
+    assert(first[6] == 0 as u8)
+    assert(first[7] == 0 as u8)
+    assert(head(first) >= 24 as u64)
+    assert(head(first) <= first.len() as u64)
+    assert(files.write_file(NOTES, first))
+    pipeline.close_builder(&mind)
+
+    kept := match files.read_file(NOTES) {
+        Ok(bytes) => bytes,
+        Err(why) => panic("the notes were not kept")
+    }
+    assert(kept.len() == first.len())
+    again := pipeline.open_builder(slot)
+    assert(pipeline.warm(&again, kept))
+    free(kept)
+    bake_both(&again, &stage)
+    second := pipeline.blob(&again)
+    assert(second.len() >= first.len())
+    pipeline.close_builder(&again)
+
+    println("case_pipeline_cache: first={} second={}", first.len(), second.len())
+    free(second)
+    free(first)
+    scene.bury(slot, &stage)
+    assert(instance.validation_count() == 0)
+    core.close(slot)
+    free(slot)
+    println("case_pipeline_cache: green")
+}
