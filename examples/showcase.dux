@@ -1,0 +1,414 @@
+package showcase
+
+// Everything the engine does today, in one short scene: a shadow-casting
+// sun over an arc of cubes whose only difference is polish, a metal row,
+// unlit bricks too bright for the world, a lamp post whose cone sweeps
+// the floor, and a pillar field the frustum quietly drops.
+//
+//   arrows / mouse wheel    orbit, tilt, zoom
+//   SPACE                   the sun stops casting, then starts again
+//   ENTER                   the lamp post switches off, then on
+//   ESCAPE                  home
+
+import xud.gfx
+import xud.gfx.core
+import xud.gfx.display
+import xud.input
+import xud.platform.glfw
+import xud.vk.error
+import xud.vk.instance
+import xud.vk.raw
+import xud.pass.scene
+import xud.pass.pipeline
+import xud.gfx.shapes.kit
+import xud.light
+import xud.material
+import xud.camera
+import xud.math
+import std.strings
+
+extern "C" {
+    fn getenv(name: *c_char) -> *c_char
+}
+
+fn wants_hidden() -> bool {
+    return getenv(c"XUD_HIDDEN") != 0 as *c_char
+}
+
+fn frame_limit() -> u64 {
+    got := getenv(c"XUD_FRAMES")
+    if got == 0 as *c_char {
+        return 0
+    }
+    text := got as string
+    return match strings.parse_u64(text) {
+        Some(n) => n,
+        None => 0,
+    }
+}
+
+fn worth_another_go(why: error.Error) -> bool {
+    return match why {
+        error.Error::OutOfDate => true,
+        error.Error::Suboptimal => true,
+        error.Error::SurfaceUnavailable => true,
+        _ => false,
+    }
+}
+
+struct Stage {
+    renderer: gfx.Renderer,
+    board: gfx.Screen,
+    engine: *core.Gfx,
+    rig: *scene.Scene,
+    spun: *kit.Kit5,
+    mind: pipeline.Builder,
+    cull: *pipeline.Rite,
+    tone: *pipeline.Rite,
+    casts: bool,
+    lamp: bool,
+}
+
+fn cull_pipe(mind: *pipeline.Builder, rig: *scene.Scene) -> pipeline.Rite {
+    set := makes(rawptr, 1)
+    set[0] = (*rig).layout_cull
+    made := match pipeline.bake_compute(mind, "cs/light_cull", set) {
+        Ok(rite) => rite,
+        Err(why) => panic("the cull would not bake"),
+    }
+    free(set)
+    return made
+}
+
+fn tone_pipe(mind: *pipeline.Builder, rig: *scene.Scene, format: c_uint) -> pipeline.Rite {
+    sets := makes(rawptr, 1)
+    sets[0] = (*rig).layout_tone
+    flat := makes(pipeline.Attribute, 0)
+    shown := makes(u32, 1)
+    shown[0] = format as u32
+    wish := pipeline.Recipe {
+        vs: "vs/fullscreen", fs: "fs/tonemap", stride: 0, rows: flat,
+        samples: raw.vk.VK_SAMPLE_COUNT_1_BIT as u32,
+        colours: shown, depth: raw.vk.VK_FORMAT_UNDEFINED as u32,
+        test: false, write: false, biased: false, blend: false, back_cull: false,
+        lines: false, push: 16, sets: sets,
+    }
+    made := match pipeline.bake(mind, &wish) {
+        Ok(rite) => rite,
+        Err(why) => panic("the tonemap would not bake"),
+    }
+    free(sets)
+    free(flat)
+    free(shown)
+    return made
+}
+
+fn forge(stage: *Stage, width: u32, height: u32) {
+    rig_cell := make(scene.Scene)
+    *rig_cell = match scene.born((*stage).engine, width, height, gfx.screen_samples(&(*stage).board) as u32, light.BUFFER_WORDS) {
+        Ok(rig) => rig,
+        Err(why) => panic("the frame graph would not form"),
+    }
+    (*stage).rig = rig_cell
+    spun_cell := make(kit.Kit5)
+    *spun_cell = match kit.make_lit((*stage).engine, rig_cell) {
+        Ok(turns) => turns,
+        Err(why) => panic("the lit kit would not spin"),
+    }
+    (*stage).spun = spun_cell
+    cull_cell := make(pipeline.Rite)
+    *cull_cell = cull_pipe(&(*stage).mind, rig_cell)
+    (*stage).cull = cull_cell
+    tone_cell := make(pipeline.Rite)
+    *tone_cell = tone_pipe(&(*stage).mind, rig_cell, gfx.screen_format(&(*stage).board))
+    (*stage).tone = tone_cell
+}
+
+fn melt(stage: *Stage) {
+    kit.put_lit((*stage).engine, (*stage).spun)
+    scene.bury((*stage).engine, (*stage).rig)
+    free((*stage).spun)
+    free((*stage).rig)
+    free((*stage).cull)
+    free((*stage).tone)
+}
+
+fn paint(stage: *Stage, see: *display.Shown, cam: *camera.Camera, t: f32) {
+    engine := (*stage).engine
+    rig := (*stage).rig
+    spun := (*stage).spun
+    lane := gfx.frame_of(see) as usize
+    eye := (*cam).position
+    near := (*cam).near
+    far := (*cam).far
+
+    light.reset()
+    light.ambient(math.Color { r: 0.1, g: 0.12, b: 0.15, a: 1.0 }, 0.55)
+    sun_dir := math.vec3(-0.35, -1.0, -0.2).normalized()
+    light.directional(math.Color { r: 1.0, g: 0.95, b: 0.9, a: 1.0 }, 3.0, sun_dir)
+    light.shadows((*stage).casts)
+    orange := math.vec3(math.cos(t * 1.1) * 4.5, 1.7, math.sin(t * 1.1) * 4.5)
+    light.point(math.Color { r: 1.0, g: 0.62, b: 0.3, a: 1.0 }, 30.0, orange, 8.0)
+    light.point(math.Color { r: 0.3, g: 0.5, b: 1.0, a: 1.0 }, 18.0, math.vec3(5.0, 2.2, -4.0), 7.0)
+    if (*stage).lamp {
+        post := math.vec3(7.0, 4.0, 5.0)
+        pool := math.vec3(math.cos(t * 0.7) * 3.0, 0.0, math.sin(t * 0.7) * 3.0)
+        beam := pool.sub(post).normalized()
+        light.spot(math.Color { r: 1.0, g: 0.85, b: 0.6, a: 1.0 }, 26.0, post, beam, 0.05, 0.2, 14.0)
+    }
+    shine := match light.sun() {
+        Some(beam) => beam,
+        None => panic("the sun forgot to rise"),
+    }
+
+    stone := material.pbr(math.Color { r: 0.5, g: 0.52, b: 0.56, a: 1.0 }, 0.0, 0.85)
+    soot := material.pbr(math.Color { r: 0.16, g: 0.16, b: 0.19, a: 1.0 }, 0.1, 0.7)
+    stone_look := kit.tone_of(&stone)
+    soot_look := kit.tone_of(&soot)
+
+    scene.open_lane(rig, lane as i64)
+    kit.open_frame_lit(spun, lane)
+    kit.cube_lit(engine, spun, lane, math.vec3(0.0, -0.1, 0.0), 26.0, 0.2, 26.0, stone_look)
+
+    for at in 0..7 {
+        angle := ((at as f32) - 3.0) * 0.32
+        polish := 0.05 + (at as f32) * 0.14
+        cube := material.pbr(math.Color { r: 0.25, g: 0.45, b: 0.8, a: 1.0 }, 0.0, polish)
+        kit.cube_lit(engine, spun, lane, math.vec3(math.sin(angle) * 6.0, 0.5, math.cos(angle) * 6.0),
+                     1.0, 1.0, 1.0, kit.tone_of(&cube))
+    }
+
+    for at in 0..4 {
+        alloy := (at as f32) / 3.0
+        cube := material.pbr(math.Color { r: 0.85, g: 0.65, b: 0.3, a: 1.0 }, alloy, 0.3)
+        kit.cube_lit(engine, spun, lane, math.vec3((at as f32) * 1.6 - 5.5, 0.5, -6.0),
+                     1.0, 1.0, 1.0, kit.tone_of(&cube))
+    }
+
+    ember := material.unlit(math.Color { r: 7.0, g: 1.6, b: 0.4, a: 1.0 })
+    leaf := material.unlit(math.Color { r: 0.6, g: 7.0, b: 1.2, a: 1.0 })
+    ice := material.unlit(math.Color { r: 0.8, g: 2.4, b: 8.0, a: 1.0 })
+    kit.cube_lit(engine, spun, lane, math.vec3(5.0, 0.5, -5.2), 0.5, 0.5, 0.5, kit.tone_of(&ember))
+    kit.cube_lit(engine, spun, lane, math.vec3(5.0, 0.5, -4.0), 0.5, 0.5, 0.5, kit.tone_of(&leaf))
+    kit.cube_lit(engine, spun, lane, math.vec3(5.0, 0.5, -2.8), 0.5, 0.5, 0.5, kit.tone_of(&ice))
+
+    pedestal := material.pbr(math.Color { r: 0.9, g: 0.9, b: 0.95, a: 1.0 }, 1.0, 0.15)
+    kit.cube_lit(engine, spun, lane, math.vec3(0.0, 1.0 + 0.35 * math.sin(t * 1.7), 0.0),
+                 1.6, 1.6, 1.6, kit.tone_of(&pedestal))
+
+    for spoke in 0..16 {
+        angle := (spoke as f32) * math.pi() * 2.0 / 16.0
+        tall := 2.0 + math.cos(spoke as f32) * 0.9
+        kit.cube_lit(engine, spun, lane, math.vec3(math.sin(angle) * 11.0, tall * 0.5, math.cos(angle) * 11.0),
+                     1.2, tall, 1.2, soot_look)
+    }
+
+    if (*stage).lamp {
+        kit.cube_lit(engine, spun, lane, math.vec3(7.0, 2.0, 5.0), 0.3, 4.0, 0.3, soot_look)
+    }
+
+    row := makes(f32, scene.frame_words())
+    row[0] = shine.direction.x
+    row[1] = shine.direction.y
+    row[2] = shine.direction.z
+    if shine.casts_shadow {
+        row[3] = 1.0
+    }
+    row[4] = shine.color.r
+    row[5] = shine.color.g
+    row[6] = shine.color.b
+    row[7] = shine.gain
+    row[8] = light.ambient_tone().r
+    row[9] = light.ambient_tone().g
+    row[10] = light.ambient_tone().b
+    row[11] = light.ambient_gain()
+    row[12] = eye.x
+    row[13] = eye.y
+    row[14] = eye.z
+    light_view := math.Mat4.look_at(sun_dir.scaled(-30.0), math.vec3(0.0, 0.0, 0.0), math.vec3(0.0, 0.0, -1.0))
+    light_proj := math.Mat4.ortho(-15.0, 15.0, -15.0, 15.0, 0.5, 70.0)
+    light_vp := light_proj.mul(light_view)
+    for word in 0..16 {
+        row[16 + word] = light_vp.m[word]
+        row[32 + word] = light_vp.m[word]
+    }
+    row[48] = 20.0
+    row[49] = 60.0
+    row[50] = (*see).width as f32
+    row[51] = (*see).height as f32
+    boxes := scene.pack_boxes(&(*cam).view_proj, near, far)
+    marks := makes(scene.Push, 3)
+    marks[0] = scene.write_frame(rig, lane as i64, row)
+    marks[1] = scene.write_rig(rig, lane as i64, light.packed())
+    marks[2] = scene.write_bounds(rig, lane as i64, boxes)
+
+    worker := (*see).buffer
+    scene.land(engine, rig, worker, lane as i64, marks)
+    kit.upload_lit(engine, spun, lane, worker)
+    for sheet_at in 0..(scene.SHEETS as usize) {
+        scene.begin_shadow(engine, rig, worker, sheet_at)
+        kit.cast_lit(engine, spun, lane, worker, light_vp)
+        scene.end_shadow(engine, rig, worker)
+    }
+    scene.let_shadow_read(engine, rig, worker)
+    scene.cull(engine, rig, worker, (*stage).cull.pipeline, (*stage).cull.layout)
+    night := math.Color { r: 0.04, g: 0.05, b: 0.08, a: 1.0 }
+    scene.begin_main(engine, rig, worker, night)
+    kit.paint_lit(engine, spun, lane, worker, (*cam).view_proj, near, far, &(*cam).frustum)
+    scene.end_main(engine, rig, worker)
+    scene.begin_tone(engine, rig, worker, (*see).image, (*see).view)
+    fns := &engine.device.fns
+    fns.cmd_bind_pipeline(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS, (*stage).tone.pipeline)
+    fns.cmd_bind_descriptor_sets(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS,
+        (*stage).tone.layout, 0, 1, Some(&(*rig).set_tone as rawptr), 0, None)
+    grade := makes(f32, 4)
+    grade[0] = 1.0
+    grade[1] = 0.004
+    fns.cmd_push_constants(worker, (*stage).tone.layout, raw.vk.VK_SHADER_STAGE_ALL, 0, 16, &grade[0] as rawptr)
+    fns.cmd_draw(worker, 3, 1, 0, 0)
+    scene.end_tone(engine, rig, worker, (*see).image, true)
+
+    free(grade)
+    free(row)
+    free(boxes)
+    free(marks)
+}
+
+fn main() {
+    win := glfw.blank()
+    reached := glfw.reach(c"xudlib: showcase", 1280, 720, !wants_hidden(), &win)
+    if !reached {
+        println("showcase wants a display, and this box has none")
+        return
+    }
+    asked := glfw.extensions()
+    requests := match asked {
+        Ok(list) => list,
+        Err(why) => panic("glfw named no instance extensions"),
+    }
+    woken := gfx.wake(true, &requests, Some((&glfw.presents) as instance.Presents))
+    renderer := match woken {
+        Ok(made) => made,
+        Err(why) => panic("no device shows this window"),
+    }
+    made_surface := glfw.surface(gfx.instance_handle(&renderer), &win)
+    surf := match made_surface {
+        Ok(at) => at,
+        Err(why) => panic("the window offers no surface"),
+    }
+    glfw.refresh(&win)
+    opened := gfx.screen(&renderer, surf, win.width, win.height, !wants_hidden())
+    board := match opened {
+        Ok(made) => made,
+        Err(why) => panic("no swapchain for this window"),
+    }
+    stage := Stage {
+        renderer: renderer, board: board, engine: gfx.engine(&renderer),
+        rig: 0 as *scene.Scene, spun: 0 as *kit.Kit5,
+        mind: pipeline.open_builder(gfx.engine(&renderer)),
+        cull: 0 as *pipeline.Rite, tone: 0 as *pipeline.Rite,
+        casts: true, lamp: true,
+    }
+    forge(&stage, win.width, win.height)
+
+    cam := camera.orbit(math.vec3(0.0, 1.0, 0.0), 14.0)
+    limit := frame_limit()
+    counted: u64 = 0
+    previous := glfw.now()
+    clock: f32 = 0.0
+    seen_at := make(display.Shown)
+
+    for !glfw.closing(&win) {
+        glfw.pump()
+        if input.tapped(input.ESCAPE) {
+            glfw.ask_to_close(&win)
+        }
+        if input.tapped(input.SPACE) {
+            stage.casts = !stage.casts
+        }
+        if input.tapped(input.ENTER) {
+            stage.lamp = !stage.lamp
+        }
+        glfw.refresh(&win)
+        if win.width == 0 || win.height == 0 {
+            glfw.nap(0.01)
+            continue
+        }
+        if gfx.resized(&stage.renderer, &stage.board, win.width, win.height) {
+            match gfx.resize(&stage.renderer, &stage.board, win.width, win.height) {
+                Ok(_) => {},
+                Err(why) => panic("the swapchain refused to be remade"),
+            }
+            melt(&stage)
+            forge(&stage, win.width, win.height)
+        }
+        now := glfw.now()
+        dt := (now - previous) as f32
+        previous = now
+        clock = clock + dt
+
+        if input.down(input.LEFT) {
+            cam.turn(1.6, dt)
+        }
+        if input.down(input.RIGHT) {
+            cam.turn(-1.6, dt)
+        }
+        if input.down(input.UP) {
+            cam.tilt(0.9 * dt)
+        }
+        if input.down(input.DOWN) {
+            cam.tilt(-0.9 * dt)
+        }
+        scrolled := input.scrolled_y()
+        if scrolled != 0.0 {
+            cam.zoom(scrolled as f32 * 0.8)
+        }
+        cam.turn(0.18, dt)
+        cam.fit(win.width as f32, win.height as f32)
+
+        opened_frame := gfx.show(&stage.renderer, &stage.board)
+        see := match opened_frame {
+            Ok(lit) => lit,
+            Err(why) => panic("the frame never began"),
+        }
+        held := gfx.grab(&stage.renderer, &stage.board, &see)
+        match held {
+            Ok(_) => {},
+            Err(why) => {
+                if worth_another_go(why) {
+                    match gfx.skip(&stage.renderer, &stage.board, &see) {
+                        Ok(_) => {},
+                        Err(nothing) => {},
+                    }
+                    continue
+                }
+                panic("no image to draw on")
+            },
+        }
+        *seen_at = see
+        paint(&stage, seen_at, &cam, clock)
+        gone := gfx.present(&stage.renderer, &stage.board, seen_at)
+        match gone {
+            Ok(_) => {},
+            Err(why) => {
+                if !worth_another_go(why) {
+                    panic("the present was refused")
+                }
+            },
+        }
+        counted = counted + 1
+        if limit != 0 && counted >= limit {
+            break
+        }
+    }
+
+    gfx.wait_idle(&stage.renderer)
+    println("showcase: frames={} messages={}", counted, gfx.validation_messages(&stage.renderer))
+    melt(&stage)
+    pipeline.close_builder(&stage.mind)
+    gfx.destroy_screen(&stage.renderer, &stage.board)
+    gfx.drop_surface(&stage.renderer, surf)
+    gfx.destroy(&stage.renderer)
+    glfw.close(&win)
+    free(seen_at)
+}

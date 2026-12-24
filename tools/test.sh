@@ -91,6 +91,10 @@ duxc build examples/models_lighting.dux -o out/models_lighting
 
 step "the lighting example runs"
 XUD_HIDDEN=1 XUD_FRAMES=8 ./out/models_lighting
+duxc build examples/showcase.dux -o out/showcase
+
+step "the showcase runs"
+XUD_HIDDEN=1 XUD_FRAMES=8 ./out/showcase
 
 echo
 echo "gate: green"
