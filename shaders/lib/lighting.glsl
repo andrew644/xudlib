@@ -28,7 +28,7 @@ layout(std430, binding = 1) readonly buffer Lights {
     vec4 rig[];        // xud/light's packed rows: header, points, spots
 } lights;
 
-layout(std430, binding = 2) readonly buffer ClusterGrid {
+layout(std430, binding = 2) buffer ClusterGrid {
     uint grid[];       // per cluster: a count, then its point-light indices
 } clusters;
 

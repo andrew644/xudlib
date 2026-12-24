@@ -10,13 +10,9 @@
 // The Frame uniform and the Lights rig ride the same buffers the main
 // pass binds; the grid comes out the other end for the fragment shader.
 
-layout(std430, binding = 1) readonly buffer ClusterBounds {
+layout(std430, binding = 4) readonly buffer ClusterBounds {
     vec4 bounds[];     // per cluster: min.xyz then max.xyz
 } boxen;
-
-layout(std430, binding = 3) writeonly buffer GridOut {
-    uint grid[];
-} cells;
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
@@ -41,10 +37,10 @@ void main() {
         delta = max(delta - half_size, vec3(0.0));
         if (dot(delta, delta) <= head.w * head.w) {
             if (held < XUD_MAX_PER_CLUSTER) {
-                cells.grid[base + 1 + int(held)] = uint(at);
+                clusters.grid[base + 1 + int(held)] = uint(at);
                 held = held + 1u;
             }
         }
     }
-    cells.grid[base] = held;
+    clusters.grid[base] = held;
 }

@@ -405,3 +405,17 @@ fn the_matrix_bytes_are_the_uniform_bytes() {
     assert(same(moved.m[13], 5.0))
     assert(same(moved.m[14], 6.0))
 }
+#[test]
+fn ortho_frames_its_box_the_way_look_at_hands_it() {
+    o := math.Mat4.ortho(-2.0, 2.0, -1.0, 1.0, 0.5, 100.0)
+    near_top := o.project(math.Vec3 { x: -2.0, y: 1.0, z: -0.5 }.point4())
+    assert(same(near_top.x, -1.0))
+    assert(same(near_top.y, -1.0))
+    assert(same(near_top.z, 0.0))
+    far_bottom := o.project(math.Vec3 { x: 2.0, y: -1.0, z: -100.0 }.point4())
+    assert(same(far_bottom.x, 1.0))
+    assert(same(far_bottom.y, 1.0))
+    assert(same(far_bottom.z, 1.0))
+    middle := o.project(math.Vec3 { x: 0.0, y: 0.0, z: -20.0 }.point4())
+    assert(middle.z > 0.0 && middle.z < 1.0)
+}

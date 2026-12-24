@@ -10,7 +10,7 @@ layout(binding = 3) uniform mediump sampler2DArray shadow_map;
 float xud_cascade_shadow(mat4 light_clip, vec3 world, float ndl, float sheet) {
     vec4 clip = light_clip * vec4(world, 1.0);
     vec3 proj = clip.xyz / clip.w;
-    vec2 uv = proj.xy * vec2(0.5, -0.5) + 0.5;
+    vec2 uv = proj.xy * vec2(0.5, 0.5) + 0.5;
     if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || proj.z > 1.0) {
         return 1.0;
     }

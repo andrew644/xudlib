@@ -546,6 +546,22 @@ impl Mat4 {
         return out
     }
 
+    // An orthographic box in the same right-handed view space as `look_at`
+    // (the camera looks down -z, so the box's near and far are positive
+    // distances in front), written for Vulkan: depth lands in [0, 1] and
+    // the y row is turned over like `perspective` turns it over.
+    fn ortho(left: f32, right: f32, bottom: f32, top: f32, near: f32, far: f32) -> Mat4 {
+        out := Mat4.zero()
+        out.m[0] = 2.0 / (right - left)
+        out.m[5] = -2.0 / (top - bottom)
+        out.m[10] = 1.0 / (near - far)
+        out.m[12] = -(left + right) / (right - left)
+        out.m[13] = (top + bottom) / (top - bottom)
+        out.m[14] = near / (near - far)
+        out.m[15] = 1.0
+        return out
+    }
+
     fn look_at(eye: Vec3, target: Vec3, up: Vec3) -> Mat4 {
         forward := target.sub(eye).normalized()
         side := forward.cross(up).normalized()
