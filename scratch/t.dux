@@ -1,19 +1,22 @@
-package main
+package probe
 
-import xud.vk.raw
+struct S {
+    n: u64,
+}
 
-fn main() {
-    grip := raw.vk.VkVertexInputBindingDescription {
-        binding: 0, stride: 20, inputRate: 0,
-    }
-    state := raw.vk.VkPipelineVertexInputStateCreateInfo {
-        sType: 0,
-        pNext: 0 as rawptr,
-        flags: 0,
-        vertexBindingDescriptionCount: 1,
-        pVertexBindingDescriptions: &grip as rawptr,
-        vertexAttributeDescriptionCount: 0,
-        pVertexAttributeDescriptions: None,
-    }
-    println($"{state.vertexBindingDescriptionCount}")
+struct B {
+    s: [S, 2],
+}
+
+fn bump(b: *B) {
+    p := &(*b).s[0]
+    (*p).n = 5
+}
+
+fn main() -> i32 {
+    box := make(B)
+    (*box).s = [S { n: 1 }, S { n: 2 }]
+    bump(box)
+    println("n0={} n1={}", (*box).s[0].n, (*box).s[1].n)
+    return 0
 }

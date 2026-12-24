@@ -6,6 +6,10 @@ import xud.vk.device
 import xud.vk.alloc
 import xud.gfx.core
 import xud.math
+import xud.camera
+import xud.material
+import xud.pass.pipeline
+import xud.pass.scene
 
 const VERTEX_BYTES: u64 = 20
 const HOST_CACHED: u32 = 0x6
@@ -263,4 +267,356 @@ fn paint(gfx: *core.Gfx, kit: *Kit, turn: usize, worker: rawptr, view_proj: math
 
 fn at_slot(kit: *Kit, turn: usize) -> *Slot {
     return &(*kit).slots[turn]
+}
+
+
+// ——— the lit path ————————————————————————————————————————————————————————
+//
+// The same kit drawing into M5's frame graph: vertices carry normals and
+// uvs so the PBR fragment can light them, each draw carries a material, and
+// the kit can record the depth-only passes the shadow cascades want.
+
+const LIT_BYTES: u64 = 32
+const LIT_PUSH: u32 = 128
+
+struct Look {
+    words: [f32, 12],
+    glow: f32,
+    bare: bool,
+}
+
+struct Draw5 {
+    first: u32,
+    count: u32,
+    lines: bool,
+    look: Look,
+    box: math.AABB,
+}
+
+struct Slot5 {
+    staging: alloc.Buffer,
+    mapped: rawptr,
+    vertex: alloc.Buffer,
+    capacity: u64,
+    cursor: u64,
+    records: []Draw5,
+    room: usize,
+    drawn: usize,
+}
+
+struct Kit5 {
+    mind: pipeline.Builder,
+    pbr: pipeline.Rite,
+    ruled: pipeline.Rite,
+    shade: pipeline.Rite,
+    shaded: pipeline.Rite,
+    slots: [Slot5, 3],
+    rig: *scene.Scene,
+}
+
+fn tone_of(tone: *material.Material) -> Look {
+    row := makes(f32, 12)
+    (*tone).pack(row)
+    made := Look { words: [0.0 # 12], glow: (*tone).glow, bare: (*tone).bare }
+    for word in 0..12 {
+        made.words[word] = row[word]
+    }
+    free(row)
+    return made
+}
+
+private fn open_slot5(born: *device.Device, capacity: u64, room: usize) -> Result<Slot5, error.Error> {
+    staging := alloc.create_buffer(born, capacity, raw.vk.VK_BUFFER_USAGE_TRANSFER_SRC_BIT as c_uint, HOST_CACHED)?
+    mapped: rawptr = 0 as rawptr
+    error.check(born.fns.map_memory(born.handle, staging.chunk.memory, 0, WHOLE, 0, &mapped), "vkMapMemory")?
+    usage: c_uint = ((raw.vk.VK_BUFFER_USAGE_TRANSFER_DST_BIT as u32) | (raw.vk.VK_BUFFER_USAGE_VERTEX_BUFFER_BIT as u32)) as c_uint
+    vertex := alloc.create_buffer(born, capacity, usage, 0x1)?
+    records := makes(Draw5, room)
+    return Ok(Slot5 {
+        staging: staging, mapped: mapped, vertex: vertex,
+        capacity: capacity, cursor: 0,
+        records: records, room: room, drawn: 0,
+    })
+}
+
+fn make_lit(gfx: *core.Gfx, rig: *scene.Scene) -> Result<Kit5, error.Error> {
+    mind := pipeline.open_builder(gfx)
+    rows := makes(pipeline.Attribute, 3)
+    rows[0] = pipeline.Attribute { location: 0, format: raw.vk.VK_FORMAT_R32G32B32_SFLOAT as u32, offset: 0 }
+    rows[1] = pipeline.Attribute { location: 1, format: raw.vk.VK_FORMAT_R32G32B32_SFLOAT as u32, offset: 12 }
+    rows[2] = pipeline.Attribute { location: 2, format: raw.vk.VK_FORMAT_R32G32_SFLOAT as u32, offset: 24 }
+    hdr := makes(u32, 1)
+    hdr[0] = raw.vk.VK_FORMAT_B10G11R11_UFLOAT_PACK32 as u32
+    plain := makes(u32, 0)
+    lit_sets := makes(rawptr, 1)
+    lit_sets[0] = (*rig).layout_scene
+    bare_sets := makes(rawptr, 0)
+    wish := pipeline.Recipe {
+        vs: "vs/model_lit", fs: "fs/model_pbr", stride: LIT_BYTES as u32, rows: rows,
+        samples: (*rig).samples, colours: hdr, depth: raw.vk.VK_FORMAT_D32_SFLOAT as u32,
+        test: true, write: true, biased: false, blend: false, back_cull: false, lines: false,
+        push: LIT_PUSH, sets: lit_sets,
+    }
+    pbr := pipeline.bake(&mind, &wish)?
+    wish.lines = true
+    ruled := pipeline.bake(&mind, &wish)?
+    wish.lines = false
+    wish.fs = ""
+    wish.colours = plain
+    wish.depth = raw.vk.VK_FORMAT_D32_SFLOAT as u32
+    wish.samples = raw.vk.VK_SAMPLE_COUNT_1_BIT as u32
+    wish.test = true
+    wish.biased = true
+    wish.back_cull = true
+    wish.push = 64
+    wish.sets = bare_sets
+    shade := pipeline.bake(&mind, &wish)?
+    wish.lines = true
+    shaded := pipeline.bake(&mind, &wish)?
+    free(rows)
+    free(hdr)
+    free(plain)
+    free(lit_sets)
+    free(bare_sets)
+    first := open_slot5(&gfx.device, FIRST_CAPACITY, FIRST_RECORDS)?
+    slots: [Slot5, 3] = [first, first, first]
+    for turn in 1..3 {
+        slots[turn] = open_slot5(&gfx.device, FIRST_CAPACITY, FIRST_RECORDS)?
+    }
+    return Ok(Kit5 {
+        mind: mind, pbr: pbr, ruled: ruled, shade: shade, shaded: shaded,
+        slots: slots, rig: rig,
+    })
+}
+
+fn put_lit(gfx: *core.Gfx, kit: *Kit5) {
+    pipeline.close_builder(&(*kit).mind)
+    for turn in 0..3 {
+        slot := &(*kit).slots[turn]
+        gfx.device.fns.unmap_memory(gfx.device.handle, (*slot).staging.chunk.memory)
+        alloc.destroy_buffer(&gfx.device, &(*slot).staging)
+        alloc.destroy_buffer(&gfx.device, &(*slot).vertex)
+        free((*slot).records)
+    }
+}
+
+fn open_frame_lit(kit: *Kit5, turn: usize) {
+    slot := &(*kit).slots[turn]
+    slot.cursor = 0
+    slot.drawn = 0
+}
+
+fn room_for5(slot: *Slot5, bytes: u64, records: usize) -> bool {
+    return (*slot).cursor + bytes <= (*slot).capacity && (*slot).drawn + records <= (*slot).room
+}
+
+fn grow_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, bytes: u64, records: usize) {
+    slot := &(*kit).slots[turn]
+    want := (*slot).capacity
+    for want < (*slot).cursor + bytes {
+        want = want * 2
+    }
+    room := (*slot).room
+    for room < (*slot).drawn + records {
+        room = room * 2
+    }
+    if want != (*slot).capacity || room != (*slot).room {
+        born := &gfx.device
+        old := *slot
+        fresh := open_slot5(born, want, room)
+        if fresh.is_ok() {
+            born.fns.unmap_memory(born.handle, old.staging.chunk.memory)
+            alloc.destroy_buffer(born, &old.staging)
+            alloc.destroy_buffer(born, &old.vertex)
+            free(old.records)
+            *slot = fresh.unwrap()
+        }
+    }
+}
+
+fn emit5(slot: *Slot5, x: f32, y: f32, z: f32, nx: f32, ny: f32, nz: f32, u: f32, v: f32) {
+    at := ((*slot).cursor / 4) as usize
+    poke((*slot).mapped, at, x)
+    poke((*slot).mapped, at + 1, y)
+    poke((*slot).mapped, at + 2, z)
+    poke((*slot).mapped, at + 3, nx)
+    poke((*slot).mapped, at + 4, ny)
+    poke((*slot).mapped, at + 5, nz)
+    poke((*slot).mapped, at + 6, u)
+    poke((*slot).mapped, at + 7, v)
+    (*slot).cursor = (*slot).cursor + LIT_BYTES
+}
+
+fn note_lit(slot: *Slot5, first: u32, lines: bool, look: Look, box: math.AABB) {
+    (*slot).records[(*slot).drawn] = Draw5 {
+        first: first,
+        count: (slot.cursor / LIT_BYTES) as u32 - first,
+        lines: lines, look: look, box: box,
+    }
+    (*slot).drawn = (*slot).drawn + 1
+}
+
+fn cube_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, at: math.Vec3, wide: f32, tall: f32, deep: f32, look: Look) {
+    slot := &(*kit).slots[turn]
+    if !room_for5(slot, 36 * LIT_BYTES, 1) {
+        grow_lit(gfx, kit, turn, 36 * LIT_BYTES, 1)
+        slot = &(*kit).slots[turn]
+    }
+    first := (slot.cursor / LIT_BYTES) as u32
+    hx := wide * 0.5
+    hy := tall * 0.5
+    hz := deep * 0.5
+    normals: [f32, 18] = [
+        0.0, 0.0, -1.0,
+        1.0, 0.0, 0.0,
+        0.0, 0.0, 1.0,
+        -1.0, 0.0, 0.0,
+        0.0, 1.0, 0.0,
+        0.0, -1.0, 0.0,
+    ]
+    faces: [f32, 180] = [
+        -hx, -hy, -hz,  0.0, 0.0,   hx, -hy, -hz,  1.0, 0.0,   hx, hy, -hz,  1.0, 1.0,
+        -hx, -hy, -hz,  0.0, 0.0,   hx, hy, -hz,  1.0, 1.0,   -hx, hy, -hz,  0.0, 1.0,
+        hx, -hy, -hz,  0.0, 0.0,   hx, -hy, hz,  1.0, 0.0,   hx, hy, hz,  1.0, 1.0,
+        hx, -hy, -hz,  0.0, 0.0,   hx, hy, hz,  1.0, 1.0,   hx, hy, -hz,  1.0, 1.0,
+        hx, -hy, hz,  0.0, 0.0,   -hx, -hy, hz,  1.0, 0.0,   -hx, hy, hz,  1.0, 1.0,
+        hx, -hy, hz,  0.0, 0.0,   -hx, hy, hz,  1.0, 1.0,   hx, hy, hz,  1.0, 1.0,
+        -hx, -hy, hz,  0.0, 0.0,   -hx, -hy, -hz,  1.0, 0.0,   -hx, hy, -hz,  1.0, 1.0,
+        -hx, -hy, hz,  0.0, 0.0,   -hx, hy, -hz,  1.0, 1.0,   -hx, hy, hz,  0.0, 1.0,
+        -hx, hy, -hz,  0.0, 0.0,   hx, hy, -hz,  1.0, 0.0,   hx, hy, hz,  1.0, 1.0,
+        -hx, hy, -hz,  0.0, 0.0,   hx, hy, hz,  1.0, 1.0,   -hx, hy, hz,  0.0, 1.0,
+        -hx, -hy, hz,  0.0, 0.0,   hx, -hy, hz,  1.0, 0.0,   hx, -hy, -hz,  1.0, 1.0,
+        -hx, -hy, hz,  0.0, 0.0,   hx, -hy, -hz,  1.0, 1.0,   -hx, -hy, -hz,  0.0, 1.0,
+    ]
+    for corner in 0..36 {
+        base := corner * 5
+        face := corner / 6
+        emit5(slot, at.x + faces[base], at.y + faces[base + 1], at.z + faces[base + 2],
+              normals[face * 3], normals[face * 3 + 1], normals[face * 3 + 2],
+              faces[base + 3], faces[base + 4])
+    }
+    note_lit(slot, first, false, look, math.AABB.from_center_extents(at, math.Vec3 { x: hx, y: hy, z: hz }))
+}
+
+fn grid_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, span: f32, step: f32, look: Look) {
+    slot := &(*kit).slots[turn]
+    runs := (span / step) as i64 + 1
+    if !room_for5(slot, (((runs * 2) as u64) * 2) * LIT_BYTES, 1) {
+        grow_lit(gfx, kit, turn, (((runs * 2) as u64) * 2) * LIT_BYTES, 1)
+    }
+    first := (slot.cursor / LIT_BYTES) as u32
+    for run in -runs..runs {
+        along := (run as f32) * step
+        emit5(slot, -span, 0.0, along, 0.0, 1.0, 0.0, 0.0, 0.0)
+        emit5(slot, span, 0.0, along, 0.0, 1.0, 0.0, 1.0, 0.0)
+        emit5(slot, along, 0.0, -span, 0.0, 1.0, 0.0, 0.0, 0.0)
+        emit5(slot, along, 0.0, span, 0.0, 1.0, 0.0, 1.0, 0.0)
+    }
+    note_lit(slot, first, true, look, math.AABB {
+        min: math.vec3(-span, 0.0, -span),
+        max: math.vec3(span, 0.0, span),
+    })
+}
+
+fn upload_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr) {
+    slot := &(*kit).slots[turn]
+    fns := &gfx.device.fns
+    if slot.cursor == 0 {
+        return
+    }
+    copy := raw.vk.VkBufferCopy { srcOffset: 0, dstOffset: 0, size: slot.cursor as c_ulong }
+    fns.cmd_copy_buffer(worker, slot.staging.handle, slot.vertex.handle, 1, &copy as rawptr)
+    to_vertex := raw.vk.VkMemoryBarrier2 {
+        sType: raw.vk.VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+        srcStageMask: raw.vk.VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+        srcAccessMask: raw.vk.VK_ACCESS_2_TRANSFER_WRITE_BIT,
+        dstStageMask: raw.vk.VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
+        dstAccessMask: raw.vk.VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT,
+        pNext: 0 as rawptr,
+    }
+    dependence := raw.vk.VkDependencyInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        pNext: 0 as rawptr,
+        dependencyFlags: 0,
+        bufferMemoryBarrierCount: 0,
+        pBufferMemoryBarriers: None,
+        imageMemoryBarrierCount: 0,
+        pImageMemoryBarriers: None,
+        memoryBarrierCount: 1, pMemoryBarriers: Some(&to_vertex as rawptr),
+    }
+    fns.cmd_pipeline_barrier2(worker, Some(&dependence as rawptr))
+}
+
+fn paint_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, view_proj: math.Mat4, near: f32, far: f32, frustum: *math.Frustum) {
+    fns := &gfx.device.fns
+    slot := &(*kit).slots[turn]
+    if slot.cursor == 0 {
+        return
+    }
+    offsets: [c_ulong, 1] = [0]
+    handles: [rawptr, 1] = [slot.vertex.handle]
+    fns.cmd_bind_vertex_buffers(worker, 0, 1, &handles[0] as rawptr, Some(&offsets[0] as rawptr))
+    push := makes(f32, 32)
+    for word in 0..16 {
+        push[word] = view_proj.m[word]
+    }
+    push[28] = near
+    push[29] = far
+    bound: rawptr = 0 as rawptr
+    for at in 0..slot.drawn {
+        record := slot.records[at]
+        if !(*frustum).has_aabb(record.box) {
+            continue
+        }
+        rite := &(*kit).pbr
+        if record.lines {
+            rite = &(*kit).ruled
+        }
+        for word in 0..12 {
+            push[16 + word] = record.look.words[word]
+        }
+        push[30] = record.look.glow
+        push[31] = 0.0
+        if record.look.bare {
+            push[31] = 1.0
+        }
+        if bound != rite.pipeline {
+            fns.cmd_bind_pipeline(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS, rite.pipeline)
+            scene.bind_scene(gfx, (*kit).rig, worker, rite.layout)
+            bound = rite.pipeline
+        }
+        fns.cmd_push_constants(worker, rite.layout, raw.vk.VK_SHADER_STAGE_ALL, 0, LIT_PUSH, &push[0] as rawptr)
+        fns.cmd_draw(worker, record.count, 1, record.first, 0)
+    }
+    free(push)
+}
+
+fn cast_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, light_view_proj: math.Mat4) {
+    fns := &gfx.device.fns
+    slot := &(*kit).slots[turn]
+    if slot.cursor == 0 {
+        return
+    }
+    offsets: [c_ulong, 1] = [0]
+    handles: [rawptr, 1] = [slot.vertex.handle]
+    fns.cmd_bind_vertex_buffers(worker, 0, 1, &handles[0] as rawptr, Some(&offsets[0] as rawptr))
+    push := makes(f32, 16)
+    for word in 0..16 {
+        push[word] = light_view_proj.m[word]
+    }
+    bound: rawptr = 0 as rawptr
+    for at in 0..slot.drawn {
+        record := slot.records[at]
+        rite := &(*kit).shade
+        if record.lines {
+            rite = &(*kit).shaded
+        }
+        if bound != rite.pipeline {
+            fns.cmd_bind_pipeline(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS, rite.pipeline)
+            bound = rite.pipeline
+        }
+        fns.cmd_push_constants(worker, rite.layout, raw.vk.VK_SHADER_STAGE_ALL, 0, 64, &push[0] as rawptr)
+        fns.cmd_draw(worker, record.count, 1, record.first, 0)
+    }
+    free(push)
 }

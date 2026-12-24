@@ -1,0 +1,247 @@
+package case_shadow
+
+// M5's shadow case: a red block over a grey floor, lit by one shadowing
+// sun. The same frame is recorded twice — once with the sun casting, once
+// without — and the pixel under the block must go from sunlit to shaded
+// while the open floor stays lit in both.
+
+import xud.gfx.core
+import xud.gfx.shapes.kit
+import xud.pass.scene
+import xud.pass.pipeline
+import xud.vk.raw
+import xud.vk.cmd
+import xud.vk.error
+import xud.vk.instance
+import xud.light
+import xud.material
+import xud.math
+import xud.load.png
+
+const SIDE: i64 = 128
+
+fn byte_at(pixels: []u8, index: usize) -> i64 {
+    return pixels[index] as i64
+}
+
+fn luma(pixels: []u8, col: i64, row: i64, width: i64) -> i64 {
+    at := ((row * width + col) * 4) as usize
+    return byte_at(pixels, at) + byte_at(pixels, at + 1) + byte_at(pixels, at + 2)
+}
+
+fn screen_col(vp: *math.Mat4, at: math.Vec3, side: i64) -> i64 {
+    clip := (*vp).project(at.point4())
+    return (((clip.x / clip.w + 1.0) / 2.0) * (side as f32)) as i64
+}
+
+fn screen_row(vp: *math.Mat4, at: math.Vec3, side: i64) -> i64 {
+    clip := (*vp).project(at.point4())
+    return (((clip.y / clip.w + 1.0) / 2.0) * (side as f32)) as i64
+}
+
+fn cull_pipe(mind: *pipeline.Builder, stage: *scene.Scene) -> pipeline.Rite {
+    set := makes(rawptr, 1)
+    set[0] = (*stage).layout_cull
+    made := match pipeline.bake_compute(mind, "cs/light_cull", set) {
+        Ok(rite) => rite,
+        Err(why) => panic("the cull would not bake"),
+    }
+    free(set)
+    return made
+}
+
+fn tone_pipe(mind: *pipeline.Builder, stage: *scene.Scene) -> pipeline.Rite {
+    sets := makes(rawptr, 1)
+    sets[0] = (*stage).layout_tone
+    flat := makes(pipeline.Attribute, 0)
+    shown := makes(u32, 1)
+    shown[0] = raw.vk.VK_FORMAT_B8G8R8A8_UNORM as u32
+    wish := pipeline.Recipe {
+        vs: "vs/fullscreen", fs: "fs/tonemap", stride: 0, rows: flat,
+        samples: raw.vk.VK_SAMPLE_COUNT_1_BIT as u32,
+        colours: shown, depth: raw.vk.VK_FORMAT_UNDEFINED as u32,
+        test: false, write: false, biased: false, blend: false, back_cull: false,
+        lines: false, push: 16, sets: sets,
+    }
+    made := match pipeline.bake(mind, &wish) {
+        Ok(rite) => rite,
+        Err(why) => panic("the tonemap would not bake"),
+    }
+    free(sets)
+    free(flat)
+    free(shown)
+    return made
+}
+
+fn shot_of(slot: *core.Gfx, stage: *scene.Scene, spun: *kit.Kit5, mind: *pipeline.Builder, target: *core.Target,
+           view_proj: math.Mat4, light_vp: math.Mat4, eye: math.Vec3, casts: bool) -> Result<[]u8, error.Error> {
+    scene.open_lane(stage, 0)
+    kit.open_frame_lit(spun, 0)
+    ground := material.pbr(math.Color { r: 0.5, g: 0.5, b: 0.5, a: 1.0 }, 0.0, 0.8)
+    block := material.pbr(math.Color { r: 0.8, g: 0.2, b: 0.2, a: 1.0 }, 0.1, 0.5)
+    ground_look := kit.tone_of(&ground)
+    block_look := kit.tone_of(&block)
+    kit.cube_lit(slot, spun, 0, math.vec3(0.0, 2.0, 0.0), 2.0, 2.0, 2.0, block_look)
+    kit.cube_lit(slot, spun, 0, math.vec3(0.0, -0.5, 0.0), 10.0, 1.0, 10.0, ground_look)
+    light.reset()
+    light.ambient(math.Color { r: 0.1, g: 0.12, b: 0.15, a: 1.0 }, 0.5)
+    light.directional(math.Color { r: 1.0, g: 0.95, b: 0.9, a: 1.0 }, 3.0, math.vec3(-0.35, -1.0, -0.2))
+    light.shadows(casts)
+    shine := match light.sun() {
+        Some(beam) => beam,
+        None => panic("the sun forgot to rise"),
+    }
+
+    row := makes(f32, scene.frame_words())
+    row[0] = shine.direction.x
+    row[1] = shine.direction.y
+    row[2] = shine.direction.z
+    if shine.casts_shadow {
+        row[3] = 1.0
+    }
+    row[4] = shine.color.r
+    row[5] = shine.color.g
+    row[6] = shine.color.b
+    row[7] = shine.gain
+    row[8] = light.ambient_tone().r
+    row[9] = light.ambient_tone().g
+    row[10] = light.ambient_tone().b
+    row[11] = light.ambient_gain()
+    row[12] = eye.x
+    row[13] = eye.y
+    row[14] = eye.z
+    for word in 0..16 {
+        row[16 + word] = light_vp.m[word]
+        row[32 + word] = light_vp.m[word]
+    }
+    row[48] = 30.0
+    row[49] = 60.0
+    row[50] = (SIDE as f32)
+    row[51] = (SIDE as f32)
+    rig := light.packed()
+    boxes := makes(f32, scene.bounds_words())
+    marks := makes(scene.Push, 3)
+    marks[0] = scene.write_frame(stage, 0, row)
+    marks[1] = scene.write_rig(stage, 0, rig)
+    marks[2] = scene.write_bounds(stage, 0, boxes)
+
+    pool := cmd.Pool { handle: 0 as rawptr, buffer: 0 as rawptr }
+    worker := cmd.begin_once(&slot.device, &pool)?
+    scene.land(slot, stage, worker, 0, marks)
+    kit.upload_lit(slot, spun, 0, worker)
+    for sheet_at in 0..(scene.SHEETS as usize) {
+        scene.begin_shadow(slot, stage, worker, sheet_at)
+        kit.cast_lit(slot, spun, 0, worker, light_vp)
+        scene.end_shadow(slot, stage, worker)
+    }
+    scene.let_shadow_read(slot, stage, worker)
+    pull := cull_pipe(mind, stage)
+    scene.cull(slot, stage, worker, pull.pipeline, pull.layout)
+    night := math.Color { r: 0.05, g: 0.07, b: 0.09, a: 1.0 }
+    scene.begin_main(slot, stage, worker, night)
+    wide := math.Frustum.open_all()
+    kit.paint_lit(slot, spun, 0, worker, view_proj, 0.1, 100.0, &wide)
+    scene.end_main(slot, stage, worker)
+    scene.begin_tone(slot, stage, worker, (*target).image.handle, (*target).view)
+    flat := tone_pipe(mind, stage)
+    fns := &slot.device.fns
+    fns.cmd_bind_pipeline(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS, flat.pipeline)
+    fns.cmd_bind_descriptor_sets(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS,
+        flat.layout, 0, 1, Some(&(*stage).set_tone as rawptr), 0, None)
+    grade := makes(f32, 4)
+    grade[0] = 1.0
+    grade[1] = 0.004
+    fns.cmd_push_constants(worker, flat.layout, raw.vk.VK_SHADER_STAGE_ALL, 0, 16, &grade[0] as rawptr)
+    fns.cmd_draw(worker, 3, 1, 0, 0)
+    free(grade)
+    scene.end_tone(slot, stage, worker, (*target).image.handle, false)
+    cmd.finish(&slot.device, &pool)?
+    cmd.submit_and_wait(&slot.device, worker)?
+    cmd.end(&slot.device, &pool)
+    free(row)
+    free(boxes)
+    free(marks)
+    return core.read(slot, target)
+}
+
+fn main() {
+    woken := match core.headless(true) {
+        Ok(inner) => inner,
+        Err(why) => panic("the renderer stayed asleep"),
+    }
+    slot := make(core.Gfx)
+    *slot = woken
+    target := match core.target(slot, SIDE as u32, SIDE as u32) {
+        Ok(one) => one,
+        Err(why) => panic("no frame to draw into"),
+    }
+    slot_target := make(core.Target)
+    *slot_target = target
+    mind := pipeline.open_builder(slot)
+    stage := match scene.born(slot, SIDE as u32, SIDE as u32, raw.vk.VK_SAMPLE_COUNT_1_BIT as u32, light.BUFFER_WORDS) {
+        Ok(rig) => rig,
+        Err(why) => panic("the frame graph would not form"),
+    }
+    spun := match kit.make_lit(slot, &stage) {
+        Ok(turns) => turns,
+        Err(why) => panic("the lit kit would not spin"),
+    }
+
+    eye := math.vec3(6.0, 5.0, 8.0)
+    view := math.Mat4.look_at(eye, math.vec3(0.0, 1.0, 0.0), math.vec3(0.0, 1.0, 0.0))
+    proj := math.Mat4.perspective(1.0472, 1.0, 0.1, 100.0)
+    view_proj := proj.mul(view)
+    light_view := math.Mat4.look_at(math.vec3(9.45, 27.0, 5.4), math.vec3(0.0, 0.0, 0.0), math.vec3(0.0, 0.0, -1.0))
+    light_proj := math.Mat4.ortho(-20.0, 20.0, -20.0, 20.0, 0.5, 80.0)
+    light_vp := light_proj.mul(light_view)
+
+    dark := match shot_of(slot, &stage, &spun, &mind, slot_target, view_proj, light_vp, eye, true) {
+        Ok(bits) => bits,
+        Err(why) => panic("the shadowed frame was refused"),
+    }
+    bright := match shot_of(slot, &stage, &spun, &mind, slot_target, view_proj, light_vp, eye, false) {
+        Ok(bits) => bits,
+        Err(why) => panic("the sunlit frame was refused"),
+    }
+
+    png.write_file("out/shadow_dark.png", SIDE as u32, SIDE as u32, dark)
+    png.write_file("out/shadow_bright.png", SIDE as u32, SIDE as u32, bright)
+
+    under_at := math.vec3(-0.7, 0.0, -0.4)
+    open_at := math.vec3(3.5, 0.0, -0.4)
+    under_col := screen_col(&view_proj, under_at, SIDE)
+    under_row := screen_row(&view_proj, under_at, SIDE)
+    open_col := screen_col(&view_proj, open_at, SIDE)
+    open_row := screen_row(&view_proj, open_at, SIDE)
+    assert(under_col > 4 && under_col < SIDE - 4 && under_row > 4 && under_row < SIDE - 4)
+    assert(open_col > 4 && open_col < SIDE - 4 && open_row > 4 && open_row < SIDE - 4)
+
+    shaded := luma(dark, under_col, under_row, SIDE)
+    open_floor := luma(dark, open_col, open_row, SIDE)
+    sunlit := luma(bright, under_col, under_row, SIDE)
+    open_sunlit := luma(bright, open_col, open_row, SIDE)
+    println("case_shadow: shaded={} open_floor={} sunlit={} open_sunlit={}", shaded, open_floor, sunlit, open_sunlit)
+
+    assert(sunlit > 240)
+    assert(shaded < sunlit - 60)
+    assert(open_floor > shaded + 60)
+    assert((open_sunlit - open_floor) * (open_sunlit - open_floor) < 90000)
+
+    block_col := screen_col(&view_proj, math.vec3(0.0, 2.4, 0.0), SIDE)
+    block_row := screen_row(&view_proj, math.vec3(0.0, 2.4, 0.0), SIDE)
+    red_on_blue := byte_at(bright, ((block_row * SIDE + block_col) * 4) as usize) as i64 -
+        byte_at(bright, (((block_row * SIDE + block_col) * 4) + 2) as usize)
+    assert(red_on_blue > 30)
+
+    free(dark)
+    free(bright)
+    kit.put_lit(slot, &spun)
+    scene.bury(slot, &stage)
+    pipeline.close_builder(&mind)
+    core.destroy_target(slot, slot_target)
+    free(slot_target)
+    assert(instance.validation_count() == 0)
+    core.close(slot)
+    free(slot)
+    println("case_shadow: green")
+}
