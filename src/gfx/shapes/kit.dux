@@ -88,11 +88,11 @@ fn room_for(slot: *Slot, bytes: u64, records: usize) -> bool {
 fn grow(gfx: *core.Gfx, kit: *Kit, turn: usize, bytes: u64, records: usize) {
     slot := &(*kit).slots[turn]
     want := (*slot).capacity
-    while want < (*slot).cursor + bytes {
+    for want < (*slot).cursor + bytes {
         want = want * 2
     }
     room := (*slot).room
-    while room < (*slot).drawn + records {
+    for room < (*slot).drawn + records {
         room = room * 2
     }
     if want != (*slot).capacity {
@@ -145,7 +145,7 @@ fn cube(gfx: *core.Gfx, kit: *Kit, turn: usize, at: math.Vec3, wide: f32, tall: 
     hy := tall * 0.5
     hz := deep * 0.5
     first := (slot.cursor / VERTEX_BYTES) as u32
-    faces: [f32, 108] = [
+    faces: [f32, 180] = [
         -hx, -hy, -hz,  0.0, 0.0,   hx, -hy, -hz,  1.0, 0.0,   hx, hy, -hz,  1.0, 1.0,
         -hx, -hy, -hz,  0.0, 0.0,   hx, hy, -hz,  1.0, 1.0,   -hx, hy, -hz,  0.0, 1.0,
         hx, -hy, -hz,  0.0, 0.0,   hx, -hy, hz,  1.0, 0.0,   hx, hy, hz,  1.0, 1.0,
@@ -199,7 +199,7 @@ fn upload(gfx: *core.Gfx, kit: *Kit, turn: usize, worker: rawptr) {
     if slot.cursor == 0 {
         return
     }
-    copy := raw.vk.VkBufferCopy { srcOffset: 0, dstOffset: 0, size: slot.cursor }
+    copy := raw.vk.VkBufferCopy { srcOffset: 0, dstOffset: 0, size: slot.cursor as c_ulong }
     fns.cmd_copy_buffer(worker, slot.staging.handle, slot.vertex.handle, 1, &copy as rawptr)
     to_vertex := raw.vk.VkMemoryBarrier2 {
         sType: raw.vk.VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,

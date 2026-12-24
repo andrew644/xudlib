@@ -1,0 +1,23 @@
+package main
+
+import xud.game
+import xud.shapes
+import xud.camera
+import xud.math
+
+fn main() {
+    g := game.start("xudlib: spinning cube")
+    defer g.close()
+
+    cam := camera.orbit(math.vec3(0.0, 1.0, 0.0), 6.0)
+
+    for !g.should_close() {
+        dt := g.frame_time()
+        cam.turn(0.6, dt)
+
+        g.begin_frame()
+        shapes.cube(math.vec3(0.0, 1.0, 0.0), 2.0, 2.0, 2.0, math.GOLD)
+        shapes.grid(100.0, 10.0)
+        g.end_frame(cam)
+    }
+}

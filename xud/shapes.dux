@@ -4,16 +4,16 @@ import xud.gfx.core
 import xud.gfx.shapes.kit
 import xud.math
 
-global hold: [rawptr, 3] = [0 # 3]
+global hold: [u64, 3] = [0 # 3]
 
 fn bind(gfx: *core.Gfx, kit: *kit.Kit, turn: usize) {
-    hold[0] = gfx as rawptr
-    hold[1] = kit as rawptr
-    hold[2] = turn as rawptr
+    hold[0] = gfx as u64
+    hold[1] = kit as u64
+    hold[2] = turn as u64
 }
 
 fn bound() -> bool {
-    return hold[0] != 0 as rawptr
+    return hold[0] != 0
 }
 
 fn cube(at: math.Vec3, wide: f32, tall: f32, deep: f32, tone: math.Color) {
