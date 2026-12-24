@@ -69,6 +69,12 @@ duxc run tests/render/case_wheel.dux
 step "the windowed resize"
 duxc run tests/render/case_resize.dux
 
+step "the anchor runs"
+duxc build examples/anchor.dux -o out/anchor 2>/dev/null || duxc build examples/anchor.dux
+XUD_HIDDEN=1 XUD_FRAMES=40 out/anchor > out/anchor.log 2>&1 || { cat out/anchor.log; exit 1; }
+grep -q "leaked" out/anchor.log && { echo "anchor leaked"; cat out/anchor.log; exit 1; }
+grep -q "inside an active render pass" out/anchor.log && { echo "anchor drew inside the pass"; exit 1; }
+
 step "the window example builds"
 mkdir -p out
 duxc build examples/hello_window.dux -o out/hello_window
