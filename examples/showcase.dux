@@ -143,9 +143,9 @@ fn paint(stage: *Stage, see: *display.Shown, cam: *camera.Camera, t: f32) {
     far := (*cam).far
 
     light.reset()
-    light.ambient(math.Color { r: 0.1, g: 0.12, b: 0.15, a: 1.0 }, 0.55)
-    sun_dir := math.vec3(-0.35, -1.0, -0.2).normalized()
-    light.directional(math.Color { r: 1.0, g: 0.95, b: 0.9, a: 1.0 }, 3.0, sun_dir)
+    light.ambient(math.Color { r: 0.1, g: 0.12, b: 0.15, a: 1.0 }, 0.9)
+    sun_dir := math.vec3(-0.55, -0.62, -0.35).normalized()
+    light.directional(math.Color { r: 1.0, g: 0.95, b: 0.9, a: 1.0 }, 2.6, sun_dir)
     light.shadows((*stage).casts)
     orange := math.vec3(math.cos(t * 1.1) * 4.5, 1.7, math.sin(t * 1.1) * 4.5)
     light.point(math.Color { r: 1.0, g: 0.62, b: 0.3, a: 1.0 }, 30.0, orange, 8.0)
@@ -262,7 +262,7 @@ fn paint(stage: *Stage, see: *display.Shown, cam: *camera.Camera, t: f32) {
     fns.cmd_bind_descriptor_sets(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS,
         (*stage).tone.layout, 0, 1, Some(&(*rig).set_tone as rawptr), 0, None)
     grade := makes(f32, 4)
-    grade[0] = 1.0
+    grade[0] = 0.85
     grade[1] = 0.004
     fns.cmd_push_constants(worker, (*stage).tone.layout, raw.vk.VK_SHADER_STAGE_ALL, 0, 16, &grade[0] as rawptr)
     fns.cmd_draw(worker, 3, 1, 0, 0)
@@ -354,10 +354,10 @@ fn main() {
             cam.turn(-1.6, dt)
         }
         if input.down(input.UP) {
-            cam.tilt(0.9 * dt)
+            cam.tilt(-0.9 * dt)
         }
         if input.down(input.DOWN) {
-            cam.tilt(-0.9 * dt)
+            cam.tilt(0.9 * dt)
         }
         scrolled := input.scrolled_y()
         if scrolled != 0.0 {

@@ -56,7 +56,7 @@ void main() {
     if (ndl > 0.0) {
         float shade = xud_shadow(world, n, sun_dir, view_depth);
         light += xud_brdf_one(n, v, -sun_dir, albedo, metal, rough,
-                              frame.sun_colour.rgb * frame.sun_colour.w * shade * ndl);
+                              frame.sun_colour.rgb * frame.sun_colour.w * shade);
     }
 
     vec2 tile_uv = gl_FragCoord.xy / vec2(frame.splits.z, frame.splits.w);

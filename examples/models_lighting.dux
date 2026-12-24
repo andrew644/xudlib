@@ -140,7 +140,7 @@ fn paint(stage: *Stage, see: *display.Shown, yaw: f32, wide: f32, tall: f32) {
 
     light.reset()
     light.ambient(math.Color { r: 0.1, g: 0.12, b: 0.15, a: 1.0 }, 0.6)
-    sun_dir := math.vec3(-0.35, -1.0, -0.2).normalized()
+    sun_dir := math.vec3(-0.55, -0.62, -0.35).normalized()
     light.directional(math.Color { r: 1.0, g: 0.95, b: 0.9, a: 1.0 }, 3.0, sun_dir)
     light.shadows(true)
     lamp := math.vec3(math.cos(yaw * 2.4) * 4.5, 1.7, math.sin(yaw * 2.4) * 4.5)

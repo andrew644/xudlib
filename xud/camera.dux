@@ -112,7 +112,7 @@ fn orbit(target: math.Vec3, distance: f32) -> Camera {
     made := Camera {
         position: target,
         yaw: 0.7,
-        pitch: 0.35,
+        pitch: -0.35,
         fov_y: math.radians(60.0),
         aspect: 1.0,
         near: 0.05,
