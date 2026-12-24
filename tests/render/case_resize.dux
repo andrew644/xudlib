@@ -1,0 +1,110 @@
+package case_resize
+
+import xud.gfx
+import xud.platform.glfw
+import xud.vk.error
+import xud.vk.instance
+
+fn stale(why: error.Error) -> bool {
+    return match why {
+        error.Error::OutOfDate => true,
+        error.Error::Suboptimal => true,
+        error.Error::SurfaceUnavailable => true,
+        _ => false,
+    }
+}
+
+fn one_round(renderer: *gfx.Renderer, board: *gfx.Screen, gear: *gfx.Fixture) -> bool {
+    opened := gfx.show(renderer, board)
+    see := match opened {
+        Ok(see) => see,
+        Err(why) => panic("the frame never began"),
+    }
+    held := gfx.grab(renderer, board, &see)
+    match held {
+        Ok(_) => {},
+        Err(why) => {
+            if stale(why) {
+                match gfx.skip(renderer, board, &see) {
+                    Ok(_) => {},
+                    Err(deeper) => panic("the frame would not retire"),
+                }
+                return false
+            }
+            panic("no image to draw on")
+        },
+    }
+    match gfx.paint(renderer, gear, &see) {
+        Ok(_) => {},
+        Err(why) => panic("the paint was refused"),
+    }
+    gone := gfx.present(renderer, board, &see)
+    match gone {
+        Ok(_) => {},
+        Err(why) => {
+            if stale(why) {
+                return false
+            }
+            panic("the present was refused")
+        },
+    }
+    return true
+}
+
+fn rounds(renderer: *gfx.Renderer, board: *gfx.Screen, gear: *gfx.Fixture, count: u64) -> u64 {
+    drawn: u64 = 0
+    for turn in 0..count {
+        if one_round(renderer, board, gear) {
+            drawn = drawn + 1
+        }
+    }
+    return drawn
+}
+
+fn main() {
+    win := glfw.blank()
+    if !glfw.reach(c"case resize", 320, 200, false, &win) {
+        println("case_resize wants a display, and this box has none")
+        return
+    }
+    requests := match glfw.extensions() {
+        Ok(list) => list,
+        Err(why) => panic("glfw named no instance extensions"),
+    }
+    renderer := match gfx.wake(true, &requests, Some((&glfw.presents) as instance.Presents)) {
+        Ok(made) => made,
+        Err(why) => panic("no device shows this window"),
+    }
+    surf := match glfw.surface(gfx.instance_handle(&renderer), &win) {
+        Ok(at) => at,
+        Err(why) => panic("the window offers no surface"),
+    }
+    glfw.refresh(&win)
+    board := match gfx.screen(&renderer, surf, win.width, win.height, false) {
+        Ok(made) => made,
+        Err(why) => panic("no swapchain for this window"),
+    }
+    gear := match gfx.screen_fixture(&renderer, &board) {
+        Ok(made) => made,
+        Err(why) => panic("no fixture to draw"),
+    }
+    before := rounds(&renderer, &board, &gear, 3)
+    glfw.resize(&win, 500, 300)
+    glfw.pump()
+    glfw.refresh(&win)
+    assert(gfx.resized(&renderer, &board, 500, 300))
+    match gfx.resize(&renderer, &board, 500, 300) {
+        Ok(_) => {},
+        Err(why) => panic("the swapchain refused to be remade"),
+    }
+    assert(!gfx.resized(&renderer, &board, 500, 300))
+    after := rounds(&renderer, &board, &gear, 3)
+    gfx.wait_idle(&renderer)
+    gfx.destroy_fixture(&renderer, &gear)
+    gfx.destroy_screen(&renderer, &board)
+    gfx.drop_surface(&renderer, surf)
+    gfx.destroy(&renderer)
+    glfw.close(&win)
+    assert(gfx.validation_messages(&renderer) == 0)
+    println($"case_resize: drawn={before}+{after} remade=1")
+}

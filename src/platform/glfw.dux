@@ -187,6 +187,10 @@ fn refresh(made: *Window) {
     (*made).height = height as u32
 }
 
+fn resize(made: *Window, width: u32, height: u32) {
+    glfw_raw.glfw3.glfwSetWindowSize(Some((*made).handle), width as c_int, height as c_int)
+}
+
 fn title(made: *Window, text: Option<*c_char>) {
     glfw_raw.glfw3.glfwSetWindowTitle(Some((*made).handle), text)
 }

@@ -8,8 +8,9 @@
 #   tools/layout_gate.sh ring 1: xud/math's bytes against the same C structs
 #
 # Ring 3: the headless frame — one device, one offscreen target, one draw,
-# one readback to a PNG the assertions and eyes both check; and the wheel —
-# the same frame loop the window runs, spun headless for seven rounds.
+# one readback to a PNG the assertions and eyes both check; the wheel —
+# the same frame loop the window runs, spun headless for seven rounds; and
+# the windowed resize, which skips itself politely when the box has no display.
 #
 # Ring 4 runs second because it costs no compile: it reads the source against
 # docs/api/ rather than building anything (R4, design/13a §13.1).
@@ -61,6 +62,9 @@ duxc run tests/render/case_triangle.dux
 
 step "the headless wheel"
 duxc run tests/render/case_wheel.dux
+
+step "the windowed resize"
+duxc run tests/render/case_resize.dux
 
 step "the window example builds"
 mkdir -p out
