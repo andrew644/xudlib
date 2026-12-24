@@ -1,0 +1,19 @@
+package main
+
+import xud.vk.raw
+
+fn main() {
+    grip := raw.vk.VkVertexInputBindingDescription {
+        binding: 0, stride: 20, inputRate: 0,
+    }
+    state := raw.vk.VkPipelineVertexInputStateCreateInfo {
+        sType: 0,
+        pNext: 0 as rawptr,
+        flags: 0,
+        vertexBindingDescriptionCount: 1,
+        pVertexBindingDescriptions: &grip as rawptr,
+        vertexAttributeDescriptionCount: 0,
+        pVertexAttributeDescriptions: None,
+    }
+    println($"{state.vertexBindingDescriptionCount}")
+}

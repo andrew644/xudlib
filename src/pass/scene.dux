@@ -1,0 +1,575 @@
+package xud.pass.scene
+
+// `src/pass/scene`. The images and buffers one lit frame owns, and the
+// recorders that open and close each pass over them: the sun's two
+// cascade sheets, the clustered cull, the HDR main pass with its resolve,
+// and the tonemap that writes the image shown. The order is the frame
+// graph's, not a caller's choice — this module is where shadow → cull →
+// main → tonemap stops being a diagram and becomes commands.
+
+import xud.gfx.core
+import xud.math
+import xud.vk.device
+import xud.vk.raw
+import xud.vk.error
+import xud.vk.alloc
+import xud.vk.desc
+import xud.vk.cmd
+
+const SHEETS: u32 = 2
+const SHADOW_SIDE: u32 = 2048
+const TILE_X: usize = 16
+const TILE_Y: usize = 9
+const SLICES: usize = 4
+const CLUSTERS: usize = TILE_X * TILE_Y * SLICES
+const PER_CLUSTER: usize = 17
+const FRAME_WORDS: usize = 148
+const BOUNDS_WORDS: usize = CLUSTERS * 8
+const GRID_BYTES: usize = CLUSTERS * PER_CLUSTER * 4
+const HOST_CACHED: u32 = 0x6
+const WHOLE: c_ulong = 18446744073709551615
+
+struct Staging {
+    block: alloc.Buffer,
+    mapped: rawptr,
+    cursor: u64,
+}
+
+struct Scene {
+    width: u32,
+    height: u32,
+    samples: u32,
+    hdr_msaa: alloc.Image,
+    hdr_msaa_view: rawptr,
+    hdr: alloc.Image,
+    hdr_view: rawptr,
+    depth: alloc.Image,
+    depth_view: rawptr,
+    shadow: alloc.Image,
+    shadow_sheets: []rawptr,
+    shadow_all: rawptr,
+    shadow_sampler: rawptr,
+    hdr_sampler: rawptr,
+    frame_row: alloc.Buffer,
+    rig: alloc.Buffer,
+    bounds: alloc.Buffer,
+    grid: alloc.Buffer,
+    layout_scene: rawptr,
+    layout_cull: rawptr,
+    layout_tone: rawptr,
+    pool: desc.Pool,
+    set_scene: rawptr,
+    set_cull: rawptr,
+    set_tone: rawptr,
+    stagings: []Staging,
+    rig_words: usize,
+}
+
+private fn hdr_format() -> c_uint {
+    return raw.vk.VK_FORMAT_B10G11R11_UFLOAT_PACK32
+}
+
+private fn depth_format() -> c_uint {
+    return raw.vk.VK_FORMAT_D32_SFLOAT
+}
+
+private fn make_staging(born: *device.Device, bytes: u64) -> Result<Staging, error.Error> {
+    block := alloc.create_buffer(born, bytes, raw.vk.VK_BUFFER_USAGE_TRANSFER_SRC_BIT as c_uint, HOST_CACHED)?
+    room: rawptr = 0 as rawptr
+    error.check(born.fns.map_memory(born.handle, block.chunk.memory, 0, WHOLE, 0, &room), "vkMapMemory")?
+    return Ok(Staging { block: block, mapped: room, cursor: 0 })
+}
+
+fn staging_room(rig_words: usize) -> u64 {
+    return (FRAME_WORDS * 4 + BOUNDS_WORDS * 4 + rig_words * 4) as u64
+}
+
+fn born(gfx: *core.Gfx, width: u32, height: u32, samples: u32, rig_words: usize) -> Result<Scene, error.Error> {
+        fns := &gfx.device.fns
+    msaa_usage: u32 = (raw.vk.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT as u32) | (raw.vk.VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT as u32)
+    hdr_msaa := alloc.create_image_sampled(&gfx.device, width, height, hdr_format(), raw.vk.VK_IMAGE_TILING_OPTIMAL, msaa_usage as c_uint, samples as c_uint)?
+    hdr_msaa_view := alloc.view_of(&gfx.device, hdr_msaa.handle, hdr_format(), raw.vk.VK_IMAGE_ASPECT_COLOR_BIT)?
+    hdr_usage: u32 = (raw.vk.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT as u32) | (raw.vk.VK_IMAGE_USAGE_SAMPLED_BIT as u32)
+    hdr := alloc.create_image_sampled(&gfx.device, width, height, hdr_format(), raw.vk.VK_IMAGE_TILING_OPTIMAL, hdr_usage as c_uint, raw.vk.VK_SAMPLE_COUNT_1_BIT)?
+    hdr_view := alloc.view_of(&gfx.device, hdr.handle, hdr_format(), raw.vk.VK_IMAGE_ASPECT_COLOR_BIT)?
+    depth_usage: c_uint = raw.vk.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT as c_uint
+    depth := alloc.create_image_sampled(&gfx.device, width, height, depth_format(), raw.vk.VK_IMAGE_TILING_OPTIMAL, depth_usage, samples as c_uint)?
+    depth_view := alloc.view_of(&gfx.device, depth.handle, depth_format(), raw.vk.VK_IMAGE_ASPECT_DEPTH_BIT)?
+    shadow_usage: u32 = (raw.vk.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT as u32) | (raw.vk.VK_IMAGE_USAGE_SAMPLED_BIT as u32)
+    shadow := alloc.layered_image(&gfx.device, SHADOW_SIDE, SHADOW_SIDE, depth_format(),
+        raw.vk.VK_IMAGE_TILING_OPTIMAL, shadow_usage as c_uint, raw.vk.VK_SAMPLE_COUNT_1_BIT, SHEETS, 1)?
+    sheets := makes(rawptr, SHEETS as usize)
+    for sheet in 0..(SHEETS as usize) {
+        sheets[sheet] = alloc.sheet_of(&gfx.device, shadow.handle, depth_format(),
+            raw.vk.VK_IMAGE_ASPECT_DEPTH_BIT, sheet as u32, 1)?
+    }
+    shadow_all := alloc.sheet_of(&gfx.device, shadow.handle, depth_format(),
+        raw.vk.VK_IMAGE_ASPECT_DEPTH_BIT, 0, SHEETS)?
+    shadow_sampler := desc.make_sampler(&gfx.device, false, true, None)?
+    hdr_sampler := desc.make_sampler(&gfx.device, false, true, None)?
+
+    uniform_use: c_uint = raw.vk.VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT as c_uint
+    frame_row := alloc.create_buffer(&gfx.device, (FRAME_WORDS * 4) as u64, ((uniform_use as u32) | (raw.vk.VK_BUFFER_USAGE_TRANSFER_DST_BIT as u32)) as c_uint, 0x1)?
+    storage_use: c_uint = raw.vk.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT as c_uint
+    copy_use: u32 = (raw.vk.VK_BUFFER_USAGE_TRANSFER_DST_BIT as u32) | (storage_use as u32)
+    rig := alloc.create_buffer(&gfx.device, (rig_words * 4) as u64, copy_use as c_uint, 0x1)?
+    bounds := alloc.create_buffer(&gfx.device, (BOUNDS_WORDS * 4) as u64, copy_use as c_uint, 0x1)?
+    grid := alloc.create_buffer(&gfx.device, (GRID_BYTES as u64), storage_use, 0x1)?
+
+    rows := makes(desc.Binding, 4)
+    rows[0] = desc.Binding { slot: 0, kind: raw.vk.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, stage: raw.vk.VK_SHADER_STAGE_ALL }
+    rows[1] = desc.Binding { slot: 1, kind: raw.vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT }
+    rows[2] = desc.Binding { slot: 2, kind: raw.vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT }
+    rows[3] = desc.Binding { slot: 3, kind: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT }
+    layout_scene := desc.make_layout(&gfx.device, rows)?
+    free(rows)
+    rows2 := makes(desc.Binding, 4)
+    rows2[0] = desc.Binding { slot: 0, kind: raw.vk.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, stage: raw.vk.VK_SHADER_STAGE_COMPUTE_BIT }
+    rows2[1] = desc.Binding { slot: 1, kind: raw.vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, stage: raw.vk.VK_SHADER_STAGE_COMPUTE_BIT }
+    rows2[2] = desc.Binding { slot: 2, kind: raw.vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, stage: raw.vk.VK_SHADER_STAGE_COMPUTE_BIT }
+    rows2[3] = desc.Binding { slot: 4, kind: raw.vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, stage: raw.vk.VK_SHADER_STAGE_COMPUTE_BIT }
+    layout_cull := desc.make_layout(&gfx.device, rows2)?
+    free(rows2)
+    rows3 := makes(desc.Binding, 1)
+    defer free(rows3)
+    rows3[0] = desc.Binding { slot: 0, kind: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT }
+    layout_tone := desc.make_layout(&gfx.device, rows3)?
+    sizes := makes(raw.vk.VkDescriptorPoolSize, 3)
+    defer free(sizes)
+    sizes[0] = raw.vk.VkDescriptorPoolSize { type_: raw.vk.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, descriptorCount: 2 }
+    sizes[1] = raw.vk.VkDescriptorPoolSize { type_: raw.vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, descriptorCount: 5 }
+    sizes[2] = raw.vk.VkDescriptorPoolSize { type_: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, descriptorCount: 2 }
+    pool := desc.make_pool(&gfx.device, sizes, 3)?
+    set_scene := desc.take(&gfx.device, &pool, layout_scene)?
+    set_cull := desc.take(&gfx.device, &pool, layout_cull)?
+    set_tone := desc.take(&gfx.device, &pool, layout_tone)?
+    desc.give_buffer(&gfx.device, set_scene, 0, raw.vk.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, frame_row.handle, (FRAME_WORDS * 4) as u64)
+    desc.give_buffer(&gfx.device, set_scene, 1, raw.vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, rig.handle, (rig_words * 4) as u64)
+    desc.give_buffer(&gfx.device, set_scene, 2, raw.vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, grid.handle, (GRID_BYTES as u64))
+    desc.give_face(&gfx.device, set_scene, 3, raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        shadow_all, shadow_sampler, raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+    desc.give_buffer(&gfx.device, set_cull, 0, raw.vk.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, frame_row.handle, (FRAME_WORDS * 4) as u64)
+    desc.give_buffer(&gfx.device, set_cull, 1, raw.vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, rig.handle, (rig_words * 4) as u64)
+    desc.give_buffer(&gfx.device, set_cull, 2, raw.vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, grid.handle, (GRID_BYTES as u64))
+    desc.give_buffer(&gfx.device, set_cull, 4, raw.vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, bounds.handle, (BOUNDS_WORDS * 4) as u64)
+    desc.give_face(&gfx.device, set_tone, 0, raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        hdr_view, hdr_sampler, raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+
+    places := makes(Staging, 3)
+    for lane in 0..3 {
+        made_lane := make_staging(&gfx.device, staging_room(rig_words))?
+        places[lane] = made_lane
+    }
+
+    return Ok(Scene {
+        width: width, height: height, samples: samples,
+        hdr_msaa: hdr_msaa, hdr_msaa_view: hdr_msaa_view,
+        hdr: hdr, hdr_view: hdr_view,
+        depth: depth, depth_view: depth_view,
+        shadow: shadow, shadow_sheets: sheets, shadow_all: shadow_all,
+        shadow_sampler: shadow_sampler, hdr_sampler: hdr_sampler,
+        frame_row: frame_row, rig: rig, bounds: bounds, grid: grid,
+        layout_scene: layout_scene, layout_cull: layout_cull, layout_tone: layout_tone,
+        pool: pool, set_scene: set_scene, set_cull: set_cull, set_tone: set_tone,
+        stagings: places, rig_words: rig_words,
+    })
+}
+
+fn bury(gfx: *core.Gfx, scene: *Scene) {
+    fns := &gfx.device.fns
+    for lane in 0..3 {
+        staging := &(*scene).stagings[lane]
+        fns.unmap_memory(gfx.device.handle, (*staging).block.chunk.memory)
+        alloc.destroy_buffer(&gfx.device, &(*staging).block)
+    }
+    free((*scene).stagings)
+    desc.destroy_pool(&gfx.device, &(*scene).pool)
+    desc.destroy_sampler(&gfx.device, &(*scene).shadow_sampler)
+    desc.destroy_sampler(&gfx.device, &(*scene).hdr_sampler)
+    fns.destroy_descriptor_set_layout(gfx.device.handle, (*scene).layout_scene, None)
+    fns.destroy_descriptor_set_layout(gfx.device.handle, (*scene).layout_cull, None)
+    fns.destroy_descriptor_set_layout(gfx.device.handle, (*scene).layout_tone, None)
+    alloc.destroy_buffer(&gfx.device, &(*scene).frame_row)
+    alloc.destroy_buffer(&gfx.device, &(*scene).rig)
+    alloc.destroy_buffer(&gfx.device, &(*scene).bounds)
+    alloc.destroy_buffer(&gfx.device, &(*scene).grid)
+    for sheet in 0..(SHEETS as usize) {
+        fns.destroy_image_view(gfx.device.handle, (*scene).shadow_sheets[sheet], None)
+    }
+    fns.destroy_image_view(gfx.device.handle, (*scene).shadow_all, None)
+    free((*scene).shadow_sheets)
+    alloc.destroy_image(&gfx.device, &(*scene).shadow)
+    fns.destroy_image_view(gfx.device.handle, (*scene).depth_view, None)
+    alloc.destroy_image(&gfx.device, &(*scene).depth)
+    fns.destroy_image_view(gfx.device.handle, (*scene).hdr_view, None)
+    alloc.destroy_image(&gfx.device, &(*scene).hdr)
+    fns.destroy_image_view(gfx.device.handle, (*scene).hdr_msaa_view, None)
+    alloc.destroy_image(&gfx.device, &(*scene).hdr_msaa)
+}
+
+private fn poke(at: rawptr, index: usize, value: f32) {
+    room := at as *f32
+    *(room.offset(index as i64)) = value
+}
+
+private fn spill(staging: *Staging, words: []f32) -> (u64, u64) {
+    at := (*staging).cursor
+    for word in 0..words.len() {
+        poke((*staging).mapped, (at / 4) as usize + word, words[word])
+    }
+    (*staging).cursor = at + (words.len() * 4) as u64
+    return (at, (words.len() * 4) as u64)
+}
+
+fn open_lane(scene: *Scene, lane: i64) {
+    (*scene).stagings[lane].cursor = 0
+}
+
+struct Push {
+    at: u64,
+    bytes: u64,
+    mark: u32,
+}
+
+fn write_frame(scene: *Scene, lane: i64, row: []f32) -> Push {
+    staging := &(*scene).stagings[lane]
+    pair := spill(staging, row)
+    return Push { at: pair.0, bytes: pair.1, mark: 0 }
+}
+
+fn write_rig(scene: *Scene, lane: i64, row: []f32) -> Push {
+    staging := &(*scene).stagings[lane]
+    pair := spill(staging, row)
+    return Push { at: pair.0, bytes: pair.1, mark: 1 }
+}
+
+fn write_bounds(scene: *Scene, lane: i64, row: []f32) -> Push {
+    staging := &(*scene).stagings[lane]
+    pair := spill(staging, row)
+    return Push { at: pair.0, bytes: pair.1, mark: 2 }
+}
+
+fn land(gfx: *core.Gfx, scene: *Scene, worker: rawptr, lane: i64, rows: []Push) {
+    fns := &gfx.device.fns
+    staging := &(*scene).stagings[lane]
+    for at in 0..rows.len() {
+        block := (*scene).frame_row.handle
+        if rows[at].mark == 1 {
+            block = (*scene).rig.handle
+        }
+        if rows[at].mark == 2 {
+            block = (*scene).bounds.handle
+        }
+        copy := raw.vk.VkBufferCopy {
+            srcOffset: rows[at].at as c_ulong,
+            dstOffset: 0,
+            size: rows[at].bytes as c_ulong,
+        }
+        fns.cmd_copy_buffer(worker, (*staging).block.handle, block, 1, &copy as rawptr)
+    }
+    let_words := raw.vk.VkMemoryBarrier2 {
+        sType: raw.vk.VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+        pNext: 0 as rawptr,
+        srcStageMask: raw.vk.VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+        srcAccessMask: raw.vk.VK_ACCESS_2_TRANSFER_WRITE_BIT,
+        dstStageMask: (raw.vk.VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT as u64 | raw.vk.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT as u64) as c_ulong,
+        dstAccessMask: (raw.vk.VK_ACCESS_2_SHADER_READ_BIT as u64 | raw.vk.VK_ACCESS_2_UNIFORM_READ_BIT as u64) as c_ulong,
+    }
+    dependence := raw.vk.VkDependencyInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        pNext: 0 as rawptr,
+        dependencyFlags: 0,
+        memoryBarrierCount: 1, pMemoryBarriers: Some(&let_words as rawptr),
+        bufferMemoryBarrierCount: 0, pBufferMemoryBarriers: None,
+        imageMemoryBarrierCount: 0, pImageMemoryBarriers: None,
+    }
+    fns.cmd_pipeline_barrier2(worker, Some(&dependence as rawptr))
+}
+
+private fn let_face(gfx: *core.Gfx, worker: rawptr, image: rawptr, aspect: c_uint, sheets: u32,
+                    from: c_uint, to: c_uint,
+                    src_stage: c_ulong, src_access: c_ulong,
+                    dst_stage: c_ulong, dst_access: c_ulong) {
+    face := raw.vk.VkImageMemoryBarrier2 {
+        sType: raw.vk.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+        pNext: 0 as rawptr,
+        srcStageMask: src_stage,
+        srcAccessMask: src_access,
+        dstStageMask: dst_stage,
+        dstAccessMask: dst_access,
+        oldLayout: from,
+        newLayout: to,
+        srcQueueFamilyIndex: 0xFFFFFFFF,
+        dstQueueFamilyIndex: 0xFFFFFFFF,
+        image: image,
+        subresourceRange: raw.vk.VkImageSubresourceRange {
+            aspectMask: aspect,
+            baseMipLevel: 0,
+            levelCount: 1,
+            baseArrayLayer: 0,
+            layerCount: sheets,
+        },
+    }
+    dependence := raw.vk.VkDependencyInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        pNext: 0 as rawptr,
+        dependencyFlags: 0,
+        memoryBarrierCount: 0, pMemoryBarriers: None,
+        bufferMemoryBarrierCount: 0, pBufferMemoryBarriers: None,
+        imageMemoryBarrierCount: 1, pImageMemoryBarriers: Some(&face as rawptr),
+    }
+    gfx.device.fns.cmd_pipeline_barrier2(worker, Some(&dependence as rawptr))
+}
+
+private fn aim(gfx: *core.Gfx, worker: rawptr, width: u32, height: u32) {
+    viewport := raw.vk.VkViewport {
+        x: 0.0, y: 0.0,
+        width: width as f32, height: height as f32,
+        minDepth: 0.0, maxDepth: 1.0,
+    }
+    scissor := raw.vk.VkRect2D {
+        offset: raw.vk.VkOffset2D { x: 0, y: 0 },
+        extent: raw.vk.VkExtent2D { width: width, height: height },
+    }
+    gfx.device.fns.cmd_set_viewport(worker, 0, 1, Some(&viewport as rawptr))
+    gfx.device.fns.cmd_set_scissor(worker, 0, 1, Some(&scissor as rawptr))
+}
+
+private fn clear_word(at: rawptr, index: usize, value: f32) {
+    room := at as *f32
+    *(room.offset(index as i64)) = value
+}
+
+fn begin_shadow(gfx: *core.Gfx, scene: *Scene, worker: rawptr, sheet: i64) {
+    if sheet == 0 {
+        let_face(gfx, worker, (*scene).shadow.handle, raw.vk.VK_IMAGE_ASPECT_DEPTH_BIT, SHEETS,
+            raw.vk.VK_IMAGE_LAYOUT_UNDEFINED, raw.vk.VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+            raw.vk.VK_PIPELINE_STAGE_2_NONE, raw.vk.VK_ACCESS_2_NONE,
+            raw.vk.VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT,
+            raw.vk.VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT)
+    }
+    wipe := raw.vk.VkClearValue { __dux_bytes: [0, 0, 0, 0] }
+    clear_word(&wipe as rawptr, 0, 1.0)
+    attachment := raw.vk.VkRenderingAttachmentInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+        pNext: 0 as rawptr,
+        imageView: (*scene).shadow_sheets[sheet],
+        imageLayout: raw.vk.VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+        resolveMode: raw.vk.VK_RESOLVE_MODE_NONE,
+        resolveImageView: 0 as rawptr,
+        resolveImageLayout: raw.vk.VK_IMAGE_LAYOUT_GENERAL,
+        loadOp: raw.vk.VK_ATTACHMENT_LOAD_OP_CLEAR,
+        storeOp: raw.vk.VK_ATTACHMENT_STORE_OP_STORE,
+        clearValue: wipe,
+    }
+    scene_box := raw.vk.VkRenderingInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_RENDERING_INFO,
+        pNext: 0 as rawptr,
+        flags: 0,
+        renderArea: raw.vk.VkRect2D {
+            offset: raw.vk.VkOffset2D { x: 0, y: 0 },
+            extent: raw.vk.VkExtent2D { width: SHADOW_SIDE, height: SHADOW_SIDE },
+        },
+        layerCount: 1,
+        viewMask: 0,
+        colorAttachmentCount: 0,
+        pColorAttachments: None,
+        pDepthAttachment: Some(&attachment as rawptr),
+        pStencilAttachment: None,
+    }
+    gfx.device.fns.cmd_begin_rendering(worker, Some(&scene_box as rawptr))
+    aim(gfx, worker, SHADOW_SIDE, SHADOW_SIDE)
+}
+
+fn end_shadow(gfx: *core.Gfx, scene: *Scene, worker: rawptr) {
+    gfx.device.fns.cmd_end_rendering(worker)
+}
+
+fn let_shadow_read(gfx: *core.Gfx, scene: *Scene, worker: rawptr) {
+    let_face(gfx, worker, (*scene).shadow.handle, raw.vk.VK_IMAGE_ASPECT_DEPTH_BIT, SHEETS,
+        raw.vk.VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+        raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        raw.vk.VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+        raw.vk.VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+        raw.vk.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+        raw.vk.VK_ACCESS_2_SHADER_READ_BIT)
+}
+
+fn begin_main(gfx: *core.Gfx, scene: *Scene, worker: rawptr, tone: math.Color) {
+    let_face(gfx, worker, (*scene).hdr_msaa.handle, raw.vk.VK_IMAGE_ASPECT_COLOR_BIT, 1,
+        raw.vk.VK_IMAGE_LAYOUT_UNDEFINED, raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        raw.vk.VK_PIPELINE_STAGE_2_NONE, raw.vk.VK_ACCESS_2_NONE,
+        raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        raw.vk.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT)
+    let_face(gfx, worker, (*scene).hdr.handle, raw.vk.VK_IMAGE_ASPECT_COLOR_BIT, 1,
+        raw.vk.VK_IMAGE_LAYOUT_UNDEFINED, raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        raw.vk.VK_PIPELINE_STAGE_2_NONE, raw.vk.VK_ACCESS_2_NONE,
+        raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        raw.vk.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT)
+    let_face(gfx, worker, (*scene).depth.handle, raw.vk.VK_IMAGE_ASPECT_DEPTH_BIT, 1,
+        raw.vk.VK_IMAGE_LAYOUT_UNDEFINED, raw.vk.VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+        raw.vk.VK_PIPELINE_STAGE_2_NONE, raw.vk.VK_ACCESS_2_NONE,
+        raw.vk.VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT,
+        raw.vk.VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT)
+    wipe := raw.vk.VkClearValue { __dux_bytes: [0, 0, 0, 0] }
+    clear_word(&wipe as rawptr, 0, tone.r)
+    clear_word(&wipe as rawptr, 1, tone.g)
+    clear_word(&wipe as rawptr, 2, tone.b)
+    clear_word(&wipe as rawptr, 3, tone.a)
+    depth_wipe := raw.vk.VkClearValue { __dux_bytes: [0, 0, 0, 0] }
+    clear_word(&depth_wipe as rawptr, 0, 1.0)
+    attachment := raw.vk.VkRenderingAttachmentInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+        pNext: 0 as rawptr,
+        imageView: (*scene).hdr_msaa_view,
+        imageLayout: raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        resolveMode: raw.vk.VK_RESOLVE_MODE_AVERAGE_BIT,
+        resolveImageView: (*scene).hdr_view,
+        resolveImageLayout: raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        loadOp: raw.vk.VK_ATTACHMENT_LOAD_OP_CLEAR,
+        storeOp: raw.vk.VK_ATTACHMENT_STORE_OP_DONT_CARE,
+        clearValue: wipe,
+    }
+    if (*scene).samples == raw.vk.VK_SAMPLE_COUNT_1_BIT as u32 {
+        attachment.resolveMode = raw.vk.VK_RESOLVE_MODE_NONE
+        attachment.resolveImageView = 0 as rawptr
+        attachment.imageView = (*scene).hdr_view
+        attachment.storeOp = raw.vk.VK_ATTACHMENT_STORE_OP_STORE
+    }
+    depth_attachment := raw.vk.VkRenderingAttachmentInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+        pNext: 0 as rawptr,
+        imageView: (*scene).depth_view,
+        imageLayout: raw.vk.VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+        resolveMode: raw.vk.VK_RESOLVE_MODE_NONE,
+        resolveImageView: 0 as rawptr,
+        resolveImageLayout: raw.vk.VK_IMAGE_LAYOUT_GENERAL,
+        loadOp: raw.vk.VK_ATTACHMENT_LOAD_OP_CLEAR,
+        storeOp: raw.vk.VK_ATTACHMENT_STORE_OP_STORE,
+        clearValue: depth_wipe,
+    }
+    scene_box := raw.vk.VkRenderingInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_RENDERING_INFO,
+        pNext: 0 as rawptr,
+        flags: 0,
+        renderArea: raw.vk.VkRect2D {
+            offset: raw.vk.VkOffset2D { x: 0, y: 0 },
+            extent: raw.vk.VkExtent2D { width: (*scene).width, height: (*scene).height },
+        },
+        layerCount: 1,
+        viewMask: 0,
+        colorAttachmentCount: 1,
+        pColorAttachments: Some(&attachment as rawptr),
+        pDepthAttachment: Some(&depth_attachment as rawptr),
+        pStencilAttachment: None,
+    }
+    gfx.device.fns.cmd_begin_rendering(worker, Some(&scene_box as rawptr))
+    aim(gfx, worker, (*scene).width, (*scene).height)
+}
+
+fn end_main(gfx: *core.Gfx, scene: *Scene, worker: rawptr) {
+    gfx.device.fns.cmd_end_rendering(worker)
+    let_face(gfx, worker, (*scene).hdr.handle, raw.vk.VK_IMAGE_ASPECT_COLOR_BIT, 1,
+        raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        raw.vk.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+        raw.vk.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+        raw.vk.VK_ACCESS_2_SHADER_READ_BIT)
+}
+
+fn cull(gfx: *core.Gfx, scene: *Scene, worker: rawptr, pipeline: rawptr, layout: rawptr) {
+    fns := &gfx.device.fns
+    fns.cmd_bind_pipeline(worker, raw.vk.VK_PIPELINE_BIND_POINT_COMPUTE, pipeline)
+    fns.cmd_bind_descriptor_sets(worker, raw.vk.VK_PIPELINE_BIND_POINT_COMPUTE,
+        layout, 0, 1, Some(&(*scene).set_cull as rawptr), 0, None)
+    fns.cmd_dispatch(worker, (TILE_X / 8) as u32, (TILE_Y / 8 + 1) as u32, SLICES as u32)
+    wrote := raw.vk.VkMemoryBarrier2 {
+        sType: raw.vk.VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+        pNext: 0 as rawptr,
+        srcStageMask: raw.vk.VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+        srcAccessMask: raw.vk.VK_ACCESS_2_SHADER_WRITE_BIT,
+        dstStageMask: raw.vk.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+        dstAccessMask: raw.vk.VK_ACCESS_2_SHADER_READ_BIT,
+    }
+    dependence := raw.vk.VkDependencyInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        pNext: 0 as rawptr,
+        dependencyFlags: 0,
+        memoryBarrierCount: 1, pMemoryBarriers: Some(&wrote as rawptr),
+        bufferMemoryBarrierCount: 0, pBufferMemoryBarriers: None,
+        imageMemoryBarrierCount: 0, pImageMemoryBarriers: None,
+    }
+    fns.cmd_pipeline_barrier2(worker, Some(&dependence as rawptr))
+}
+
+fn begin_tone(gfx: *core.Gfx, scene: *Scene, worker: rawptr, image: rawptr, view: rawptr) {
+    let_face(gfx, worker, image, raw.vk.VK_IMAGE_ASPECT_COLOR_BIT, 1,
+        raw.vk.VK_IMAGE_LAYOUT_UNDEFINED, raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        raw.vk.VK_PIPELINE_STAGE_2_NONE, raw.vk.VK_ACCESS_2_NONE,
+        raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        raw.vk.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT)
+    wipe := raw.vk.VkClearValue { __dux_bytes: [0, 0, 0, 0] }
+    attachment := raw.vk.VkRenderingAttachmentInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+        pNext: 0 as rawptr,
+        imageView: view,
+        imageLayout: raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        resolveMode: raw.vk.VK_RESOLVE_MODE_NONE,
+        resolveImageView: 0 as rawptr,
+        resolveImageLayout: raw.vk.VK_IMAGE_LAYOUT_GENERAL,
+        loadOp: raw.vk.VK_ATTACHMENT_LOAD_OP_CLEAR,
+        storeOp: raw.vk.VK_ATTACHMENT_STORE_OP_STORE,
+        clearValue: wipe,
+    }
+    scene_box := raw.vk.VkRenderingInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_RENDERING_INFO,
+        pNext: 0 as rawptr,
+        flags: 0,
+        renderArea: raw.vk.VkRect2D {
+            offset: raw.vk.VkOffset2D { x: 0, y: 0 },
+            extent: raw.vk.VkExtent2D { width: (*scene).width, height: (*scene).height },
+        },
+        layerCount: 1,
+        viewMask: 0,
+        colorAttachmentCount: 1,
+        pColorAttachments: Some(&attachment as rawptr),
+        pDepthAttachment: None,
+        pStencilAttachment: None,
+    }
+    gfx.device.fns.cmd_begin_rendering(worker, Some(&scene_box as rawptr))
+    aim(gfx, worker, (*scene).width, (*scene).height)
+}
+
+fn end_tone(gfx: *core.Gfx, scene: *Scene, worker: rawptr, image: rawptr, to_present: bool) {
+    fns := &gfx.device.fns
+    fns.cmd_end_rendering(worker)
+    if to_present {
+        let_face(gfx, worker, image, raw.vk.VK_IMAGE_ASPECT_COLOR_BIT, 1,
+            raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            raw.vk.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+            raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            raw.vk.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+            raw.vk.VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, raw.vk.VK_ACCESS_2_NONE)
+    }
+}
+
+fn resize(gfx: *core.Gfx, scene: *Scene, width: u32, height: u32) -> Result<Scene, error.Error> {
+    rig_words := (*scene).rig_words
+    samples := (*scene).samples
+    bury(gfx, scene)
+    return born(gfx, width, height, samples, rig_words)
+}
+
+fn bind_scene(gfx: *core.Gfx, scene: *Scene, worker: rawptr, layout: rawptr) {
+    gfx.device.fns.cmd_bind_descriptor_sets(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS,
+        layout, 0, 1, Some(&(*scene).set_scene as rawptr), 0, None)
+}
+
+fn frame_words() -> usize {
+    return FRAME_WORDS
+}
+
+fn bounds_words() -> usize {
+    return BOUNDS_WORDS
+}

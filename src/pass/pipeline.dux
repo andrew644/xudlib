@@ -129,17 +129,20 @@ fn seat_of(mind: *Builder, key: u64) -> Option<usize> {
     return None
 }
 
-fn bake(mind: *Builder, wish: *Recipe) -> Result<rawptr, error.Error> {
+fn bake(mind: *Builder, wish: *Recipe) -> Result<Rite, error.Error> {
     key := key_for(wish)
     seen := seat_of(mind, key)
     match seen {
-        Some(at) => return Ok((*mind).holds[at].rite.pipeline),
+        Some(at) => return Ok((*mind).holds[at].rite),
         None => {},
+    }
+    if (*mind).held >= (*mind).holds.len() {
+        return Err(error.Error::OutOfHandles)
     }
     made := birth(mind, wish, key)?
     (*mind).holds[(*mind).held] = Held { key: key, rite: made }
     (*mind).held = (*mind).held + 1
-    return Ok(made.pipeline)
+    return Ok(made)
 }
 
 private fn birth(mind: *Builder, wish: *Recipe, key: u64) -> Result<Rite, error.Error> {
@@ -210,14 +213,20 @@ private fn birth(mind: *Builder, wish: *Recipe, key: u64) -> Result<Rite, error.
         binding: 0, stride: (*wish).stride,
         inputRate: raw.vk.VK_VERTEX_INPUT_RATE_VERTEX,
     }
+    grip_at: rawptr = 0 as rawptr
+    grip_count: u32 = 0
+    if rows > 0 {
+        grip_at = &grip as rawptr
+        grip_count = 1
+    }
     vertex_state := raw.vk.VkPipelineVertexInputStateCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
         pNext: 0 as rawptr,
         flags: 0,
-        vertexBindingDescriptionCount: 1,
-        pVertexBindingDescriptions: Some(&grip as rawptr),
+        vertexBindingDescriptionCount: grip_count,
+        pVertexBindingDescriptions: grip_at,
         vertexAttributeDescriptionCount: rows as u32,
-        pVertexAttributeDescriptions: Some(attrs.data() as rawptr),
+        pVertexAttributeDescriptions: attrs.data() as rawptr,
     }
     topology: c_uint = raw.vk.VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST
     if (*wish).lines {
@@ -396,4 +405,66 @@ private fn birth(mind: *Builder, wish: *Recipe, key: u64) -> Result<Rite, error.
     free(beats)
     free(desks)
     return Ok(Rite { layout: layout, pipeline: pipeline })
+}
+
+fn bake_compute(mind: *Builder, name: string, sets: []rawptr) -> Result<Rite, error.Error> {
+    key := named(mix(STARTED, 2), name)
+    for at in 0..sets.len() {
+        key = mix(key, sets[at] as u64)
+    }
+    seen := seat_of(mind, key)
+    match seen {
+        Some(at) => return Ok((*mind).holds[at].rite),
+        None => {},
+    }
+    if (*mind).held >= (*mind).holds.len() {
+        return Err(error.Error::OutOfHandles)
+    }
+    gfx := (*mind).gfx
+    fns := &gfx.device.fns
+    code := core.module_from(gfx, name)?
+    desks := makes(rawptr, sets.len() + 1)
+    for at in 0..sets.len() {
+        desks[at] = sets[at]
+    }
+    layout_info := raw.vk.VkPipelineLayoutCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+        pNext: 0 as rawptr,
+        flags: 0,
+        setLayoutCount: sets.len() as u32,
+        pSetLayouts: Some(desks.data() as rawptr),
+        pushConstantRangeCount: 0,
+        pPushConstantRanges: None,
+    }
+    layout: rawptr = 0 as rawptr
+    pin := &layout_info
+    error.check(fns.create_pipeline_layout(gfx.device.handle, Some(pin), None, &layout), "vkCreatePipelineLayout")?
+    stage := raw.vk.VkPipelineShaderStageCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+        stage: raw.vk.VK_SHADER_STAGE_COMPUTE_BIT,
+        module: code,
+        pName: Some(c"main"),
+        pNext: 0 as rawptr,
+        flags: 0,
+        pSpecializationInfo: None,
+    }
+    every := raw.vk.VkComputePipelineCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+        pNext: 0 as rawptr,
+        stage: stage,
+        layout: layout,
+        flags: 0,
+        basePipelineHandle: 0 as rawptr,
+        basePipelineIndex: -1,
+    }
+    pipeline: rawptr = 0 as rawptr
+    pin2 := &every
+    error.check(fns.create_compute_pipelines(gfx.device.handle,
+        0 as rawptr, 1, Some(pin2), None, &pipeline), "vkCreateComputePipelines")?
+    fns.destroy_shader_module(gfx.device.handle, code, None)
+    free(desks)
+    made := Rite { layout: layout, pipeline: pipeline }
+    (*mind).holds[(*mind).held] = Held { key: key, rite: made }
+    (*mind).held = (*mind).held + 1
+    return Ok(made)
 }

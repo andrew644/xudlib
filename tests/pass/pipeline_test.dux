@@ -49,7 +49,7 @@ fn a_recipe_baked_twice_answers_with_the_same_pipeline() -> Result<(), error.Err
     }
     first := pipeline.bake(&mind, &wish)?
     again := pipeline.bake(&mind, &wish)?
-    if first != again {
+    if first.pipeline != again.pipeline {
         return Err(error.Error::Internal("a repeat bake made a second pipeline"))
     }
     boards2 := makes(uint, 1)
@@ -75,11 +75,11 @@ fn a_recipe_baked_twice_answers_with_the_same_pipeline() -> Result<(), error.Err
         sets: unused_sets2,
     }
     stranger := pipeline.bake(&mind, &other)?
-    if stranger == first {
+    if stranger.pipeline == first.pipeline {
         return Err(error.Error::Internal("a different recipe hit the cache"))
     }
     third := pipeline.bake(&mind, &wish)?
-    if third != first {
+    if third.pipeline != first.pipeline {
         return Err(error.Error::Internal("the neighbour bake evicted the first"))
     }
     pipeline.close_builder(&mind)
@@ -129,7 +129,7 @@ fn a_depth_only_recipe_bakes_without_a_fragment_stage() -> Result<(), error.Erro
         sets: unused_sets3,
     }
     made_rite := pipeline.bake(&mind, &wish)?
-    if made_rite == 0 as rawptr {
+    if made_rite.pipeline == 0 as rawptr {
         return Err(error.Error::Internal("the depth-only bake answered with nothing"))
     }
     pipeline.close_builder(&mind)

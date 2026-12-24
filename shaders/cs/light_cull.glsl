@@ -10,6 +10,10 @@
 // The Frame uniform and the Lights rig ride the same buffers the main
 // pass binds; the grid comes out the other end for the fragment shader.
 
+layout(std430, binding = 2) writeonly buffer ClusterGrid {
+    uint grid[];
+} clusters;
+
 layout(std430, binding = 4) readonly buffer ClusterBounds {
     vec4 bounds[];     // per cluster: min.xyz then max.xyz
 } boxen;

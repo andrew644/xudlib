@@ -1,0 +1,160 @@
+package scene_test
+
+import xud.gfx.core
+import xud.vk.instance
+import xud.pass.scene
+import xud.pass.pipeline
+import xud.vk.raw
+import xud.vk.cmd
+import xud.vk.error
+import xud.light
+import xud.math
+
+fn fill(rows: []pipeline.Attribute, at: usize, where: u32, offset: u32) {
+    rows[at] = pipeline.Attribute { location: at as u32, format: where, offset: offset }
+}
+
+fn byte_at(pixels: []u8, index: usize) -> i64 {
+    return pixels[index] as i64
+}
+
+#[test]
+fn the_frame_graph_records_shadow_cull_main_and_tone() -> Result<(), error.Error> {
+    woken := core.headless(true)?
+    slot := make(core.Gfx)
+    *slot = woken
+    defer free(slot)
+    defer core.close(slot)
+    target := core.target(slot, 64, 64)?
+    slot_target := make(core.Target)
+    *slot_target = target
+    mind := pipeline.open_builder(slot)
+    stage := scene.born(slot, 64, 64, raw.vk.VK_SAMPLE_COUNT_1_BIT as u32, light.BUFFER_WORDS)?
+    defer scene.bury(slot, &stage)
+    defer pipeline.close_builder(&mind)
+
+    rows := makes(pipeline.Attribute, 3)
+    defer free(rows)
+    fill(rows, 0, raw.vk.VK_FORMAT_R32G32B32_SFLOAT as u32, 0)
+    fill(rows, 1, raw.vk.VK_FORMAT_R32G32B32_SFLOAT as u32, 12)
+    fill(rows, 2, raw.vk.VK_FORMAT_R32G32_SFLOAT as u32, 24)
+    hdr := makes(u32, 1)
+    defer free(hdr)
+    hdr[0] = raw.vk.VK_FORMAT_B10G11R11_UFLOAT_PACK32 as u32
+    shown := makes(u32, 1)
+    defer free(shown)
+    shown[0] = raw.vk.VK_FORMAT_B8G8R8A8_UNORM as u32
+    none_boards := makes(u32, 0)
+    defer free(none_boards)
+    lit_sets := makes(rawptr, 1)
+    defer free(lit_sets)
+    lit_sets[0] = stage.layout_scene
+    bare := makes(rawptr, 0)
+    defer free(bare)
+
+    sheet := pipeline.Recipe {
+        vs: "vs/model_lit", fs: "", stride: 32, rows: rows,
+        samples: raw.vk.VK_SAMPLE_COUNT_1_BIT as u32,
+        colours: none_boards, depth: raw.vk.VK_FORMAT_D32_SFLOAT as u32,
+        test: false, write: true, biased: true, blend: false, back_cull: true,
+        lines: false, push: 64, sets: bare,
+    }
+    shade := pipeline.bake(&mind, &sheet)?
+    lit := pipeline.Recipe {
+        vs: "vs/model_lit", fs: "fs/model_pbr", stride: 32, rows: rows,
+        samples: raw.vk.VK_SAMPLE_COUNT_1_BIT as u32,
+        colours: hdr, depth: raw.vk.VK_FORMAT_D32_SFLOAT as u32,
+        test: true, write: true, biased: false, blend: false, back_cull: false,
+        lines: false, push: 128, sets: lit_sets,
+    }
+    lit_rite := pipeline.bake(&mind, &lit)?
+    tone_sets := makes(rawptr, 1)
+    defer free(tone_sets)
+    tone_sets[0] = stage.layout_tone
+    flat := makes(pipeline.Attribute, 0)
+    defer free(flat)
+    tone := pipeline.Recipe {
+        vs: "vs/fullscreen", fs: "fs/tonemap", stride: 0, rows: flat,
+        samples: raw.vk.VK_SAMPLE_COUNT_1_BIT as u32,
+        colours: shown, depth: raw.vk.VK_FORMAT_UNDEFINED as u32,
+        test: false, write: false, biased: false, blend: false, back_cull: false,
+        lines: false, push: 16, sets: tone_sets,
+    }
+    tone_rite := pipeline.bake(&mind, &tone)?
+    cull_set := makes(rawptr, 1)
+    defer free(cull_set)
+    cull_set[0] = stage.layout_cull
+    cull_rite := pipeline.bake_compute(&mind, "cs/light_cull", cull_set)?
+
+    scene.open_lane(&stage, 0)
+    row := makes(f32, scene.frame_words())
+    defer free(row)
+    row[3] = 0.0
+    row[4] = 1.0
+    row[7] = 2.0
+    row[8] = 0.1
+    row[11] = 1.0
+    row[15] = 5.0
+    row[16] = 1.0
+    row[31] = 1.0
+    row[32] = 1.0
+    row[47] = 1.0
+    row[48] = 40.0
+    row[49] = 400.0
+    row[50] = 64.0
+    row[51] = 64.0
+    rig := light.packed()
+    boxes := makes(f32, scene.bounds_words())
+    defer free(boxes)
+    marks := makes(scene.Push, 3)
+    defer free(marks)
+    marks[0] = scene.write_frame(&stage, 0, row)
+    marks[1] = scene.write_rig(&stage, 0, rig)
+    marks[2] = scene.write_bounds(&stage, 0, boxes)
+
+    pool := cmd.Pool { handle: 0 as rawptr, buffer: 0 as rawptr }
+    worker := cmd.begin_once(&slot.device, &pool)?
+    scene.land(slot, &stage, worker, 0, marks)
+    for sheet_at in 0..(scene.SHEETS as usize) {
+        scene.begin_shadow(slot, &stage, worker, sheet_at)
+        scene.end_shadow(slot, &stage, worker)
+    }
+    scene.let_shadow_read(slot, &stage, worker)
+    scene.cull(slot, &stage, worker, cull_rite.pipeline, cull_rite.layout)
+    night := math.Color { r: 0.05, g: 0.07, b: 0.09, a: 1.0 }
+    scene.begin_main(slot, &stage, worker, night)
+    scene.end_main(slot, &stage, worker)
+    scene.begin_tone(slot, &stage, worker, slot_target.image.handle, slot_target.view)
+    fns := &slot.device.fns
+    fns.cmd_bind_pipeline(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS, tone_rite.pipeline)
+    fns.cmd_bind_descriptor_sets(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS,
+        tone_rite.layout, 0, 1, Some(&stage.set_tone as rawptr), 0, None)
+    grade := makes(f32, 4)
+    defer free(grade)
+    grade[0] = 1.0
+    grade[1] = 0.004
+    fns.cmd_push_constants(worker, tone_rite.layout, raw.vk.VK_SHADER_STAGE_ALL,
+        0, 16, &grade[0] as rawptr)
+    fns.cmd_draw(worker, 3, 1, 0, 0)
+    scene.end_tone(slot, &stage, worker, slot_target.image.handle, false)
+    assert(shade.pipeline != 0 as rawptr)
+    assert(lit_rite.pipeline != 0 as rawptr)
+    cmd.finish(&slot.device, &pool)?
+    cmd.submit_and_wait(&slot.device, worker)?
+    cmd.end(&slot.device, &pool)
+
+    shot := core.read(slot, slot_target)?
+    defer free(shot)
+    middle := ((32 * 64 + 32) * 4) as usize
+    red := byte_at(shot, middle)
+    green := byte_at(shot, middle + 1)
+    blue := byte_at(shot, middle + 2)
+    assert(red > 8)
+    assert(green > red)
+    assert(blue > green)
+    assert(blue < 200)
+    assert(instance.validation_count() == 0)
+    core.destroy_target(slot, slot_target)
+    free(slot_target)
+    return Ok(())
+}

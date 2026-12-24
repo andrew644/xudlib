@@ -28,10 +28,6 @@ layout(std430, binding = 1) readonly buffer Lights {
     vec4 rig[];        // xud/light's packed rows: header, points, spots
 } lights;
 
-layout(std430, binding = 2) buffer ClusterGrid {
-    uint grid[];       // per cluster: a count, then its point-light indices
-} clusters;
-
 // A rig row's index for point i (2 vec4s after the one-row header).
 #define XUD_POINT_ROW(i) (1 + (i) * 2)
 #define XUD_SPOT_ROW(i) (1 + XUD_MAX_POINTS * 2 + (i) * 4)

@@ -31,6 +31,10 @@ layout(push_constant) uniform Push {
     vec4 extras;       // near, far, glow, unlit
 } push;
 
+layout(std430, binding = 2) readonly buffer ClusterGrid {
+    uint grid[];       // per cluster: a count, then its point-light indices
+} clusters;
+
 void main() {
     float alpha_mode = push.scalars.z;
     if (alpha_mode > 0.5 && alpha_mode < 1.5 && push.base_colour.a < push.scalars.w) {
