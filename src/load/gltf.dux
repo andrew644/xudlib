@@ -1,0 +1,167 @@
+package xud.load.gltf
+
+import xud.load.gltf_raw
+import xud.vk.error
+
+const VERT_BYTES: usize = 32
+
+struct Vert {
+    x: f32,
+    y: f32,
+    z: f32,
+    nx: f32,
+    ny: f32,
+    nz: f32,
+    u: f32,
+    v: f32,
+}
+
+struct Doc {
+    held: Option<*gltf_raw.gl.cgltf_data>,
+    path: string,
+    bytes: []u8,
+}
+
+fn blank() -> gltf_raw.gl.cgltf_options {
+    return gltf_raw.gl.cgltf_options {
+        type_: 0,
+        json_token_count: 0,
+        memory: gltf_raw.gl.cgltf_memory_options {
+            alloc_func: 0 as rawptr, free_func: 0 as rawptr, user_data: 0 as rawptr,
+        },
+        file: gltf_raw.gl.cgltf_file_options {
+            read: 0 as rawptr, release: 0 as rawptr, user_data: 0 as rawptr,
+        },
+    }
+}
+
+fn owns(bytes: []u8) -> []u8 {
+    kept := makes(u8, bytes.len())
+    for at in 0..bytes.len() {
+        kept[at] = bytes[at]
+    }
+    return kept
+}
+
+fn open(path: string, bytes: []u8) -> Result<Doc, error.Error> {
+    wanted := blank()
+    kept := owns(bytes)
+    found: Option<*gltf_raw.gl.cgltf_data> = None
+    code := gltf_raw.gl.cgltf_parse(Some(&wanted), kept.data() as rawptr, kept.len() as gltf_raw.gl.cgltf_size, &found)
+    if code != gltf_raw.gl.cgltf_result_success {
+        free(kept)
+        return Err(error.Error::Malformed(path))
+    }
+    if Some(held) := found {
+        read := gltf_raw.gl.cgltf_load_buffers(Some(&wanted), held, path)
+        if read != gltf_raw.gl.cgltf_result_success {
+            gltf_raw.gl.cgltf_free(Some(held))
+            free(kept)
+            return Err(error.Error::NotFound(path))
+        }
+        return Ok(Doc { held: Some(held), path: path, bytes: kept })
+    }
+    free(kept)
+    return Err(error.Error::Malformed(path))
+}
+
+fn close(doc: *Doc) {
+    if Some(held) := (*doc).held {
+        gltf_raw.gl.cgltf_free(Some(held))
+    }
+    (*doc).held = None
+    free((*doc).bytes)
+}
+
+fn meshes(doc: *Doc) -> u64 {
+    if Some(held) := (*doc).held {
+        return (*held).meshes_count as u64
+    }
+    return 0
+}
+
+fn nodes(doc: *Doc) -> u64 {
+    if Some(held) := (*doc).held {
+        return (*held).nodes_count as u64
+    }
+    return 0
+}
+
+fn primitives(doc: *Doc, mesh: u64) -> u64 {
+    if Some(held) := (*doc).held {
+        if Some(face) := (*held).meshes {
+            if mesh < (*held).meshes_count as u64 {
+                return (*(face + mesh as isize)).primitives_count as u64
+            }
+        }
+    }
+    return 0
+}
+
+fn one(doc: *Doc, mesh: u64, prim: u64) -> Option<*gltf_raw.gl.cgltf_primitive> {
+    if Some(held) := (*doc).held {
+        if Some(face) := (*held).meshes {
+            if mesh < (*held).meshes_count as u64 {
+                leaf := face + mesh as isize
+                if Some(rows) := (*leaf).primitives {
+                    if prim < (*leaf).primitives_count as u64 {
+                        return rows + prim as isize
+                    }
+                }
+            }
+        }
+    }
+    return None
+}
+
+fn floats(where: *gltf_raw.gl.cgltf_accessor, at: u64, want: usize) -> [f32, 4] {
+    room: [f32, 4] = [0.0, 0.0, 0.0, 0.0]
+    gltf_raw.gl.cgltf_accessor_read_float(Some(where), at as gltf_raw.gl.cgltf_size, &room[0], want as gltf_raw.gl.cgltf_size)
+    return room
+}
+
+fn surface(doc: *Doc, mesh: u64, prim: u64) -> Result<[]Vert, error.Error> {
+    if Some(face) := one(doc, mesh, prim) {
+        if Some(place) := gltf_raw.gl.cgltf_find_accessor(face, gltf_raw.gl.cgltf_attribute_type_position, 0) {
+            rows := (*place).count
+            skin := makes(Vert, rows as usize)
+            for at in 0..rows as usize {
+                here := floats(place, at as u64, 3)
+                leaf := Vert {
+                    x: here[0], y: here[1], z: here[2],
+                    nx: 0.0, ny: 0.0, nz: 1.0, u: 0.0, v: 0.0,
+                }
+                if Some(nice) := gltf_raw.gl.cgltf_find_accessor(face, gltf_raw.gl.cgltf_attribute_type_normal, 0) {
+                    bend := floats(nice, at as u64, 3)
+                    leaf.nx = bend[0]
+                    leaf.ny = bend[1]
+                    leaf.nz = bend[2]
+                }
+                if Some(wrap) := gltf_raw.gl.cgltf_find_accessor(face, gltf_raw.gl.cgltf_attribute_type_texcoord, 0) {
+                    seen := floats(wrap, at as u64, 2)
+                    leaf.u = seen[0]
+                    leaf.v = seen[1]
+                }
+                skin[at] = leaf
+            }
+            return Ok(skin)
+        }
+        return Err(error.Error::Malformed((*doc).path))
+    }
+    return Err(error.Error::NotFound((*doc).path))
+}
+
+fn indices(doc: *Doc, mesh: u64, prim: u64) -> Result<[]u32, error.Error> {
+    if Some(face) := one(doc, mesh, prim) {
+        if Some(list) := (*face).indices {
+            rows := (*list).count
+            marks := makes(u32, rows as usize)
+            for at in 0..rows as usize {
+                marks[at] = gltf_raw.gl.cgltf_accessor_read_index(Some(list), at as gltf_raw.gl.cgltf_size) as u32
+            }
+            return Ok(marks)
+        }
+        return Ok(makes(u32, 0))
+    }
+    return Err(error.Error::NotFound((*doc).path))
+}

@@ -1,0 +1,236 @@
+package gltf_test
+
+import xud.load.gltf
+import xud.load.fs
+import std.strings
+
+const SIDE: usize = 140
+
+fn three(out: []u8, at: usize, x: f32, y: f32, z: f32) {
+    head := out.data() as *f32
+    base := (at / 4) as isize
+    *(head + base) = x
+    *(head + base + 1) = y
+    *(head + base + 2) = z
+}
+
+fn pair(out: []u8, at: usize, low: f32, high: f32) {
+    head := out.data() as *f32
+    base := (at / 4) as isize
+    *(head + base) = low
+    *(head + base + 1) = high
+}
+
+fn short(out: []u8, at: usize, value: u16) {
+    out[at] = (value & (0xFF as u16)) as u8
+    out[at + 1] = ((((value >> 8) as u16) & (0xFF as u16)) as u8)
+}
+
+fn numbers() -> []u8 {
+    raw := makes(u8, SIDE)
+    three(raw, 0, 0.0, 0.0, 0.0)
+    three(raw, 12, 2.0, 0.0, 0.0)
+    three(raw, 24, 0.0, 2.0, 0.0)
+    three(raw, 36, 1.0, 1.0, 0.0)
+    three(raw, 48, 1.0, 0.0, 0.0)
+    three(raw, 60, 0.0, 1.0, 0.0)
+    three(raw, 72, 0.0, 0.0, 1.0)
+    three(raw, 84, 0.0, 0.0, 1.0)
+    three(raw, 96, 0.0, 0.0, 1.0)
+    pair(raw, 108, 0.5, 0.0)
+    pair(raw, 116, 1.0, 0.0)
+    pair(raw, 124, 0.0, 1.0)
+    short(raw, 132, 0)
+    short(raw, 134, 1)
+    short(raw, 136, 2)
+    return raw
+}
+
+const HEAD: string = "{\n  \"asset\": {\"version\": \"2.0\"},\n  \"scene\": 0,\n"
+const TREE: string = "  \"scenes\": [{\"nodes\": [0, 1]}],\n  \"nodes\": [{\"mesh\": 0}, {\"mesh\": 1}],\n"
+const MESHES: string = "  \"meshes\": [\n"
+const FACE: string = "    {\"primitives\": [{\"attributes\": {\"POSITION\": 0, \"NORMAL\": 1,"
+const FACE_MORE: string = " \"TEXCOORD_0\": 2}, \"indices\": 3}]},\n"
+const BARE: string = "    {\"primitives\": [{\"attributes\": {\"POSITION\": 4}}]}\n  ],\n"
+const BUFFER: string = "  \"buffers\": [{\"uri\": \"gltf_tri.bin\", \"byteLength\": 140}],\n"
+const LOST: string = "  \"buffers\": [{\"uri\": \"gltf_nowhere.bin\", \"byteLength\": 140}],\n"
+const VIEWS: string = "  \"bufferViews\": [\n    {\"buffer\": 0, \"byteOffset\": 0, \"byteLength\": 36},\n"
+const VIEWS_MORE: string = "    {\"buffer\": 0, \"byteOffset\": 72, \"byteLength\": 36},\n"
+const VIEWS_LAST: string = "    {\"buffer\": 0, \"byteOffset\": 108, \"byteLength\": 24},\n"
+const VIEWS_TAIL: string = "    {\"buffer\": 0, \"byteOffset\": 132, \"byteLength\": 6},\n"
+const VIEWS_END: string = "    {\"buffer\": 0, \"byteOffset\": 36, \"byteLength\": 36}\n  ],\n"
+const SPOT: string = "  \"accessors\": [\n    {\"bufferView\": 0, \"componentType\": 5126,"
+const SPOT_SHAPE: string = " \"count\": 3, \"type\": \"VEC3\",\n"
+const SPOT_RANGE: string = "     \"min\": [0.0, 0.0, 0.0], \"max\": [2.0, 2.0, 0.0]},\n"
+const PLAIN: string = "    {\"bufferView\": 1, \"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\"},\n"
+const WRAP: string = "    {\"bufferView\": 2, \"componentType\": 5126, \"count\": 3, \"type\": \"VEC2\"},\n"
+const MARKS: string = "    {\"bufferView\": 3, \"componentType\": 5123, \"count\": 3, \"type\": \"SCALAR\"},\n"
+const LAST: string = "    {\"bufferView\": 4, \"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\",\n"
+const LAST_RANGE: string = "     \"min\": [0.0, 0.0, 0.0], \"max\": [1.0, 1.0, 0.0]}\n  ]\n}\n"
+
+fn written(buffer: string) -> strings.Buffer {
+    book := strings.Buffer.new()
+    book.push(HEAD)
+    book.push(TREE)
+    book.push(MESHES)
+    book.push(FACE)
+    book.push(FACE_MORE)
+    book.push(BARE)
+    book.push(buffer)
+    book.push(VIEWS)
+    book.push(VIEWS_MORE)
+    book.push(VIEWS_LAST)
+    book.push(VIEWS_TAIL)
+    book.push(VIEWS_END)
+    book.push(SPOT)
+    book.push(SPOT_SHAPE)
+    book.push(SPOT_RANGE)
+    book.push(PLAIN)
+    book.push(WRAP)
+    book.push(MARKS)
+    book.push(LAST)
+    book.push(LAST_RANGE)
+    return book
+}
+
+fn document() -> strings.Buffer {
+    return written(BUFFER)
+}
+
+fn orphan() -> strings.Buffer {
+    return written(LOST)
+}
+
+fn lay_the_files() {
+    raw := numbers()
+    assert(fs.write_file("out/gltf_tri.bin", raw))
+    free(raw)
+    book := document()
+    assert(fs.write_file("out/gltf_tri.gltf", book.bytes()))
+    book.destroy()
+}
+
+fn read_out(path: string) -> []u8 {
+    face := fs.read_file(path)
+    assert(match face { Ok(bytes) => true, Err(why) => false })
+    if Ok(bytes) := face {
+        return bytes
+    }
+    return makes(u8, 0)
+}
+
+#[test]
+fn the_document_and_its_side_car_become_vertices() {
+    lay_the_files()
+    text := read_out("out/gltf_tri.gltf")
+    face := gltf.open("out/gltf_tri.gltf", text)
+    assert(match face { Ok(doc) => true, Err(why) => false })
+    if Ok(doc) := face {
+        assert(gltf.meshes(&doc) == 2)
+        assert(gltf.nodes(&doc) == 2)
+        assert(gltf.primitives(&doc, 0) == 1)
+        skin := gltf.surface(&doc, 0, 0)
+        assert(match skin { Ok(rows) => rows.len() == 3, Err(why) => false })
+        if Ok(rows) := skin {
+            assert(rows[1].x == 2.0)
+            assert(rows[0].nz == 1.0)
+            assert(rows[0].u == 0.5)
+            assert(rows[2].v == 1.0)
+            free(rows)
+        }
+        marks := gltf.indices(&doc, 0, 0)
+        assert(match marks { Ok(list) => list.len() == 3, Err(why) => false })
+        if Ok(list) := marks {
+            assert(list[2] == 2)
+            free(list)
+        }
+        bare := gltf.surface(&doc, 1, 0)
+        assert(match bare { Ok(rows) => rows.len() == 3, Err(why) => false })
+        if Ok(rows) := bare {
+            assert(rows[0].nx == 0.0 && rows[0].nz == 1.0)
+            assert(rows[2].u == 0.0)
+            free(rows)
+        }
+        loose := gltf.indices(&doc, 1, 0)
+        assert(match loose { Ok(list) => list.len() == 0, Err(why) => false })
+        if Ok(list) := loose {
+            free(list)
+        }
+        lost := gltf.surface(&doc, 5, 0)
+        assert(match lost { Ok(rows) => false, Err(why) => true })
+        gltf.close(&doc)
+    }
+    free(text)
+}
+
+#[test]
+fn bytes_that_are_not_a_document_are_refused() {
+    face := gltf.open("out/gltf_none.gltf", "these are not a document".bytes())
+    assert(match face { Ok(doc) => false, Err(why) => true })
+}
+
+#[test]
+fn a_side_car_that_is_missing_says_so() {
+    book := orphan()
+    assert(fs.write_file("out/gltf_lost.gltf", book.bytes()))
+    text := read_out("out/gltf_lost.gltf")
+    face := gltf.open("out/gltf_lost.gltf", text)
+    assert(match face { Ok(doc) => false, Err(why) => true })
+    free(text)
+    book.destroy()
+}
+
+const HALT: string = "  \"buffers\": [{\"byteLength\": 140}],\n"
+
+fn pack(text: string, raw: []u8) -> []u8 {
+    body := text.len()
+    room := body + ((4 - (body % 4)) % 4)
+    store := raw.len() + ((4 - (raw.len() % 4)) % 4)
+    whole := 12 + 8 + room + 8 + store
+    out := makes(u8, whole)
+    head := out.data() as *u32
+    *(head + 0) = 0x46546C67
+    *(head + 1) = 2
+    *(head + 2) = whole as u32
+    *(head + 3) = room as u32
+    *(head + 4) = 0x4E4F534A
+    for step in 0..body {
+        out[12 + 8 + step] = text[step]
+    }
+    for step in body..room {
+        out[12 + 8 + step] = 0x20
+    }
+    mid := 12 + 8 + room
+    *(head + ((mid / 4) as isize)) = store as u32
+    *(head + ((mid / 4) as isize) + 1) = 0x004E4942
+    for step in 0..raw.len() {
+        out[mid + 8 + step] = raw[step]
+    }
+    for step in (mid + 8 + raw.len())..whole {
+        out[step] = 0
+    }
+    return out
+}
+
+#[test]
+fn a_pack_of_bytes_that_is_a_glb_needs_no_second_file() {
+    raw := numbers()
+    book := written(HALT)
+    held := pack(book.text(), raw)
+    face := gltf.open("out/gltf_tri.glb", held)
+    assert(match face { Ok(doc) => true, Err(why) => false })
+    if Ok(doc) := face {
+        assert(gltf.meshes(&doc) == 2)
+        skin := gltf.surface(&doc, 0, 0)
+        assert(match skin { Ok(rows) => rows.len() == 3, Err(why) => false })
+        if Ok(rows) := skin {
+            assert(rows[1].x == 2.0)
+            assert(rows[2].v == 1.0)
+            free(rows)
+        }
+        gltf.close(&doc)
+    }
+    free(held)
+    free(raw)
+    book.destroy()
+}

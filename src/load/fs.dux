@@ -1,0 +1,23 @@
+package xud.load.fs
+
+import std.fs as disk
+import xud.vk.error
+
+fn read_file(path: string) -> Result<[]u8, error.Error> {
+    return match disk.read_bytes(path) {
+        Some(bytes) => Ok(bytes),
+        None => Err(error.Error::NotFound(path)),
+    }
+}
+
+fn write_file(path: string, bytes: []u8) -> bool {
+    return disk.write_bytes(path, bytes)
+}
+
+fn exists(path: string) -> bool {
+    return disk.exists(path)
+}
+
+fn join(one: string, two: string) -> string {
+    return disk.join(one, two)
+}

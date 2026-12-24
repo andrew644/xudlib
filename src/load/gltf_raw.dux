@@ -1,0 +1,8 @@
+package xud.load.gltf_raw
+
+c_import gl {
+    flag: "-Isrc/native",
+    define: "CGLTF_IMPLEMENTATION" = "1",
+    include: "cgltf.h",
+    link: "m",
+}

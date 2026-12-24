@@ -24,6 +24,10 @@ cd "$(dirname "$0")/.."
 
 PATH="$HOME/bin:$PATH"
 
+# Ring 1 writes its fixtures and its pictures here, so the directory is
+# there before the first test runs, not before the first render.
+mkdir -p out
+
 step() {
     echo
     echo "── $*"
@@ -60,7 +64,6 @@ step "the frustum cull"
 duxc run tests/scene/case_cull.dux
 
 step "the headless frame"
-mkdir -p out
 duxc run tests/render/case_triangle.dux
 
 step "the shape kit"
@@ -85,7 +88,6 @@ grep -q "leaked" out/anchor.log && { echo "anchor leaked"; cat out/anchor.log; e
 grep -q "inside an active render pass" out/anchor.log && { echo "anchor drew inside the pass"; exit 1; }
 
 step "the window example builds"
-mkdir -p out
 duxc build examples/hello_window.dux -o out/hello_window
 duxc build examples/models_lighting.dux -o out/models_lighting
 
