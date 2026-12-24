@@ -10,6 +10,8 @@ import xud.gfx.display
 import xud.vk.instance
 import xud.vk.error
 import xud.load.png
+import xud.math
+import xud.vk.frame as wheel
 
 struct Renderer {
     inner: *core.Gfx,
@@ -138,6 +140,26 @@ fn paint(renderer: *Renderer, gear: *Fixture, shown: *display.Shown) -> Result<(
 
 fn present(renderer: *Renderer, made: *Screen, shown: *display.Shown) -> Result<(), error.Error> {
     return display.present(renderer.inner, made.inner, shown)
+}
+
+fn engine(renderer: *Renderer) -> *core.Gfx {
+    return renderer.inner
+}
+
+fn screen_format(made: *Screen) -> c_uint {
+    return display.format(made.inner)
+}
+
+fn frame_of(see: *display.Shown) -> u32 {
+    return wheel.lane(see.slot)
+}
+
+fn begin_paint(renderer: *Renderer, shown: *display.Shown, tone: math.Color) {
+    display.begin(renderer.inner, shown, tone)
+}
+
+fn end_paint(renderer: *Renderer, shown: *display.Shown) {
+    display.end(renderer.inner, shown)
 }
 
 fn save_png(made: *Frame, path: string, rgba: []u8) -> bool {

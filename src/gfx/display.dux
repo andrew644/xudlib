@@ -6,6 +6,7 @@ import xud.vk.frame
 import xud.vk.alloc
 import xud.vk.raw
 import xud.gfx.core
+import xud.math
 
 struct Display {
     chain: swap.Swap,
@@ -106,4 +107,16 @@ fn present(gfx: *core.Gfx, made: *Display, shown: *Shown) -> Result<(), error.Er
     swap.present(&gfx.device, &made.chain, (*shown).index, (*shown).slot.shown)?
     frame.turn(&made.wheel)
     return Ok(())
+}
+
+fn begin(gfx: *core.Gfx, shown: *Shown, tone: math.Color) {
+    core.open_scene(gfx, (*shown).image, (*shown).view, (*shown).depth_image, (*shown).depth_view, (*shown).width, (*shown).height, (*shown).buffer, tone)
+}
+
+fn end(gfx: *core.Gfx, shown: *Shown) {
+    core.close_scene(gfx, (*shown).image, (*shown).width, (*shown).height, (*shown).buffer, true)
+}
+
+fn format(made: *Display) -> c_uint {
+    return made.chain.format
 }

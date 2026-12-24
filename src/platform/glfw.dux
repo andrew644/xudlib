@@ -167,6 +167,10 @@ fn nap(seconds: f64) {
     glfw_raw.glfw3.glfwWaitEventsTimeout(seconds)
 }
 
+fn now() -> f64 {
+    return glfw_raw.glfw3.glfwGetTime()
+}
+
 fn settle() {
     states.settle()
 }

@@ -1,0 +1,186 @@
+package xud.game
+
+import xud.gfx as door2
+import xud.gfx.shapes.kit
+import xud.platform.glfw
+import xud.vk.error
+import xud.vk.instance
+import xud.shapes
+import xud.camera
+import xud.math
+import std.strings
+
+extern "C" {
+    fn getenv(name: *c_char) -> *c_char
+}
+
+struct Game {
+    window: glfw.Window,
+    renderer: door2.Renderer,
+    surface: rawptr,
+    board: door2.Screen,
+    shapes_kit: kit.Kit,
+    surface_home: rawptr,
+    seen: bool,
+    previous: f64,
+    seconds: f32,
+    limit: u64,
+    counted: u64,
+    idle: bool,
+}
+
+fn wants_hidden() -> bool {
+    return getenv(c"XUD_HIDDEN") != 0 as *c_char
+}
+
+fn frame_limit() -> u64 {
+    got := getenv(c"XUD_FRAMES")
+    if got == 0 as *c_char {
+        return 0
+    }
+    text := got as string
+    return match strings.parse_u64(text) {
+        Some(n) => n,
+        None => 0,
+    }
+}
+
+fn worth_another_go(why: error.Error) -> bool {
+    return match why {
+        error.Error::OutOfDate => true,
+        error.Error::Suboptimal => true,
+        error.Error::SurfaceUnavailable => true,
+        _ => false,
+    }
+}
+
+fn start(title: string) -> Game {
+    win := glfw.blank()
+    reached := glfw.reach(c"{}", 1280, 720, !wants_hidden(), &win)
+    if !reached {
+        panic("the window stayed shut: a display is needed to open one")
+    }
+    glfw.title(&win, c"{}")
+    asked := glfw.extensions()
+    requests := match asked {
+        Ok(list) => list,
+        Err(why) => panic("glfw named no instance extensions"),
+    }
+    woken := door2.wake(true, &requests, Some((&glfw.presents) as instance.Presents))
+    renderer := match woken {
+        Ok(made) => made,
+        Err(why) => panic("no device shows this window"),
+    }
+    made_surface := glfw.surface(door2.instance_handle(&renderer), &win)
+    surf := match made_surface {
+        Ok(at) => at,
+        Err(why) => panic("the window offers no surface"),
+    }
+    glfw.refresh(&win)
+    opened := door2.screen(&renderer, surf, win.width, win.height, !wants_hidden())
+    board := match opened {
+        Ok(made) => made,
+        Err(why) => panic("no swapchain for this window"),
+    }
+    built := kit.make_kit(door2.engine(&renderer), door2.screen_format(&board))
+    kit_home := match built {
+        Ok(made) => made,
+        Err(why) => panic("no kit to draw shapes with"),
+    }
+    return Game {
+        window: win, renderer: renderer, surface: surf, board: board,
+        shapes_kit: kit_home, surface_home: surf,
+        seen: false, previous: glfw.now(), seconds: 1.0 / 60.0,
+        limit: frame_limit(), counted: 0, idle: true,
+    }
+}
+
+fn close(self: *Game) {
+    door2.wait_idle(&(*self).renderer)
+    kit.put_kit(door2.engine(&(*self).renderer), &(*self).shapes_kit)
+    door2.destroy_screen(&(*self).renderer, &(*self).board)
+    door2.drop_surface(&(*self).renderer, (*self).surface_home)
+    door2.destroy(&(*self).renderer)
+    glfw.close(&(*self).window)
+}
+
+fn should_close(self: *Game) -> bool {
+    if glfw.closing(&(*self).window) {
+        return true
+    }
+    return (*self).limit != 0 && (*self).counted >= (*self).limit
+}
+
+fn frame_time(self: *Game) -> f32 {
+    return (*self).seconds
+}
+
+fn begin_frame(self: *Game) {
+    glfw.pump()
+    glfw.refresh(&(*self).window)
+    if (*self).window.width == 0 || (*self).window.height == 0 {
+        glfw.nap(0.01)
+        (*self).idle = true
+        return
+    }
+    (*self).idle = false
+    if door2.resized(&(*self).renderer, &(*self).board, (*self).window.width, (*self).window.height) {
+        remade := door2.resize(&(*self).renderer, &(*self).board, (*self).window.width, (*self).window.height)
+        match remade {
+            Ok(_) => {},
+            Err(why) => panic("the swapchain refused to be remade"),
+        }
+    }
+    opened := door2.show(&(*self).renderer, &(*self).board)
+    see := match opened {
+        Ok(lit) => lit,
+        Err(why) => panic("the frame never began"),
+    }
+    held := door2.grab(&(*self).renderer, &(*self).board, &see)
+    match held {
+        Ok(_) => {},
+        Err(why) => {
+            if worth_another_go(why) {
+                door2.skip(&(*self).renderer, &(*self).board, &see)
+                (*self).idle = true
+                return
+            }
+            panic("no image to draw on")
+        },
+    }
+    (*self).surface_home = see.image
+    home := make(door2.Seen)
+    *home = see
+    (*self).seen_at = home
+    night := math.Color { r: 0.055, g: 0.09, b: 0.13, a: 1.0 }
+    door2.begin_paint(&(*self).renderer, home, night)
+    shapes.bind(door2.engine(&(*self).renderer), &(*self).shapes_kit, door2.frame_of(&see) as usize)
+    kit.open_frame(&(*self).shapes_kit, door2.frame_of(&see) as usize)
+}
+
+fn end_frame(self: *Game, cam: camera.Camera) {
+    if (*self).idle {
+        return
+    }
+    home := (*self).seen_at
+    lens := cam
+    lens.fit((*self).window.width as f32, (*self).window.height as f32)
+    turn := door2.frame_of(home) as usize
+    kit.upload(door2.engine(&(*self).renderer), &(*self).shapes_kit, turn, home.buffer)
+    kit.paint(door2.engine(&(*self).renderer), &(*self).shapes_kit, turn, home.buffer, lens.view_proj, &lens.frustum)
+    door2.end_paint(&(*self).renderer, home)
+    gone := door2.present(&(*self).renderer, &(*self).board, home)
+    match gone {
+        Ok(_) => {},
+        Err(why) => {
+            if !worth_another_go(why) {
+                panic("the present was refused")
+            }
+        },
+    }
+    glfw.settle()
+    now := glfw.now()
+    (*self).seconds = (now - (*self).previous) as f32
+    (*self).previous = now
+    (*self).counted = (*self).counted + 1
+}

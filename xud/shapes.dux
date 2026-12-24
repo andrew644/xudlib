@@ -1,0 +1,33 @@
+package xud.shapes
+
+import xud.gfx.core
+import xud.gfx.shapes.kit
+import xud.math
+
+global hold: [rawptr, 3] = [0 # 3]
+
+fn bind(gfx: *core.Gfx, kit: *kit.Kit, turn: usize) {
+    hold[0] = gfx as rawptr
+    hold[1] = kit as rawptr
+    hold[2] = turn as rawptr
+}
+
+fn bound() -> bool {
+    return hold[0] != 0 as rawptr
+}
+
+fn cube(at: math.Vec3, wide: f32, tall: f32, deep: f32, tone: math.Color) {
+    if !bound() {
+        return
+    }
+    kit.cube(hold[0] as *core.Gfx, hold[1] as *kit.Kit, hold[2] as usize, at, wide, tall, deep, tone)
+}
+
+fn grid(span: f32, step: f32) {
+    if !bound() {
+        return
+    }
+    grey := math.Color { r: 0.22, g: 0.26, b: 0.30, a: 1.0 }
+    kit.grid(hold[0] as *core.Gfx, hold[1] as *kit.Kit, hold[2] as usize, span, step, grey)
+}
+
