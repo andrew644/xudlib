@@ -66,6 +66,9 @@ duxc run tests/render/case_triangle.dux
 step "the shape kit"
 duxc run tests/render/case_shapes.dux
 
+step "the shadow case"
+duxc run tests/render/case_shadow.dux
+
 step "the headless wheel"
 duxc run tests/render/case_wheel.dux
 
