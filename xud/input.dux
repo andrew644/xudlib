@@ -1,0 +1,54 @@
+package xud.input
+
+import xud.platform.states
+
+const ESCAPE: usize = 256
+const ENTER: usize = 257
+const TAB: usize = 258
+const SPACE: usize = 32
+const LEFT_SHIFT: usize = 340
+const LEFT_CONTROL: usize = 341
+const UP: usize = 265
+const DOWN: usize = 264
+const LEFT: usize = 263
+const RIGHT: usize = 262
+
+const LEFT_BUTTON: usize = 0
+const RIGHT_BUTTON: usize = 1
+const MIDDLE_BUTTON: usize = 2
+
+fn down(key: usize) -> bool {
+    return states.holding(key)
+}
+
+fn tapped(key: usize) -> bool {
+    return states.at(key) == states.RISEN
+}
+
+fn lifted(key: usize) -> bool {
+    return states.at(key) == states.FALLEN
+}
+
+fn held(button: usize) -> bool {
+    return states.holding_button(button)
+}
+
+fn clicked(button: usize) -> bool {
+    return states.button_at(button) == states.RISEN
+}
+
+fn cursor_x() -> f64 {
+    return states.pointer_x()
+}
+
+fn cursor_y() -> f64 {
+    return states.pointer_y()
+}
+
+fn scrolled_x() -> f64 {
+    return states.wheel_x()
+}
+
+fn scrolled_y() -> f64 {
+    return states.wheel_y()
+}

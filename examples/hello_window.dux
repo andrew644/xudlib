@@ -1,6 +1,7 @@
 package hello_window
 
 import xud.gfx
+import xud.input
 import xud.platform.glfw
 import xud.vk.error
 import xud.vk.instance
@@ -110,6 +111,9 @@ fn main() {
     frames: u64 = 0
     for !glfw.closing(&win) {
         glfw.pump()
+        if input.tapped(input.ESCAPE) {
+            glfw.ask_to_close(&win)
+        }
         glfw.refresh(&win)
         if win.width == 0 || win.height == 0 {
             glfw.nap(0.01)
