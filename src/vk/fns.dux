@@ -19,6 +19,7 @@ struct InstanceFns {
     get_physical_device_surface_capabilities_khr: raw.vk.PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR,
     get_physical_device_surface_formats_khr: raw.vk.PFN_vkGetPhysicalDeviceSurfaceFormatsKHR,
     get_physical_device_surface_present_modes_khr: raw.vk.PFN_vkGetPhysicalDeviceSurfacePresentModesKHR,
+    destroy_surface_khr: raw.vk.PFN_vkDestroySurfaceKHR,
 }
 
 struct DeviceFns {
@@ -126,6 +127,7 @@ fn load_instance_fns(instance: rawptr) -> Result<InstanceFns, error.Error> {
     get_physical_device_surface_capabilities_khr := soft(instance, c"vkGetPhysicalDeviceSurfaceCapabilitiesKHR") as raw.vk.PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR
     get_physical_device_surface_formats_khr := soft(instance, c"vkGetPhysicalDeviceSurfaceFormatsKHR") as raw.vk.PFN_vkGetPhysicalDeviceSurfaceFormatsKHR
     get_physical_device_surface_present_modes_khr := soft(instance, c"vkGetPhysicalDeviceSurfacePresentModesKHR") as raw.vk.PFN_vkGetPhysicalDeviceSurfacePresentModesKHR
+    destroy_surface_khr := soft(instance, c"vkDestroySurfaceKHR") as raw.vk.PFN_vkDestroySurfaceKHR
     return Ok(InstanceFns {
         get_instance_proc_addr: get_instance_proc_addr,
         destroy_instance: destroy_instance,
@@ -141,6 +143,7 @@ fn load_instance_fns(instance: rawptr) -> Result<InstanceFns, error.Error> {
         get_physical_device_surface_capabilities_khr: get_physical_device_surface_capabilities_khr,
         get_physical_device_surface_formats_khr: get_physical_device_surface_formats_khr,
         get_physical_device_surface_present_modes_khr: get_physical_device_surface_present_modes_khr,
+        destroy_surface_khr: destroy_surface_khr,
     })
 }
 

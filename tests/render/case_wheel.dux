@@ -1,0 +1,66 @@
+package case_wheel
+
+import xud.gfx
+import xud.gfx.core
+import xud.vk.frame
+
+fn byte_at(pixels: []u8, index: usize) -> i64 {
+    return pixels[index] as i64
+}
+
+fn main() {
+    made := gfx.headless(true)
+    renderer := match made {
+        Ok(inner) => inner,
+        Err(why) => panic("the renderer stayed asleep"),
+    }
+    picture := gfx.frame(&renderer, 64, 64)
+    scene := match picture {
+        Ok(one) => one,
+        Err(why) => panic("no frame to draw into"),
+    }
+    spun := frame.spin(&renderer.inner.device)
+    wheel := match spun {
+        Ok(turns) => turns,
+        Err(why) => panic("the wheel would not spin"),
+    }
+    for round in 0..7 {
+        slot := frame.hand(&wheel)
+        opened := frame.begin(&renderer.inner.device, slot)
+        buffer := match opened {
+            Ok(worker) => worker,
+            Err(why) => panic("the slot never opened"),
+        }
+        painted := core.record(renderer.inner, scene.parts, scene.target.image.handle, scene.target.view, 64, 64, buffer, false)
+        match painted {
+            Ok(_) => {},
+            Err(why) => panic("the round was refused"),
+        }
+        closed := frame.end(&renderer.inner.device, slot, buffer, None)
+        match closed {
+            Ok(_) => {},
+            Err(why) => panic("the round would not close"),
+        }
+        frame.turn(&wheel)
+    }
+    resting := frame.hand(&wheel)
+    assert(frame.lane(resting) == 1)
+    frame.sleep(&renderer.inner.device, &wheel)
+    taken := gfx.pixels(&renderer, &scene)
+    shot := match taken {
+        Ok(bits) => bits,
+        Err(why) => panic("the frame could not be read back"),
+    }
+    middle := ((32 * 64 + 32) * 4) as usize
+    assert(byte_at(shot, middle) > 200)
+    assert(byte_at(shot, middle + 1) < 80)
+    assert(byte_at(shot, middle + 2) < 80)
+    assert(byte_at(shot, middle + 3) > 200)
+    assert(byte_at(shot, 0) < 80)
+    assert(byte_at(shot, 2) > 200)
+    free(shot)
+    gfx.destroy_frame(&renderer, &scene)
+    assert(gfx.validation_messages(&renderer) == 0)
+    gfx.destroy(&renderer)
+    println("case_wheel: rounds=7 saved=1")
+}

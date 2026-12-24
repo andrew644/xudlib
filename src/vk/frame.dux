@@ -9,6 +9,7 @@ const IN_FLIGHT: usize = 3
 const FOREVER: u64 = 18446744073709551615
 
 struct Cell {
+    lane: u32,
     fence: rawptr,
     got: rawptr,
     shown: rawptr,
@@ -51,15 +52,20 @@ fn cell(born: *device.Device) -> Result<Cell, error.Error> {
     shown := semaphore(born)?
     pool := cmd.Pool { handle: 0 as rawptr, buffer: 0 as rawptr }
     cmd.open(born, &pool)?
-    return Ok(Cell { fence: wake, got: made, shown: shown, pool: pool })
+    return Ok(Cell { lane: 0, fence: wake, got: made, shown: shown, pool: pool })
 }
 
 fn spin(born: *device.Device) -> Result<Wheel, error.Error> {
     cells := makes(Cell, IN_FLIGHT)
     for i in 0..IN_FLIGHT {
         cells[i] = cell(born)?
+        cells[i].lane = i as u32
     }
     return Ok(Wheel { cells: cells, index: 0 })
+}
+
+fn lane(cell: *Cell) -> u32 {
+    return (*cell).lane
 }
 
 fn hand(wheel: *Wheel) -> *Cell {
@@ -84,6 +90,7 @@ fn begin(born: *device.Device, slot: *Cell) -> Result<rawptr, error.Error> {
 fn end(born: *device.Device, slot: *Cell, buffer: rawptr, before: Option<rawptr>) -> Result<(), error.Error> {
     error.check(born.fns.end_command_buffer(buffer), "vkEndCommandBuffer")?
     stages: [c_uint, 1] = [raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT as c_uint]
+    waits: [rawptr, 1] = [(*slot).got]
     signals: [rawptr, 1] = [(*slot).shown]
     submit := raw.vk.VkSubmitInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_SUBMIT_INFO,
@@ -97,8 +104,9 @@ fn end(born: *device.Device, slot: *Cell, buffer: rawptr, before: Option<rawptr>
         pSignalSemaphores: None,
     }
     if Some(arrived) := before {
+        waits[0] = arrived
         submit.waitSemaphoreCount = 1
-        submit.pWaitSemaphores = Some(arrived)
+        submit.pWaitSemaphores = Some(&waits[0] as rawptr)
         submit.pWaitDstStageMask = Some(&stages[0] as rawptr)
         submit.signalSemaphoreCount = 1
         submit.pSignalSemaphores = Some(&signals[0] as rawptr)

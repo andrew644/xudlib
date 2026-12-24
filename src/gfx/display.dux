@@ -1,0 +1,86 @@
+package xud.gfx.display
+
+import xud.vk.error
+import xud.vk.swap
+import xud.vk.frame
+import xud.gfx.core
+
+struct Display {
+    chain: swap.Swap,
+    wheel: frame.Wheel,
+    vsync: bool,
+}
+
+struct Shown {
+    image: rawptr,
+    view: rawptr,
+    index: u32,
+    width: u32,
+    height: u32,
+    buffer: rawptr,
+    slot: *frame.Cell,
+}
+
+fn make(gfx: *core.Gfx, surface: rawptr, width: u32, height: u32, vsync: bool) -> Result<Display, error.Error> {
+    chain := swap.create(&gfx.device, surface, width, height, vsync, 0 as rawptr)?
+    wheel := frame.spin(&gfx.device)?
+    return Ok(Display { chain: chain, wheel: wheel, vsync: vsync })
+}
+
+fn put(gfx: *core.Gfx, made: *Display) {
+    gfx.device.fns.device_wait_idle(gfx.device.handle)
+    frame.sleep(&gfx.device, &made.wheel)
+    swap.destroy(&gfx.device, &made.chain)
+}
+
+fn settled(gfx: *core.Gfx, made: *Display, width: u32, height: u32) -> bool {
+    return swap.resized(&made.chain, width, height)
+}
+
+fn resize(gfx: *core.Gfx, made: *Display, width: u32, height: u32) -> Result<(), error.Error> {
+    gfx.device.fns.device_wait_idle(gfx.device.handle)
+    return swap.remake(&gfx.device, &made.chain, width, height, made.vsync)
+}
+
+fn show(gfx: *core.Gfx, made: *Display) -> Result<Shown, error.Error> {
+    slot := frame.hand(&made.wheel)
+    buffer := frame.begin(&gfx.device, slot)?
+    return Ok(Shown {
+        image: 0 as rawptr,
+        view: 0 as rawptr,
+        index: 0,
+        width: made.chain.width,
+        height: made.chain.height,
+        buffer: buffer,
+        slot: slot,
+    })
+}
+
+fn grab(gfx: *core.Gfx, made: *Display, shown: *Shown) -> Result<(), error.Error> {
+    index := swap.acquire(&gfx.device, &made.chain, (*shown).slot.got)?
+    (*shown).image = made.chain.images[index as usize]
+    (*shown).view = made.chain.views[index as usize]
+    (*shown).index = index
+    return Ok(())
+}
+
+fn skip(gfx: *core.Gfx, made: *Display, shown: *Shown) -> Result<(), error.Error> {
+    frame.end(&gfx.device, (*shown).slot, (*shown).buffer, None)?
+    frame.turn(&made.wheel)
+    return Ok(())
+}
+
+fn gear(gfx: *core.Gfx, made: *Display) -> Result<core.Tri, error.Error> {
+    return core.tri_in(gfx, 1, 1, made.chain.format)
+}
+
+fn paint(gfx: *core.Gfx, parts: *core.Tri, shown: *Shown) -> Result<(), error.Error> {
+    return core.record(gfx, parts, (*shown).image, (*shown).view, (*shown).width, (*shown).height, (*shown).buffer, true)
+}
+
+fn present(gfx: *core.Gfx, made: *Display, shown: *Shown) -> Result<(), error.Error> {
+    frame.end(&gfx.device, (*shown).slot, (*shown).buffer, Some(((*shown).slot).got))?
+    swap.present(&gfx.device, &made.chain, (*shown).index, (*shown).slot.shown)?
+    frame.turn(&made.wheel)
+    return Ok(())
+}

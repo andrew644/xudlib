@@ -26,13 +26,17 @@ struct Gfx {
     device: device.Device,
 }
 
-fn headless(validate: bool) -> Result<Gfx, error.Error> {
-    made := instance.create(None, validate, &instance.none_requested())?
+fn wake(validate: bool, extra: *instance.Requests, presents: Option<instance.Presents>) -> Result<Gfx, error.Error> {
+    made := instance.create(None, validate, extra)?
     born := make(instance.Instance)
     *born = made
-    physical := instance.pick_physical(born, None)?
-    awake := device.create(born, physical, None)?
+    physical := instance.pick_physical(born, presents)?
+    awake := device.create(born, physical, presents)?
     return Ok(Gfx { instance: born, device: awake })
+}
+
+fn headless(validate: bool) -> Result<Gfx, error.Error> {
+    return wake(validate, &instance.none_requested(), None)
 }
 
 fn close(gfx: *Gfx) {
@@ -97,6 +101,10 @@ struct Tri {
 }
 
 fn tri(gfx: *Gfx, width: u32, height: u32) -> Result<Tri, error.Error> {
+    return tri_in(gfx, width, height, raw.vk.VK_FORMAT_B8G8R8A8_UNORM)
+}
+
+fn tri_in(gfx: *Gfx, width: u32, height: u32, format_wanted: c_uint) -> Result<Tri, error.Error> {
     vs := module_from(gfx, "vs/model")?
     fs := module_from(gfx, "fs/model_unlit")?
     fns := &gfx.device.fns
@@ -246,8 +254,7 @@ fn tri(gfx: *Gfx, width: u32, height: u32) -> Result<Tri, error.Error> {
         viewMask: 0,
         pColorAttachmentFormats: None,
     }
-    format: u32 = raw.vk.VK_FORMAT_B8G8R8A8_UNORM as u32
-    rendering.pColorAttachmentFormats = Some(&format as rawptr)
+    rendering.pColorAttachmentFormats = Some(&format_wanted as rawptr)
     chain := &rendering as rawptr
     pipe_info := raw.vk.VkGraphicsPipelineCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
@@ -337,10 +344,8 @@ fn peek_u8(at: rawptr, index: usize) -> u8 {
     return *(room.offset(index as i64))
 }
 
-fn draw(gfx: *Gfx, parts: *Tri, made: *Target) -> Result<(), error.Error> {
+fn record(gfx: *Gfx, parts: *Tri, image: rawptr, view: rawptr, width: u32, height: u32, worker: rawptr, to_present: bool) -> Result<(), error.Error> {
     fns := &gfx.device.fns
-    pool := cmd.Pool { handle: 0 as rawptr, buffer: 0 as rawptr }
-    worker := cmd.begin_once(&gfx.device, &pool)?
 
     let_colour := raw.vk.VkImageMemoryBarrier2 {
         sType: raw.vk.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
@@ -353,7 +358,7 @@ fn draw(gfx: *Gfx, parts: *Tri, made: *Target) -> Result<(), error.Error> {
         newLayout: raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
         srcQueueFamilyIndex: 0xFFFFFFFF,
         dstQueueFamilyIndex: 0xFFFFFFFF,
-        image: made.image.handle,
+        image: image,
         subresourceRange: raw.vk.VkImageSubresourceRange {
             aspectMask: raw.vk.VK_IMAGE_ASPECT_COLOR_BIT,
             baseMipLevel: 0,
@@ -383,7 +388,7 @@ fn draw(gfx: *Gfx, parts: *Tri, made: *Target) -> Result<(), error.Error> {
     attachment := raw.vk.VkRenderingAttachmentInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
         pNext: 0 as rawptr,
-        imageView: made.view,
+        imageView: view,
         imageLayout: raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
         resolveMode: raw.vk.VK_RESOLVE_MODE_NONE,
         resolveImageView: 0 as rawptr,
@@ -399,7 +404,7 @@ fn draw(gfx: *Gfx, parts: *Tri, made: *Target) -> Result<(), error.Error> {
         renderArea: raw.vk.VkRect2D {
             offset: raw.vk.VkOffset2D { x: 0, y: 0 },
             extent: raw.vk.VkExtent2D {
-                width: made.width, height: made.height, },
+                width: width, height: height, },
         },
         layerCount: 1,
         viewMask: 0,
@@ -412,13 +417,13 @@ fn draw(gfx: *Gfx, parts: *Tri, made: *Target) -> Result<(), error.Error> {
 
     viewport := raw.vk.VkViewport {
         x: 0.0, y: 0.0,
-        width: made.width as f32, height: made.height as f32,
+        width: width as f32, height: height as f32,
         minDepth: 0.0, maxDepth: 1.0,
     }
     scissor := raw.vk.VkRect2D {
         offset: raw.vk.VkOffset2D { x: 0, y: 0 },
         extent: raw.vk.VkExtent2D {
-            width: made.width, height: made.height, },
+            width: width, height: height, },
     }
     fns.cmd_set_viewport(worker, 0, 1, Some(&viewport as rawptr))
     fns.cmd_set_scissor(worker, 0, 1, Some(&scissor as rawptr))
@@ -446,6 +451,46 @@ fn draw(gfx: *Gfx, parts: *Tri, made: *Target) -> Result<(), error.Error> {
     fns.cmd_draw(worker, 3, 1, 0, 0)
     fns.cmd_end_rendering(worker)
 
+    if to_present {
+        shown_image := raw.vk.VkImageMemoryBarrier2 {
+            sType: raw.vk.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+            pNext: 0 as rawptr,
+            srcStageMask: raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            srcAccessMask: raw.vk.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+            dstStageMask: raw.vk.VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT,
+            dstAccessMask: raw.vk.VK_ACCESS_2_NONE,
+            oldLayout: raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            newLayout: raw.vk.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+            srcQueueFamilyIndex: 0xFFFFFFFF,
+            dstQueueFamilyIndex: 0xFFFFFFFF,
+            image: image,
+            subresourceRange: raw.vk.VkImageSubresourceRange {
+                aspectMask: raw.vk.VK_IMAGE_ASPECT_COLOR_BIT,
+                baseMipLevel: 0,
+                levelCount: 1,
+                baseArrayLayer: 0,
+                layerCount: 1,
+            },
+        }
+        shown := raw.vk.VkDependencyInfo {
+            sType: raw.vk.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+            pNext: 0 as rawptr,
+            dependencyFlags: 0,
+            memoryBarrierCount: 0,
+            pMemoryBarriers: None,
+            bufferMemoryBarrierCount: 0,
+            pBufferMemoryBarriers: None,
+            imageMemoryBarrierCount: 1, pImageMemoryBarriers: Some(&shown_image as rawptr),
+        }
+        fns.cmd_pipeline_barrier2(worker, Some(&shown as rawptr))
+    }
+    return Ok(())
+}
+
+fn draw(gfx: *Gfx, parts: *Tri, made: *Target) -> Result<(), error.Error> {
+    pool := cmd.Pool { handle: 0 as rawptr, buffer: 0 as rawptr }
+    worker := cmd.begin_once(&gfx.device, &pool)?
+    record(gfx, parts, made.image.handle, made.view, made.width, made.height, worker, false)?
     cmd.finish(&gfx.device, &pool)?
     cmd.submit_and_wait(&gfx.device, worker)?
     cmd.end(&gfx.device, &pool)

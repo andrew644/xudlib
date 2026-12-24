@@ -6,6 +6,7 @@ package xud.gfx
 // tests and the render tools drive it; the windowed path joins later.
 
 import xud.gfx.core
+import xud.gfx.display
 import xud.vk.instance
 import xud.vk.error
 import xud.load.png
@@ -24,6 +25,25 @@ fn headless(validate: bool) -> Result<Renderer, error.Error> {
     slot := make(core.Gfx)
     *slot = made
     return Ok(Renderer { inner: slot })
+}
+
+fn wake(validate: bool, requests: *instance.Requests, presents: Option<instance.Presents>) -> Result<Renderer, error.Error> {
+    made := core.wake(validate, requests, presents)?
+    slot := make(core.Gfx)
+    *slot = made
+    return Ok(Renderer { inner: slot })
+}
+
+fn instance_handle(renderer: *Renderer) -> rawptr {
+    return renderer.inner.instance.handle
+}
+
+fn wait_idle(renderer: *Renderer) {
+    renderer.inner.device.fns.device_wait_idle(renderer.inner.device.handle)
+}
+
+fn drop_surface(renderer: *Renderer, surface: rawptr) {
+    renderer.inner.instance.fns.destroy_surface_khr(renderer.inner.instance.handle, surface, None)
 }
 
 fn destroy(renderer: *Renderer) {
@@ -58,6 +78,66 @@ fn pixels(renderer: *Renderer, made: *Frame) -> Result<[]u8, error.Error> {
 
 fn validation_messages(renderer: *Renderer) -> u32 {
     return instance.validation_count()
+}
+
+struct Fixture {
+    parts: *core.Tri,
+}
+
+fn destroy_fixture(renderer: *Renderer, gear: *Fixture) {
+    core.destroy_tri(renderer.inner, gear.parts)
+    free(gear.parts)
+}
+
+fn screen_fixture(renderer: *Renderer, made: *Screen) -> Result<Fixture, error.Error> {
+    parts := display.gear(renderer.inner, made.inner)?
+    home := make(core.Tri)
+    *home = parts
+    return Ok(Fixture { parts: home })
+}
+
+struct Screen {
+    inner: *display.Display,
+}
+
+fn screen(renderer: *Renderer, surface: rawptr, width: u32, height: u32, vsync: bool) -> Result<Screen, error.Error> {
+    made := display.make(renderer.inner, surface, width, height, vsync)?
+    home := make(display.Display)
+    *home = made
+    return Ok(Screen { inner: home })
+}
+
+fn destroy_screen(renderer: *Renderer, made: *Screen) {
+    display.put(renderer.inner, made.inner)
+    free(made.inner)
+}
+
+fn resized(renderer: *Renderer, made: *Screen, width: u32, height: u32) -> bool {
+    return display.settled(renderer.inner, made.inner, width, height)
+}
+
+fn resize(renderer: *Renderer, made: *Screen, width: u32, height: u32) -> Result<(), error.Error> {
+    return display.resize(renderer.inner, made.inner, width, height)
+}
+
+fn show(renderer: *Renderer, made: *Screen) -> Result<display.Shown, error.Error> {
+    return display.show(renderer.inner, made.inner)
+}
+
+fn grab(renderer: *Renderer, made: *Screen, shown: *display.Shown) -> Result<(), error.Error> {
+    return display.grab(renderer.inner, made.inner, shown)
+}
+
+fn skip(renderer: *Renderer, made: *Screen, shown: *display.Shown) -> Result<(), error.Error> {
+    return display.skip(renderer.inner, made.inner, shown)
+}
+
+fn paint(renderer: *Renderer, gear: *Fixture, shown: *display.Shown) -> Result<(), error.Error> {
+    return display.paint(renderer.inner, gear.parts, shown)
+}
+
+fn present(renderer: *Renderer, made: *Screen, shown: *display.Shown) -> Result<(), error.Error> {
+    return display.present(renderer.inner, made.inner, shown)
 }
 
 fn save_png(made: *Frame, path: string, rgba: []u8) -> bool {

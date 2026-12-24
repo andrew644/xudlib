@@ -163,6 +163,10 @@ fn pump() {
     glfw_raw.glfw3.glfwPollEvents()
 }
 
+fn nap(seconds: f64) {
+    glfw_raw.glfw3.glfwWaitEventsTimeout(seconds)
+}
+
 fn settle() {
     states.settle()
 }

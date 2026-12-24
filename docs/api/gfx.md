@@ -1,9 +1,10 @@
 # `xud/gfx` — the drawing surface
 
-**Door 2's published surface as of M2.** Open a renderer with no window, ask it for a frame of a
-fixed size, draw into it, read the pixels back. It is the path the tests and the render tools
-drive, and it is the whole of what exists today: the window, the swapchain and the frame loop are
-M3 (§16), and the scene behind `frame` is still the M2 triangle rather than anything a game draws.
+**Door 2's published surface as of M3.** Open a renderer — with no window at all, or around a
+window's surface — ask it for a frame, draw into it, and either read the pixels back or present
+them to the screen. The headless path is what the tests and the render tools drive; the windowed
+path adds the swapchain, the in-flight wheel and the frame loop. The scene drawn is still the M2
+triangle rather than anything a game draws.
 
 A program imports one module:
 
@@ -37,8 +38,8 @@ struct Renderer {
 ```
 
 One `VkInstance` and one `VkDevice`, plus the entry-point tables loaded for each (§8.2). `headless`
-makes one and `destroy` buries it; `inner` is an implementation detail and is not part of the
-surface, so treat a `Renderer` as an opaque handle rather than a record to reach into.
+and `wake` make one and `destroy` buries it; `inner` is an implementation detail and is not part of
+the surface, so treat a `Renderer` as an opaque handle rather than a record to reach into.
 
 It is a value that holds one pointer. Copying one gives two names for the same device, which is
 harmless until `destroy` runs — after that every copy dangles. Keep one per thread and pass `&`
@@ -84,6 +85,55 @@ flag that says "I want the complaints".
 Fails with `Error::Unsupported` when no physical device speaks 1.3 or none offers a queue family
 that draws, `Error::Vk` when the instance or the device refuses, and `Error::OutOfMemory` when the
 host says no.
+
+### `wake`
+
+```dux
+fn wake(validate: bool, requests: *instance.Requests, presents: Option<instance.Presents>) -> Result<Renderer, error.Error>
+```
+
+The windowed twin of `headless`. Everything `headless` does — device selection, the 1.3 floor, the
+entry-point tables, the optional validation layer — plus two things a window demands: `requests`
+carries the instance extensions the display server names (GLFW's list, via
+`xud/platform/glfw.extensions`), and `presents` carries the question *does this physical device
+present to this surface*, answered by the platform's `glfwGetPhysicalDevicePresentationSupport`
+passthrough. A device that draws but cannot present is skipped, and if none can, the verdict is
+`Error::Unsupported("no device shows this window")` rather than a swapchain that would fail later.
+
+The surface itself is not here — it is made by the platform (`glfw.surface`) and handed to `screen`
+— because the renderer must exist before a surface can, and `presents` needs the instance to ask
+its question with.
+
+### `instance_handle`
+
+```dux
+fn instance_handle(renderer: *Renderer) -> rawptr
+```
+
+The `VkInstance` behind the renderer, as an opaque pointer — the one argument
+`glfw.surface` needs to build a `VkSurfaceKHR` against this instance. It is a handle, not an
+object: do not destroy it here, and do not use it after `destroy`.
+
+### `wait_idle`
+
+```dux
+fn wait_idle(renderer: *Renderer)
+```
+
+`vkDeviceWaitIdle`. Teardown needs it in the caller's hands: frames presented but never re-acquired
+still have command buffers in flight, and destroying the geometry they reference while they run is
+exactly what the validation layer shouts about. Call it once after the loop ends and before
+`destroy_fixture`.
+
+### `drop_surface`
+
+```dux
+fn drop_surface(renderer: *Renderer, surface: rawptr)
+```
+
+Destroys a surface made by `glfw.surface`. GLFW 3.5 creates surfaces but does not destroy them, so
+the instance's entry point lives behind this call. The swapchain made from the surface must already
+be gone — `destroy_screen` first, then this, then `destroy`.
 
 ### `destroy`
 
@@ -176,6 +226,175 @@ taken as-is, already encoded. Answers `false` when the encode or the write faile
 report which, because the only useful response is to look at the path and try again. Nothing here
 touches the device, so a picture can be re-saved from bytes alone without a renderer.
 
+## Screens
+
+### `Screen`
+
+```dux
+struct Screen {
+    inner: *display.Display,
+}
+```
+
+A swapchain and the in-flight wheel beside it: three cells, each a fence (born signaled), an
+acquire semaphore, a present semaphore and a resettable command pool — §8.4's `frames_in_flight`
+of 3. Like `Renderer`, an opaque handle; like `Frame`, destroy it before the `Renderer` that made
+it, and before the surface it was built on.
+
+### `screen`
+
+```dux
+fn screen(renderer: *Renderer, surface: rawptr, width: u32, height: u32, vsync: bool) -> Result<Screen, error.Error>
+```
+
+Creates the swapchain for `surface` at `width` × `height` and spins the wheel. The format is
+`B8G8R8A8_SRGB` when offered; the present mode is the first of FIFO, FIFO_RELAXED and MAILBOX the
+surface offers, and `vsync: false` asks for MAILBOX first instead (§8.4's preference order).
+Image count is the surface's minimum plus one, clamped to its maximum.
+
+### `destroy_screen`
+
+```dux
+fn destroy_screen(renderer: *Renderer, made: *Screen)
+```
+
+Waits for the device, destroys the wheel's semaphores, fences and command pools, then the
+swapchain, its images and views. After this the surface can be dropped.
+
+### `resized`
+
+```dux
+fn resized(renderer: *Renderer, made: *Screen, width: u32, height: u32) -> bool
+```
+
+Asks whether the window's current extent differs from the swapchain's. §8.4 lists extent-change as
+one of the recreation triggers; this is the one the window hands you before the frame begins,
+so the rebuild happens at the safe point instead of mid-draw.
+
+### `resize`
+
+```dux
+fn resize(renderer: *Renderer, made: *Screen, width: u32, height: u32) -> Result<(), error.Error>
+```
+
+Rebuilds the swapchain at the new size — the one place recreation happens, per §8.4. It waits for
+the device first (resize is the safe point; nothing is in flight), destroys the old chain, and
+creates a new one passing the old as `oldSwapchain` so the driver may reuse memory. The wheel
+survives: its cells are the swapchain's neighbours, not its parts. Zero-sized extents are refused
+with `Error::SurfaceUnavailable` rather than passed to the driver.
+
+## Fixtures
+
+### `Fixture`
+
+```dux
+struct Fixture {
+    parts: *core.Tri,
+}
+```
+
+The M2 triangle as a pipeline: shader modules, vertex buffer, push-constant layout. A pipeline
+built for dynamic rendering is welded to the *format* it renders into — the
+`VkPipelineRenderingCreateInfo` must name it exactly — so a `Fixture` belongs to the attachment it
+was built for, and `Frame` and `Screen` need different ones.
+
+### `screen_fixture`
+
+```dux
+fn screen_fixture(renderer: *Renderer, made: *Screen) -> Result<Fixture, error.Error>
+```
+
+Builds the triangle against the screen's own swapchain format, whatever `screen` picked. Make it
+after the `Screen`, destroy it before the `Screen` (and after `wait_idle`, so no in-flight frame
+still references it).
+
+### `destroy_fixture`
+
+```dux
+fn destroy_fixture(renderer: *Renderer, gear: *Fixture)
+```
+
+Destroys the pipeline, layout, shader modules and buffers behind a `Fixture`, headless or screen
+alike. As with `destroy_frame`, the draws that used it must have finished.
+
+## The frame loop
+
+A frame on a screen is five calls, in §4.2's order. `Shown` is the frame in flight — the wheel
+cell it belongs to, the image acquired from the swapchain and its view, the extent, and the
+command buffer being recorded into. It is a record from `show` and an argument to the calls that
+follow; it does not outlive the frame.
+
+```dux
+see := gfx.show(&renderer, &board)?             // wheel's turn; fence wait; command buffer restarts
+gfx.grab(&renderer, &board, &see)?             // acquire the swapchain image
+gfx.paint(&renderer, &gear, &see)?             // record: barrier, clear, draw, transition to present
+gone := gfx.present(&renderer, &board, &see)   // submit and present; the wheel turns
+```
+
+A stale answer from `grab` or `present` (`OutOfDate`, `Suboptimal`, `SurfaceUnavailable`) is
+handled, not panicked: `skip` the frame if it has not been submitted, rebuild the screen, keep
+looping. `examples/hello_window.dux` is the worked example.
+
+### `show`
+
+```dux
+fn show(renderer: *Renderer, made: *Screen) -> Result<display.Shown, error.Error>
+```
+
+Begins the frame the way §4.2 orders it: take the wheel's next cell, wait its fence (so at most
+three frames are ever in flight), reset the fence, reset and restart its command pool. The image is
+*not* acquired yet — that is `grab` — because an acquire that fails with `OutOfDate` must be able
+to retire the frame cleanly, and a frame that never acquired has nothing to retire.
+
+### `grab`
+
+```dux
+fn grab(renderer: *Renderer, made: *Screen, shown: *display.Shown) -> Result<(), error.Error>
+```
+
+`vkAcquireNextImageKHR` on the cell's acquire semaphore, and fills in the image, view and index
+`paint` needs. `Error::OutOfDate`, `Error::Suboptimal` and `Error::SurfaceUnavailable` are not
+disasters — they are the swapchain saying *rebuild me*: answer with `skip`, then `resize` or let
+the loop's next turn handle it, as `hello_window` does. Anything else is a lost device.
+
+### `skip`
+
+```dux
+fn skip(renderer: *Renderer, made: *Screen, shown: *display.Shown) -> Result<(), error.Error>
+```
+
+Retires a frame that will never be presented: end the command buffer, submit it with no waits and
+no signals — so the cell's fence still passes and the wheel can turn — and present nothing. The
+acquire semaphore that was signalled and never waited on is retired by the submit's implicit
+queue progression; this is the one place a cell is spent without painting it.
+
+### `paint`
+
+```dux
+fn paint(renderer: *Renderer, gear: *Fixture, shown: *display.Shown) -> Result<(), error.Error>
+```
+
+Records into the frame's command buffer: the transition into colour-attachment-optimal, the clear,
+the draw, and the transition into `PRESENT_SRC_KHR` that lets the image be presented. Recording
+only — nothing submits or waits here, so the frame stays in flight until `present`.
+
+### `present`
+
+```dux
+fn present(renderer: *Renderer, made: *Screen, shown: *display.Shown) -> Result<(), error.Error>
+```
+
+Submits the command buffer waiting on the acquire semaphore, signalling the cell's present
+semaphore and fence, then presents the image waiting on that semaphore, and turns the wheel.
+`OutOfDate` and friends arrive here as they do at `grab`: the frame was already submitted, so the
+answer is to rebuild the screen and keep going, not to retry the submit.
+
+One caveat §8.5 knows about: three per-frame present semaphores are correct when the presentation
+engine keeps up, and a compositor that falls more than three images behind reuses a semaphore the
+swapchain may still hold — the validation layer will say so loudly. The fixes the layer suggests
+(per-image semaphores, or `VK_KHR_swapchain_maintenance1` with a fence on present) are candidates
+for a later milestone; on a box where presents complete, presents complete.
+
 ## Diagnostics
 
 ### `validation_messages`
@@ -195,10 +414,13 @@ twice and subtracts.
 
 ## Not yet
 
-The windowed path — surface, swapchain, resize, `should_close` — is M3, and it arrives beside
-`headless` rather than replacing it, so the headless case keeps running. Depth, MSAA, real
-materials and the draw list are M4 and M5. Until then `draw` draws one triangle and `Frame` is the
-closest thing to a pass that exists.
+Depth, MSAA, real materials and the draw list are M4 and M5. Until then `draw` and `paint` draw
+one triangle and `Frame`/`Screen` are the closest things to a pass that exist.
+
+The recreation triggers §8.4 lists are half wired: extent-change arrives through `resized`, and
+`OutOfDate`/`Suboptimal`/`SurfaceUnavailable` arrive through `grab` and `present`, but a *lost*
+surface (window destroyed, monitor unplugged) still needs the platform to say so before
+`recreate` can do the deeper rebuild. The example treats every stale answer as a resize.
 
 One rough edge a caller meets immediately: the `error.Error` these signatures name lives in
 `src/vk/error`, below the `xud/` line (§5), because door 1 has no error module of its own yet. A

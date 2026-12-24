@@ -8,14 +8,15 @@
 #   tools/layout_gate.sh ring 1: xud/math's bytes against the same C structs
 #
 # Ring 3: the headless frame — one device, one offscreen target, one draw,
-# one readback to a PNG the assertions and eyes both check.
+# one readback to a PNG the assertions and eyes both check; and the wheel —
+# the same frame loop the window runs, spun headless for seven rounds.
 #
 # Ring 4 runs second because it costs no compile: it reads the source against
 # docs/api/ rather than building anything (R4, design/13a §13.1).
 #
-# Ring 5 (the example set) arrives with the milestone that gives it something
-# to check; until then a gate that skipped it would be lying, so it is absent
-# rather than green.
+# Ring 5: the example set. hello_window is built (presenting needs a display
+# this gate does not have, so running it stays a human act: XUD_FRAMES=N
+# spins it for a while and exits).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -57,6 +58,13 @@ tools/layout_gate.sh
 step "the headless frame"
 mkdir -p out
 duxc run tests/render/case_triangle.dux
+
+step "the headless wheel"
+duxc run tests/render/case_wheel.dux
+
+step "the window example builds"
+mkdir -p out
+duxc build examples/hello_window.dux -o out/hello_window
 
 echo
 echo "gate: green"

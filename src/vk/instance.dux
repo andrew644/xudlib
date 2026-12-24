@@ -31,6 +31,11 @@ fn tally(
     user: rawptr,
 ) -> c_uint {
     messages = ((messages + (1 as u32)) as u32)
+    if Some(said) := data {
+        if Some(text) := (*said).pMessage {
+            println($"validation: {text as string}")
+        }
+    }
     return 0
 }
 

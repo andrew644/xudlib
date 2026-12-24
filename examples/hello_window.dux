@@ -1,0 +1,146 @@
+package hello_window
+
+import xud.gfx
+import xud.platform.glfw
+import xud.vk.error
+import xud.vk.instance
+import std.strings
+
+extern "C" {
+    fn getenv(name: *c_char) -> *c_char
+}
+
+fn wants_hidden() -> bool {
+    return getenv(c"XUD_HIDDEN") != 0 as *c_char
+}
+
+fn frame_limit() -> u64 {
+    got := getenv(c"XUD_FRAMES")
+    if got == 0 as *c_char {
+        return 0
+    }
+    text := got as string
+    return match strings.parse_u64(text) {
+        Some(n) => n,
+        None => 0,
+    }
+}
+
+fn worth_another_go(why: error.Error) -> bool {
+    return match why {
+        error.Error::OutOfDate => true,
+        error.Error::Suboptimal => true,
+        error.Error::SurfaceUnavailable => true,
+        _ => false,
+    }
+}
+
+fn one_frame(renderer: *gfx.Renderer, board: *gfx.Screen, gear: *gfx.Fixture) -> Result<bool, error.Error> {
+    opened := gfx.show(renderer, board)
+    see := match opened {
+        Ok(see) => see,
+        Err(why) => { panic("the frame never began") },
+    }
+    held := gfx.grab(renderer, board, &see)
+    match held {
+        Ok(_) => {},
+        Err(why) => {
+            if worth_another_go(why) {
+                gfx.skip(renderer, board, &see)?
+                return Ok(false)
+            }
+            panic("no image to draw on")
+        },
+    }
+    painted := gfx.paint(renderer, gear, &see)
+    match painted {
+        Ok(_) => {},
+        Err(why) => {
+            gfx.skip(renderer, board, &see)?
+            panic("the paint was refused")
+        },
+    }
+    gone := gfx.present(renderer, board, &see)
+    match gone {
+        Ok(_) => {},
+        Err(why) => {
+            if worth_another_go(why) {
+                return Ok(false)
+            }
+            panic("the present was refused")
+        },
+    }
+    return Ok(true)
+}
+
+fn main() {
+    win := glfw.blank()
+    reached := glfw.reach(c"hello window", 960, 540, !wants_hidden(), &win)
+    if !reached {
+        println("hello_window wants a display, and this box has none")
+        return
+    }
+    asked := glfw.extensions()
+    requests := match asked {
+        Ok(list) => list,
+        Err(why) => panic("glfw named no instance extensions"),
+    }
+    woken := gfx.wake(true, &requests, Some((&glfw.presents) as instance.Presents))
+    renderer := match woken {
+        Ok(made) => made,
+        Err(why) => panic("no device shows this window"),
+    }
+    made_surface := glfw.surface(gfx.instance_handle(&renderer), &win)
+    surf := match made_surface {
+        Ok(at) => at,
+        Err(why) => panic("the window offers no surface"),
+    }
+    glfw.refresh(&win)
+    opened := gfx.screen(&renderer, surf, win.width, win.height, !wants_hidden())
+    board := match opened {
+        Ok(made) => made,
+        Err(why) => panic("no swapchain for this window"),
+    }
+    built := gfx.screen_fixture(&renderer, &board)
+    gear := match built {
+        Ok(made) => made,
+        Err(why) => panic("no fixture to draw"),
+    }
+    limit := frame_limit()
+    frames: u64 = 0
+    for !glfw.closing(&win) {
+        glfw.pump()
+        glfw.refresh(&win)
+        if win.width == 0 || win.height == 0 {
+            glfw.nap(0.01)
+            continue
+        }
+        if gfx.resized(&renderer, &board, win.width, win.height) {
+            remade := gfx.resize(&renderer, &board, win.width, win.height)
+            match remade {
+                Ok(_) => {},
+                Err(why) => panic("the swapchain refused to be remade"),
+            }
+        }
+        drew := one_frame(&renderer, &board, &gear)
+        drawn := match drew {
+            Ok(ran) => ran,
+            Err(why) => false,
+        }
+        if drawn {
+            frames = frames + 1
+            if limit != 0 && frames >= limit {
+                glfw.ask_to_close(&win)
+            }
+        }
+        glfw.settle()
+    }
+    println($"hello_window drew {frames} frames")
+    gfx.wait_idle(&renderer)
+    gfx.destroy_fixture(&renderer, &gear)
+    gfx.destroy_screen(&renderer, &board)
+    gfx.drop_surface(&renderer, surf)
+    gfx.destroy(&renderer)
+    glfw.close(&win)
+    assert(gfx.validation_messages(&renderer) == 0)
+}
