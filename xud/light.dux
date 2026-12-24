@@ -1,0 +1,137 @@
+package xud.light
+
+import xud.math
+
+const MAX_POINTS: usize = 64
+const MAX_SPOTS: usize = 16
+
+const HEADER_WORDS: usize = 4
+const POINT_WORDS: usize = 8
+const SPOT_WORDS: usize = 16
+const BUFFER_WORDS: usize = HEADER_WORDS + MAX_POINTS * POINT_WORDS + MAX_SPOTS * SPOT_WORDS
+const BUFFER_BYTES: usize = BUFFER_WORDS * 4
+
+struct Sun {
+    color: math.Color,
+    gain: f32,
+    direction: math.Vec3,
+    casts_shadow: bool,
+}
+
+private global rig: [f32, BUFFER_WORDS] = [0.0 # BUFFER_WORDS]
+private global points: usize = 0
+private global spots: usize = 0
+private global night: math.Color = math.Color { r: 0.055, g: 0.09, b: 0.13, a: 1.0 }
+private global night_gain: f32 = 1.0
+private global shine: Sun = Sun { color: math.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }, gain: 0.0, direction: math.Vec3 { x: 0.0, y: -1.0, z: 0.0 }, casts_shadow: false }
+private global risen: bool = false
+private global shade: bool = false
+
+fn reset() {
+    for word in 0..BUFFER_WORDS {
+        rig[word] = 0.0
+    }
+    points = 0
+    spots = 0
+    night = math.Color { r: 0.055, g: 0.09, b: 0.13, a: 1.0 }
+    night_gain = 1.0
+    risen = false
+    shade = false
+}
+
+fn ambient(tone: math.Color, gain: f32) {
+    night = tone
+    night_gain = gain
+}
+
+fn directional(tone: math.Color, gain: f32, dir: math.Vec3) {
+    shine = Sun {
+        color: tone,
+        gain: gain,
+        direction: dir.normalized(),
+        casts_shadow: shade,
+    }
+    risen = true
+}
+
+fn shadows(on: bool) {
+    shade = on
+    if risen {
+        shine = Sun {
+            color: shine.color,
+            gain: shine.gain,
+            direction: shine.direction,
+            casts_shadow: on,
+        }
+    }
+}
+
+fn point(tone: math.Color, gain: f32, at: math.Vec3, reach: f32) {
+    if points >= MAX_POINTS {
+        return
+    }
+    base := HEADER_WORDS + points * POINT_WORDS
+    rig[base + 0] = at.x
+    rig[base + 1] = at.y
+    rig[base + 2] = at.z
+    rig[base + 3] = reach
+    rig[base + 4] = tone.r
+    rig[base + 5] = tone.g
+    rig[base + 6] = tone.b
+    rig[base + 7] = gain
+    points = points + 1
+    rig[0] = points as f32
+}
+
+fn spot(tone: math.Color, gain: f32, at: math.Vec3, dir: math.Vec3, inner: f32, outer: f32, reach: f32) {
+    if spots >= MAX_SPOTS {
+        return
+    }
+    base := HEADER_WORDS + MAX_POINTS * POINT_WORDS + spots * SPOT_WORDS
+    aim := dir.normalized()
+    rig[base + 0] = at.x
+    rig[base + 1] = at.y
+    rig[base + 2] = at.z
+    rig[base + 3] = reach
+    rig[base + 4] = aim.x
+    rig[base + 5] = aim.y
+    rig[base + 6] = aim.z
+    rig[base + 7] = 0.0
+    rig[base + 8] = math.cos(inner)
+    rig[base + 9] = math.cos(outer)
+    rig[base + 10] = 0.0
+    rig[base + 11] = 0.0
+    rig[base + 12] = tone.r
+    rig[base + 13] = tone.g
+    rig[base + 14] = tone.b
+    rig[base + 15] = gain
+    spots = spots + 1
+    rig[1] = spots as f32
+}
+
+fn packed() -> []f32 {
+    return &rig
+}
+
+fn point_count() -> usize {
+    return points
+}
+
+fn spot_count() -> usize {
+    return spots
+}
+
+fn sun() -> Option<Sun> {
+    if !risen {
+        return None
+    }
+    return Some(shine)
+}
+
+fn ambient_tone() -> math.Color {
+    return night
+}
+
+fn ambient_gain() -> f32 {
+    return night_gain
+}

@@ -1,0 +1,106 @@
+package light_test
+
+import xud.light
+import xud.math
+
+fn v(x: f32, y: f32, z: f32) -> math.Vec3 {
+    return math.Vec3 { x: x, y: y, z: z }
+}
+
+fn tone(r: f32, g: f32, b: f32) -> math.Color {
+    return math.Color { r: r, g: g, b: b, a: 1.0 }
+}
+
+#[test]
+fn a_fresh_rig_holds_no_lights_and_a_quiet_sun() {
+    light.reset()
+    assert(light.point_count() == 0)
+    assert(light.spot_count() == 0)
+    assert(light.sun().is_none())
+}
+
+#[test]
+fn a_point_lands_in_its_row_of_the_packed_rig() {
+    light.reset()
+    light.point(tone(1.0, 0.5, 0.25), 8.0, v(1.0, 2.0, 3.0), 12.0)
+    words := light.packed()
+    assert(light.point_count() == 1)
+    assert(math.approx(words[0], 1.0, 0.0001))
+    base := light.HEADER_WORDS
+    assert(math.approx(words[base + 0], 1.0, 0.0001))
+    assert(math.approx(words[base + 1], 2.0, 0.0001))
+    assert(math.approx(words[base + 2], 3.0, 0.0001))
+    assert(math.approx(words[base + 3], 12.0, 0.0001))
+    assert(math.approx(words[base + 4], 1.0, 0.0001))
+    assert(math.approx(words[base + 5], 0.5, 0.0001))
+    assert(math.approx(words[base + 7], 8.0, 0.0001))
+}
+
+#[test]
+fn a_spot_carries_its_aim_and_its_cone_as_cosines() {
+    light.reset()
+    light.spot(tone(0.2, 0.4, 0.8), 5.0, v(0.0, 1.0, 0.0), v(0.0, 0.0, -2.0), 0.0, 0.5, 30.0)
+    words := light.packed()
+    assert(light.spot_count() == 1)
+    base := light.HEADER_WORDS + light.MAX_POINTS * light.POINT_WORDS
+    assert(math.approx(words[0], 0.0, 0.0001))
+    assert(math.approx(words[1], 1.0, 0.0001))
+    assert(math.approx(words[base + 0], 0.0, 0.0001))
+    assert(math.approx(words[base + 1], 1.0, 0.0001))
+    assert(math.approx(words[base + 2], 0.0, 0.0001))
+    assert(math.approx(words[base + 3], 30.0, 0.0001))
+    assert(math.approx(words[base + 4], 0.0, 0.0001))
+    assert(math.approx(words[base + 5], 0.0, 0.0001))
+    assert(math.approx(words[base + 6], -1.0, 0.0001))
+    assert(math.approx(words[base + 8], 1.0, 0.0001))
+    assert(math.approx(words[base + 12], 0.2, 0.0001))
+    assert(math.approx(words[base + 15], 5.0, 0.0001))
+}
+
+#[test]
+fn the_seventy_fifth_point_is_turned_away() {
+    light.reset()
+    for n in 0..(light.MAX_POINTS + 6) {
+        light.point(tone(1.0, 1.0, 1.0), 1.0, v(n as f32, 0.0, 0.0), 4.0)
+    }
+    assert(light.point_count() == light.MAX_POINTS)
+    assert(math.approx(light.packed()[0], light.MAX_POINTS as f32, 0.0001))
+}
+
+#[test]
+fn a_sun_keeps_its_direction_a_unit_arrow() {
+    light.reset()
+    light.directional(tone(1.0, 0.9, 0.8), 3.0, v(0.0, -2.0, 0.0))
+    seen := match light.sun() {
+        Some(lit) => lit,
+        None => panic("the sun set on the test"),
+    }
+    assert(math.approx(seen.direction.length(), 1.0, 0.0001))
+    assert(math.approx(seen.direction.y, -1.0, 0.0001))
+    assert(!seen.casts_shadow)
+}
+
+#[test]
+fn asking_for_shadows_reaches_the_sun_already_risen() {
+    light.reset()
+    light.directional(tone(1.0, 1.0, 1.0), 2.0, v(0.0, -1.0, 0.0))
+    light.shadows(true)
+    seen := match light.sun() {
+        Some(lit) => lit,
+        None => panic("the sun set on the test"),
+    }
+    assert(seen.casts_shadow)
+}
+
+#[test]
+fn reset_puts_the_rig_back_to_the_night_it_woke_in() {
+    light.reset()
+    light.point(tone(1.0, 1.0, 1.0), 1.0, v(0.0, 0.0, 0.0), 1.0)
+    light.spot(tone(1.0, 1.0, 1.0), 1.0, v(0.0, 0.0, 0.0), v(0.0, 0.0, -1.0), 0.1, 0.4, 10.0)
+    light.directional(tone(1.0, 1.0, 1.0), 1.0, v(0.0, -1.0, 0.0))
+    light.reset()
+    assert(light.point_count() == 0)
+    assert(light.spot_count() == 0)
+    assert(light.sun().is_none())
+    assert(math.approx(light.packed()[light.HEADER_WORDS], 0.0, 0.0001))
+}
