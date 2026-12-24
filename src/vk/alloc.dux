@@ -90,6 +90,10 @@ struct Image {
 }
 
 fn create_image(born: *device.Device, width: u32, height: u32, format: c_uint, tiling: c_uint, usage: c_uint) -> Result<Image, error.Error> {
+    return create_image_sampled(born, width, height, format, tiling, usage, raw.vk.VK_SAMPLE_COUNT_1_BIT)
+}
+
+fn create_image_sampled(born: *device.Device, width: u32, height: u32, format: c_uint, tiling: c_uint, usage: c_uint, samples: c_uint) -> Result<Image, error.Error> {
     info := raw.vk.VkImageCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         pNext: 0 as rawptr,
@@ -99,7 +103,7 @@ fn create_image(born: *device.Device, width: u32, height: u32, format: c_uint, t
         extent: raw.vk.VkExtent3D { width: width, height: height, depth: 1 },
         mipLevels: 1,
         arrayLayers: 1,
-        samples: raw.vk.VK_SAMPLE_COUNT_1_BIT,
+        samples: samples,
         tiling: tiling,
         usage: usage,
         sharingMode: raw.vk.VK_SHARING_MODE_EXCLUSIVE,
@@ -131,6 +135,10 @@ fn destroy_image(born: *device.Device, image: *Image) {
 }
 
 fn create_view(born: *device.Device, image: rawptr, format: c_uint) -> Result<rawptr, error.Error> {
+    return view_of(born, image, format, raw.vk.VK_IMAGE_ASPECT_COLOR_BIT)
+}
+
+fn view_of(born: *device.Device, image: rawptr, format: c_uint, aspect: c_uint) -> Result<rawptr, error.Error> {
     view := raw.vk.VkImageViewCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
         pNext: 0 as rawptr,
@@ -145,7 +153,7 @@ fn create_view(born: *device.Device, image: rawptr, format: c_uint) -> Result<ra
             a: raw.vk.VK_COMPONENT_SWIZZLE_IDENTITY,
         },
         subresourceRange: raw.vk.VkImageSubresourceRange {
-            aspectMask: raw.vk.VK_IMAGE_ASPECT_COLOR_BIT,
+            aspectMask: aspect,
             baseMipLevel: 0,
             levelCount: 1,
             baseArrayLayer: 0,

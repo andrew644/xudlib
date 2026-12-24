@@ -3,17 +3,23 @@ package xud.gfx.display
 import xud.vk.error
 import xud.vk.swap
 import xud.vk.frame
+import xud.vk.alloc
+import xud.vk.raw
 import xud.gfx.core
 
 struct Display {
     chain: swap.Swap,
     wheel: frame.Wheel,
     vsync: bool,
+    depth: alloc.Image,
+    depth_view: rawptr,
 }
 
 struct Shown {
     image: rawptr,
     view: rawptr,
+    depth_image: rawptr,
+    depth_view: rawptr,
     index: u32,
     width: u32,
     height: u32,
@@ -24,12 +30,19 @@ struct Shown {
 fn make(gfx: *core.Gfx, surface: rawptr, width: u32, height: u32, vsync: bool) -> Result<Display, error.Error> {
     chain := swap.create(&gfx.device, surface, width, height, vsync, 0 as rawptr)?
     wheel := frame.spin(&gfx.device)?
-    return Ok(Display { chain: chain, wheel: wheel, vsync: vsync })
+    depth_usage: c_uint = raw.vk.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT as c_uint
+    depth := alloc.create_image(&gfx.device, chain.width, chain.height, core.depth_format(),
+        raw.vk.VK_IMAGE_TILING_OPTIMAL, depth_usage)?
+    depth_view := alloc.view_of(&gfx.device, depth.handle, core.depth_format(),
+        raw.vk.VK_IMAGE_ASPECT_DEPTH_BIT)?
+    return Ok(Display { chain: chain, wheel: wheel, vsync: vsync, depth: depth, depth_view: depth_view })
 }
 
 fn put(gfx: *core.Gfx, made: *Display) {
     gfx.device.fns.device_wait_idle(gfx.device.handle)
     frame.sleep(&gfx.device, &made.wheel)
+    gfx.device.fns.destroy_image_view(gfx.device.handle, made.depth_view, None)
+    alloc.destroy_image(&gfx.device, &made.depth)
     swap.destroy(&gfx.device, &made.chain)
 }
 
@@ -39,7 +52,15 @@ fn settled(gfx: *core.Gfx, made: *Display, width: u32, height: u32) -> bool {
 
 fn resize(gfx: *core.Gfx, made: *Display, width: u32, height: u32) -> Result<(), error.Error> {
     gfx.device.fns.device_wait_idle(gfx.device.handle)
-    return swap.remake(&gfx.device, &made.chain, width, height, made.vsync)
+    swap.remake(&gfx.device, &made.chain, width, height, made.vsync)?
+    gfx.device.fns.destroy_image_view(gfx.device.handle, made.depth_view, None)
+    alloc.destroy_image(&gfx.device, &made.depth)
+    depth_usage: c_uint = raw.vk.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT as c_uint
+    made.depth = alloc.create_image(&gfx.device, made.chain.width, made.chain.height, core.depth_format(),
+        raw.vk.VK_IMAGE_TILING_OPTIMAL, depth_usage)?
+    made.depth_view = alloc.view_of(&gfx.device, made.depth.handle, core.depth_format(),
+        raw.vk.VK_IMAGE_ASPECT_DEPTH_BIT)?
+    return Ok(())
 }
 
 fn show(gfx: *core.Gfx, made: *Display) -> Result<Shown, error.Error> {
@@ -48,6 +69,8 @@ fn show(gfx: *core.Gfx, made: *Display) -> Result<Shown, error.Error> {
     return Ok(Shown {
         image: 0 as rawptr,
         view: 0 as rawptr,
+        depth_image: made.depth.handle,
+        depth_view: made.depth_view,
         index: 0,
         width: made.chain.width,
         height: made.chain.height,
@@ -75,7 +98,7 @@ fn gear(gfx: *core.Gfx, made: *Display) -> Result<core.Tri, error.Error> {
 }
 
 fn paint(gfx: *core.Gfx, parts: *core.Tri, shown: *Shown) -> Result<(), error.Error> {
-    return core.record(gfx, parts, (*shown).image, (*shown).view, (*shown).width, (*shown).height, (*shown).buffer, true)
+    return core.record(gfx, parts, (*shown).image, (*shown).view, (*shown).depth_image, (*shown).depth_view, (*shown).width, (*shown).height, (*shown).buffer, true)
 }
 
 fn present(gfx: *core.Gfx, made: *Display, shown: *Shown) -> Result<(), error.Error> {
