@@ -90,7 +90,7 @@ fn turn(self: *Camera, yaw_rate: f32, dt: f32)
 Spins the yaw by `yaw_rate` radians per second for `dt` seconds — call it once per frame with the
 clock and the camera turns at the same speed at any framerate. The yaw wraps at ±π; an orbit
 camera slides along its circle, a free camera pivots in place. Pitch is untouched — that is
-`pitch`'s verb.
+`tilt`'s verb.
 
 ### `aim`
 
@@ -102,14 +102,14 @@ Points the camera at `target` from wherever it stands, setting yaw and pitch dir
 camera also slides to keep its distance from its *own* target, which is usually what a
 "click a node to focus it" gesture wants.
 
-### `pitch`
+### `tilt`
 
 ```dux
-fn pitch(self: *Camera, delta: f32)
+fn tilt(self: *Camera, delta: f32)
 ```
 
-Adds `delta` radians to the pitch, clamped to ±`PITCH_LIMIT`. (The field and the verb share the
-name; the language tells a read from a call by the parentheses.)
+Adds `delta` radians to the pitch, clamped to ±`PITCH_LIMIT`. The verb is not called `pitch`
+because the field already is, and a name should mean one thing.
 
 ### `zoom`
 

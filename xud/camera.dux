@@ -44,12 +44,12 @@ impl Camera {
         to := target.sub(self.position)
         flat := math.sqrt(to.x * to.x + to.z * to.z)
         self.yaw = math.atan2(-to.x, -to.z)
-        self.pitch = math.atan2(to.y, flat)
+        self.pitch = math.clamp(math.atan2(to.y, flat), -PITCH_LIMIT, PITCH_LIMIT)
         self.pivot()
         self.settle()
     }
 
-    fn pitch(self: *Camera, delta: f32) {
+    fn tilt(self: *Camera, delta: f32) {
         self.pitch = math.clamp(self.pitch + delta, -PITCH_LIMIT, PITCH_LIMIT)
         self.pivot()
         self.settle()
