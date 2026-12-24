@@ -26,7 +26,7 @@ fn main() {
         Ok(one) => one,
         Err(why) => panic("no frame to draw into"),
     }
-    built := kit.make_kit(renderer.inner, raw.vk.VK_FORMAT_B8G8R8A8_UNORM)
+    built := kit.make_kit(renderer.inner, raw.vk.VK_FORMAT_B8G8R8A8_UNORM, raw.vk.VK_SAMPLE_COUNT_1_BIT)
     shapes := match built {
         Ok(kit_home) => kit_home,
         Err(why) => panic("no kit"),
@@ -46,7 +46,7 @@ fn main() {
     }
     kit.open_frame(&shapes, frame.lane(slot) as usize)
     night := math.Color { r: 0.055, g: 0.09, b: 0.13, a: 1.0 }
-    core.open_scene(renderer.inner, scene.target.image.handle, scene.target.view, scene.target.depth.handle, scene.target.depth_view, 64, 64, pair.0, night)
+    core.open_scene(renderer.inner, 0 as rawptr, 0 as rawptr, scene.target.image.handle, scene.target.view, scene.target.depth.handle, scene.target.depth_view, 64, 64, pair.0, night)
     kit.cube(renderer.inner, &shapes, frame.lane(slot) as usize, math.vec3(0.0, 1.0, 0.0), 2.0, 2.0, 2.0, math.GOLD)
     kit.cube(renderer.inner, &shapes, frame.lane(slot) as usize, math.vec3(0.0, 1.0, 400.0), 200.0, 200.0, 200.0, math.CRIMSON)
     kit.grid(renderer.inner, &shapes, frame.lane(slot) as usize, 100.0, 10.0, math.SILVER)

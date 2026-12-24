@@ -52,9 +52,9 @@ fn open_slot(born: *device.Device, capacity: u64, room: usize) -> Result<Slot, e
     })
 }
 
-fn make_kit(gfx: *core.Gfx, format_wanted: c_uint) -> Result<Kit, error.Error> {
-    ceremony := core.rite(gfx, format_wanted, false)?
-    line := core.rite(gfx, format_wanted, true)?
+fn make_kit(gfx: *core.Gfx, format_wanted: c_uint, samples: c_uint) -> Result<Kit, error.Error> {
+    ceremony := core.rite(gfx, format_wanted, false, samples)?
+    line := core.rite(gfx, format_wanted, true, samples)?
     first := open_slot(&gfx.device, FIRST_CAPACITY, FIRST_RECORDS)?
     slots: [Slot, 3] = [first, first, first]
     for turn in 1..3 {

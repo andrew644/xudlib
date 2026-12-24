@@ -453,6 +453,17 @@ The swapchain's chosen `VkFormat`, the number every pipeline that draws into thi
 must be built against. A pipeline is welded to its format, so an engine-level draw list
 asks this question once, at the same moment it builds its first pipeline.
 
+### `screen_samples`
+
+```dux
+fn screen_samples(made: *Screen) -> c_uint
+```
+
+The `VkSampleCountFlags` the screen renders with: the highest of 4x, 2x, 1x that the
+physical device answers yes to for the swapchain's format. Pipelines that draw into this
+screen must be built with the same count — `screen_fixture` and the shape kit both ask, so
+only an engine with its own pipelines needs to.
+
 ### `frame_of`
 
 ```dux

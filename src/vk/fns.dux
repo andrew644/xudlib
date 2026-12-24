@@ -12,6 +12,7 @@ struct InstanceFns {
     get_physical_device_properties: raw.vk.PFN_vkGetPhysicalDeviceProperties,
     get_physical_device_queue_family_properties: raw.vk.PFN_vkGetPhysicalDeviceQueueFamilyProperties,
     get_physical_device_format_properties: raw.vk.PFN_vkGetPhysicalDeviceFormatProperties,
+    get_physical_device_image_format_properties: raw.vk.PFN_vkGetPhysicalDeviceImageFormatProperties,
     get_physical_device_memory_properties: raw.vk.PFN_vkGetPhysicalDeviceMemoryProperties,
     create_device: raw.vk.PFN_vkCreateDevice,
     create_debug_utils_messenger_ext: raw.vk.PFN_vkCreateDebugUtilsMessengerEXT,
@@ -120,6 +121,7 @@ fn load_instance_fns(instance: rawptr) -> Result<InstanceFns, error.Error> {
     get_physical_device_properties := want(instance, c"vkGetPhysicalDeviceProperties")? as raw.vk.PFN_vkGetPhysicalDeviceProperties
     get_physical_device_queue_family_properties := want(instance, c"vkGetPhysicalDeviceQueueFamilyProperties")? as raw.vk.PFN_vkGetPhysicalDeviceQueueFamilyProperties
     get_physical_device_format_properties := want(instance, c"vkGetPhysicalDeviceFormatProperties")? as raw.vk.PFN_vkGetPhysicalDeviceFormatProperties
+    get_physical_device_image_format_properties := want(instance, c"vkGetPhysicalDeviceImageFormatProperties")? as raw.vk.PFN_vkGetPhysicalDeviceImageFormatProperties
     get_physical_device_memory_properties := want(instance, c"vkGetPhysicalDeviceMemoryProperties")? as raw.vk.PFN_vkGetPhysicalDeviceMemoryProperties
     create_device := want(instance, c"vkCreateDevice")? as raw.vk.PFN_vkCreateDevice
     create_debug_utils_messenger_ext := soft(instance, c"vkCreateDebugUtilsMessengerEXT") as raw.vk.PFN_vkCreateDebugUtilsMessengerEXT
@@ -136,6 +138,7 @@ fn load_instance_fns(instance: rawptr) -> Result<InstanceFns, error.Error> {
         get_physical_device_properties: get_physical_device_properties,
         get_physical_device_queue_family_properties: get_physical_device_queue_family_properties,
         get_physical_device_format_properties: get_physical_device_format_properties,
+        get_physical_device_image_format_properties: get_physical_device_image_format_properties,
         get_physical_device_memory_properties: get_physical_device_memory_properties,
         create_device: create_device,
         create_debug_utils_messenger_ext: create_debug_utils_messenger_ext,

@@ -88,7 +88,7 @@ fn start(title: string) -> Game {
         Ok(made) => made,
         Err(why) => panic("no swapchain for this window"),
     }
-    built := kit.make_kit(door2.engine(&renderer), door2.screen_format(&board))
+    built := kit.make_kit(door2.engine(&renderer), door2.screen_format(&board), door2.screen_samples(&board))
     kit_home := match built {
         Ok(made) => made,
         Err(why) => panic("no kit to draw shapes with"),

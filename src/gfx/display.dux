@@ -14,6 +14,9 @@ struct Display {
     vsync: bool,
     depth: alloc.Image,
     depth_view: rawptr,
+    samples: c_uint,
+    multisample: alloc.Image,
+    multisample_view: rawptr,
 }
 
 struct Shown {
@@ -26,6 +29,8 @@ struct Shown {
     height: u32,
     buffer: rawptr,
     upload: rawptr,
+    ms_image: rawptr,
+    ms_view: rawptr,
     slot: *frame.Cell,
 }
 
@@ -33,11 +38,18 @@ fn make(gfx: *core.Gfx, surface: rawptr, width: u32, height: u32, vsync: bool) -
     chain := swap.create(&gfx.device, surface, width, height, vsync, 0 as rawptr)?
     wheel := frame.spin(&gfx.device)?
     depth_usage: c_uint = raw.vk.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT as c_uint
-    depth := alloc.create_image(&gfx.device, chain.width, chain.height, core.depth_format(),
-        raw.vk.VK_IMAGE_TILING_OPTIMAL, depth_usage)?
+    samples := core.pick_samples(gfx, chain.format)
+    depth := alloc.create_image_sampled(&gfx.device, chain.width, chain.height, core.depth_format(),
+        raw.vk.VK_IMAGE_TILING_OPTIMAL, depth_usage, samples)?
     depth_view := alloc.view_of(&gfx.device, depth.handle, core.depth_format(),
         raw.vk.VK_IMAGE_ASPECT_DEPTH_BIT)?
-    return Ok(Display { chain: chain, wheel: wheel, vsync: vsync, depth: depth, depth_view: depth_view })
+    ms_usage: c_uint = ((raw.vk.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT as u32) | (raw.vk.VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT as u32)) as c_uint
+    multisample := alloc.create_image_sampled(&gfx.device, chain.width, chain.height, chain.format,
+        raw.vk.VK_IMAGE_TILING_OPTIMAL, ms_usage, samples)?
+    ms_view := alloc.view_of(&gfx.device, multisample.handle, chain.format,
+        raw.vk.VK_IMAGE_ASPECT_COLOR_BIT)?
+    return Ok(Display { chain: chain, wheel: wheel, vsync: vsync, depth: depth, depth_view: depth_view,
+        samples: samples, multisample: multisample, multisample_view: ms_view })
 }
 
 fn put(gfx: *core.Gfx, made: *Display) {
@@ -45,6 +57,8 @@ fn put(gfx: *core.Gfx, made: *Display) {
     frame.sleep(&gfx.device, &made.wheel)
     gfx.device.fns.destroy_image_view(gfx.device.handle, made.depth_view, None)
     alloc.destroy_image(&gfx.device, &made.depth)
+    gfx.device.fns.destroy_image_view(gfx.device.handle, made.multisample_view, None)
+    alloc.destroy_image(&gfx.device, &made.multisample)
     swap.destroy(&gfx.device, &made.chain)
 }
 
@@ -58,8 +72,15 @@ fn resize(gfx: *core.Gfx, made: *Display, width: u32, height: u32) -> Result<(),
     gfx.device.fns.destroy_image_view(gfx.device.handle, made.depth_view, None)
     alloc.destroy_image(&gfx.device, &made.depth)
     depth_usage: c_uint = raw.vk.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT as c_uint
-    made.depth = alloc.create_image(&gfx.device, made.chain.width, made.chain.height, core.depth_format(),
-        raw.vk.VK_IMAGE_TILING_OPTIMAL, depth_usage)?
+    made.depth = alloc.create_image_sampled(&gfx.device, made.chain.width, made.chain.height, core.depth_format(),
+        raw.vk.VK_IMAGE_TILING_OPTIMAL, depth_usage, made.samples)?
+    gfx.device.fns.destroy_image_view(gfx.device.handle, made.multisample_view, None)
+    alloc.destroy_image(&gfx.device, &made.multisample)
+    ms_usage: c_uint = ((raw.vk.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT as u32) | (raw.vk.VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT as u32)) as c_uint
+    made.multisample = alloc.create_image_sampled(&gfx.device, made.chain.width, made.chain.height, made.chain.format,
+        raw.vk.VK_IMAGE_TILING_OPTIMAL, ms_usage, made.samples)?
+    made.multisample_view = alloc.view_of(&gfx.device, made.multisample.handle, made.chain.format,
+        raw.vk.VK_IMAGE_ASPECT_COLOR_BIT)?
     made.depth_view = alloc.view_of(&gfx.device, made.depth.handle, core.depth_format(),
         raw.vk.VK_IMAGE_ASPECT_DEPTH_BIT)?
     return Ok(())
@@ -70,6 +91,8 @@ fn show(gfx: *core.Gfx, made: *Display) -> Result<Shown, error.Error> {
     opened := frame.begin(&gfx.device, slot)?
     return Ok(Shown {
         upload: opened.1,
+        ms_image: made.multisample.handle,
+        ms_view: made.multisample_view,
         image: 0 as rawptr,
         view: 0 as rawptr,
         depth_image: made.depth.handle,
@@ -97,11 +120,11 @@ fn skip(gfx: *core.Gfx, made: *Display, shown: *Shown) -> Result<(), error.Error
 }
 
 fn gear(gfx: *core.Gfx, made: *Display) -> Result<core.Tri, error.Error> {
-    return core.tri_in(gfx, 1, 1, made.chain.format)
+    return core.tri_at(gfx, 1, 1, made.chain.format, made.samples)
 }
 
 fn paint(gfx: *core.Gfx, parts: *core.Tri, shown: *Shown) -> Result<(), error.Error> {
-    return core.record(gfx, parts, (*shown).image, (*shown).view, (*shown).depth_image, (*shown).depth_view, (*shown).width, (*shown).height, (*shown).buffer, true)
+    return core.record(gfx, parts, (*shown).ms_image, (*shown).ms_view, (*shown).image, (*shown).view, (*shown).depth_image, (*shown).depth_view, (*shown).width, (*shown).height, (*shown).buffer, true)
 }
 
 fn present(gfx: *core.Gfx, made: *Display, shown: *Shown) -> Result<(), error.Error> {
@@ -112,7 +135,7 @@ fn present(gfx: *core.Gfx, made: *Display, shown: *Shown) -> Result<(), error.Er
 }
 
 fn begin(gfx: *core.Gfx, shown: *Shown, tone: math.Color) {
-    core.open_scene(gfx, (*shown).image, (*shown).view, (*shown).depth_image, (*shown).depth_view, (*shown).width, (*shown).height, (*shown).buffer, tone)
+    core.open_scene(gfx, (*shown).ms_image, (*shown).ms_view, (*shown).image, (*shown).view, (*shown).depth_image, (*shown).depth_view, (*shown).width, (*shown).height, (*shown).buffer, tone)
 }
 
 fn end(gfx: *core.Gfx, shown: *Shown) {

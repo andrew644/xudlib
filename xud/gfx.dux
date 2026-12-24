@@ -150,6 +150,10 @@ fn screen_format(made: *Screen) -> c_uint {
     return display.format(made.inner)
 }
 
+fn screen_samples(made: *Screen) -> c_uint {
+    return made.inner.samples
+}
+
 fn frame_of(see: *display.Shown) -> u32 {
     return wheel.lane(see.slot)
 }

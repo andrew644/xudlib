@@ -125,7 +125,7 @@ struct Rite {
     fs: rawptr,
 }
 
-fn rite(gfx: *Gfx, format_wanted: c_uint, lines: bool) -> Result<Rite, error.Error> {
+fn rite(gfx: *Gfx, format_wanted: c_uint, lines: bool, samples: c_uint) -> Result<Rite, error.Error> {
     vs := module_from(gfx, "vs/model")?
     fs := module_from(gfx, "fs/model_unlit")?
     fns := &gfx.device.fns
@@ -232,7 +232,7 @@ fn rite(gfx: *Gfx, format_wanted: c_uint, lines: bool) -> Result<Rite, error.Err
     }
     multisample := raw.vk.VkPipelineMultisampleStateCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
-        rasterizationSamples: raw.vk.VK_SAMPLE_COUNT_1_BIT,
+        rasterizationSamples: samples,
         minSampleShading: 1.0,
         pNext: 0 as rawptr,
         flags: 0,
@@ -333,7 +333,11 @@ fn destroy_rite(gfx: *Gfx, ceremony: *Rite) {
 }
 
 fn tri_in(gfx: *Gfx, width: u32, height: u32, format_wanted: c_uint) -> Result<Tri, error.Error> {
-    ceremony := rite(gfx, format_wanted, false)?
+    return tri_at(gfx, width, height, format_wanted, raw.vk.VK_SAMPLE_COUNT_1_BIT)
+}
+
+fn tri_at(gfx: *Gfx, width: u32, height: u32, format_wanted: c_uint, samples: c_uint) -> Result<Tri, error.Error> {
+    ceremony := rite(gfx, format_wanted, false, samples)?
     fns := &gfx.device.fns
     verts: [f32, 15] = [
         -0.5, -0.5, 0.0, 0.0, 0.0,
@@ -397,7 +401,28 @@ fn peek_u8(at: rawptr, index: usize) -> u8 {
     return *(room.offset(index as i64))
 }
 
-fn open_scene(gfx: *Gfx, image: rawptr, view: rawptr, depth_image: rawptr, depth_view: rawptr, width: u32, height: u32, worker: rawptr, tone: math.Color) {
+fn pick_samples(gfx: *Gfx, format_wanted: c_uint) -> c_uint {
+    usage: c_uint = raw.vk.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT as c_uint
+    shape := raw.vk.VkImageFormatProperties {
+        maxExtent: raw.vk.VkExtent3D { width: 0, height: 0, depth: 0 },
+        maxMipLevels: 0, maxArrayLayers: 0, sampleCounts: 0, maxResourceSize: 0,
+    }
+    got := gfx.instance.fns.get_physical_device_image_format_properties(
+        gfx.device.physical, format_wanted, raw.vk.VK_IMAGE_TYPE_2D,
+        raw.vk.VK_IMAGE_TILING_OPTIMAL, usage, 0, &shape)
+    if got != raw.vk.VK_SUCCESS {
+        return raw.vk.VK_SAMPLE_COUNT_1_BIT as c_uint
+    }
+    flags := shape.sampleCounts
+    for want in [raw.vk.VK_SAMPLE_COUNT_4_BIT, raw.vk.VK_SAMPLE_COUNT_2_BIT] {
+        if (flags & want) != 0 {
+            return want as c_uint
+        }
+    }
+    return raw.vk.VK_SAMPLE_COUNT_1_BIT as c_uint
+}
+
+fn open_scene(gfx: *Gfx, ms_image: rawptr, ms_view: rawptr, image: rawptr, view: rawptr, depth_image: rawptr, depth_view: rawptr, width: u32, height: u32, worker: rawptr, tone: math.Color) {
     fns := &gfx.device.fns
     let_colour := raw.vk.VkImageMemoryBarrier2 {
         sType: raw.vk.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
@@ -430,6 +455,40 @@ fn open_scene(gfx: *Gfx, image: rawptr, view: rawptr, depth_image: rawptr, depth
         imageMemoryBarrierCount: 1, pImageMemoryBarriers: Some(&let_colour as rawptr),
     }
     fns.cmd_pipeline_barrier2(worker, Some(&let_dependence as rawptr))
+
+    let_multisample := raw.vk.VkImageMemoryBarrier2 {
+        sType: raw.vk.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+        pNext: 0 as rawptr,
+        srcStageMask: raw.vk.VK_PIPELINE_STAGE_2_NONE,
+        srcAccessMask: raw.vk.VK_ACCESS_2_NONE,
+        dstStageMask: raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        dstAccessMask: raw.vk.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+        oldLayout: raw.vk.VK_IMAGE_LAYOUT_UNDEFINED,
+        newLayout: raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        srcQueueFamilyIndex: 0xFFFFFFFF,
+        dstQueueFamilyIndex: 0xFFFFFFFF,
+        image: ms_image,
+        subresourceRange: raw.vk.VkImageSubresourceRange {
+            aspectMask: raw.vk.VK_IMAGE_ASPECT_COLOR_BIT,
+            baseMipLevel: 0,
+            levelCount: 1,
+            baseArrayLayer: 0,
+            layerCount: 1,
+        },
+    }
+    let_sampled := raw.vk.VkDependencyInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        pNext: 0 as rawptr,
+        dependencyFlags: 0,
+        memoryBarrierCount: 0,
+        pMemoryBarriers: None,
+        bufferMemoryBarrierCount: 0,
+        pBufferMemoryBarriers: None,
+        imageMemoryBarrierCount: 1, pImageMemoryBarriers: Some(&let_multisample as rawptr),
+    }
+    if ms_view != 0 as rawptr {
+        fns.cmd_pipeline_barrier2(worker, Some(&let_sampled as rawptr))
+    }
 
     let_depth := raw.vk.VkImageMemoryBarrier2 {
         sType: raw.vk.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
@@ -480,6 +539,13 @@ fn open_scene(gfx: *Gfx, image: rawptr, view: rawptr, depth_image: rawptr, depth
         loadOp: raw.vk.VK_ATTACHMENT_LOAD_OP_CLEAR,
         storeOp: raw.vk.VK_ATTACHMENT_STORE_OP_STORE,
         clearValue: clear,
+    }
+    if ms_view != 0 as rawptr {
+        attachment.imageView = ms_view
+        attachment.resolveImageView = view
+        attachment.resolveImageLayout = raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+        attachment.resolveMode = raw.vk.VK_RESOLVE_MODE_AVERAGE_BIT
+        attachment.storeOp = raw.vk.VK_ATTACHMENT_STORE_OP_DONT_CARE
     }
     depth_clear := raw.vk.VkClearValue { __dux_bytes: [0, 0, 0, 0] }
     depth_punch := &depth_clear as rawptr
@@ -566,10 +632,10 @@ fn close_scene(gfx: *Gfx, image: rawptr, width: u32, height: u32, worker: rawptr
     }
 }
 
-fn record(gfx: *Gfx, parts: *Tri, image: rawptr, view: rawptr, depth_image: rawptr, depth_view: rawptr, width: u32, height: u32, worker: rawptr, to_present: bool) -> Result<(), error.Error> {
+fn record(gfx: *Gfx, parts: *Tri, ms_image: rawptr, ms_view: rawptr, image: rawptr, view: rawptr, depth_image: rawptr, depth_view: rawptr, width: u32, height: u32, worker: rawptr, to_present: bool) -> Result<(), error.Error> {
     fns := &gfx.device.fns
     night := math.Color { r: 0.0, g: 0.0, b: 1.0, a: 1.0 }
-    open_scene(gfx, image, view, depth_image, depth_view, width, height, worker, night)
+    open_scene(gfx, ms_image, ms_view, image, view, depth_image, depth_view, width, height, worker, night)
 
     push := makes(f32, 20)
     defer free(push)
@@ -601,7 +667,7 @@ fn record(gfx: *Gfx, parts: *Tri, image: rawptr, view: rawptr, depth_image: rawp
 fn draw(gfx: *Gfx, parts: *Tri, made: *Target) -> Result<(), error.Error> {
     pool := cmd.Pool { handle: 0 as rawptr, buffer: 0 as rawptr }
     worker := cmd.begin_once(&gfx.device, &pool)?
-    record(gfx, parts, made.image.handle, made.view, made.depth.handle, made.depth_view, made.width, made.height, worker, false)?
+    record(gfx, parts, 0 as rawptr, 0 as rawptr, made.image.handle, made.view, made.depth.handle, made.depth_view, made.width, made.height, worker, false)?
     cmd.finish(&gfx.device, &pool)?
     cmd.submit_and_wait(&gfx.device, worker)?
     cmd.end(&gfx.device, &pool)
