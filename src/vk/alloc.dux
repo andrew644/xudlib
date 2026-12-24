@@ -146,7 +146,16 @@ fn view_of(born: *device.Device, image: rawptr, format: c_uint, aspect: c_uint) 
     return sheet_of(born, image, format, aspect, 0, 1)
 }
 
+// The view of a texture: one image seen through every level of its chain.
+fn face_of(born: *device.Device, image: rawptr, format: c_uint, aspect: c_uint, deep: u32) -> Result<rawptr, error.Error> {
+    return face_view(born, image, format, aspect, 0, 1, deep)
+}
+
 fn sheet_of(born: *device.Device, image: rawptr, format: c_uint, aspect: c_uint, first: u32, sheets: u32) -> Result<rawptr, error.Error> {
+    return face_view(born, image, format, aspect, first, sheets, 1)
+}
+
+private fn face_view(born: *device.Device, image: rawptr, format: c_uint, aspect: c_uint, first: u32, sheets: u32, deep: u32) -> Result<rawptr, error.Error> {
     view := raw.vk.VkImageViewCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
         pNext: 0 as rawptr,
@@ -163,7 +172,7 @@ fn sheet_of(born: *device.Device, image: rawptr, format: c_uint, aspect: c_uint,
         subresourceRange: raw.vk.VkImageSubresourceRange {
             aspectMask: aspect,
             baseMipLevel: 0,
-            levelCount: 1,
+            levelCount: deep,
             baseArrayLayer: first,
             layerCount: sheets,
         },

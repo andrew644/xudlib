@@ -44,13 +44,15 @@ struct Material {
     alpha: Alpha,
     cutoff: f32,
     bare: bool,
+    map: string,
 }
 ```
 
 The whole recipe: base colour, emissive colour times `glow`, the metallic and roughness scalars,
-the alpha mode and its `cutoff`, and `bare` — the flag `unlit` raises and `is_bare` reads. Make
-one with `pbr` or `unlit`; the fields are readable, but the setters are the spelling that keeps
-the clamps honest.
+the alpha mode and its `cutoff`, `bare` — the flag `unlit` raises and `is_bare` reads — and the
+path of the picture the surface is painted with, empty for a face that samples nothing. Make one
+with `pbr` or `unlit`; the fields are readable, but the setters are the spelling that keeps the
+clamps honest.
 
 ### `WORDS`
 
@@ -114,6 +116,18 @@ fn is_bare(self: *Material) -> bool
 Whether this material asked to skip the lighting maths — true exactly for `unlit` faces. The
 engine reads it to pick the pipeline variant; a game can read it to assert its HUD never started
 being shaded.
+
+### `looked`
+
+```dux
+fn looked(self: *Material, asset: string)
+```
+
+Names the picture this surface asks to be painted with, by the path the asset cache keys it under
+(§9.1) — `assets/face.png`, or the name a `.glb` gave an image it packed inside itself. The
+material owns no pixels: when the draw is recorded the rig's texture table answers with the slot
+the fragment samples (§8.9), and a path nobody loaded leaves the material's own colour standing.
+`""` is no map at all, which is what `pbr` and `unlit` start with.
 
 ### `pack`
 

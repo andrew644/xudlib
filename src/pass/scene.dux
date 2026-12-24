@@ -8,6 +8,7 @@ package xud.pass.scene
 // main → tonemap stops being a diagram and becomes commands.
 
 import xud.gfx.core
+import xud.gfx.maps
 import xud.math
 import xud.vk.device
 import xud.vk.raw
@@ -54,6 +55,7 @@ struct Scene {
     rig: alloc.Buffer,
     bounds: alloc.Buffer,
     grid: alloc.Buffer,
+    maps: maps.Table,
     layout_scene: rawptr,
     layout_cull: rawptr,
     layout_tone: rawptr,
@@ -116,29 +118,37 @@ fn born(gfx: *core.Gfx, width: u32, height: u32, samples: u32, rig_words: usize)
     bounds := alloc.create_buffer(&gfx.device, (BOUNDS_WORDS * 4) as u64, copy_use as c_uint, 0x1)?
     grid := alloc.create_buffer(&gfx.device, (GRID_BYTES as u64), ((storage_use as u32) | (raw.vk.VK_BUFFER_USAGE_TRANSFER_SRC_BIT as u32)) as c_uint, 0x1)?
 
-    rows := makes(desc.Binding, 4)
-    rows[0] = desc.Binding { slot: 0, kind: raw.vk.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, stage: raw.vk.VK_SHADER_STAGE_ALL }
-    rows[1] = desc.Binding { slot: 1, kind: raw.vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT }
-    rows[2] = desc.Binding { slot: 2, kind: raw.vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT }
-    rows[3] = desc.Binding { slot: 3, kind: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT }
+    bench: cmd.Pool = cmd.Pool { handle: 0 as rawptr, buffer: 0 as rawptr }
+    worker := cmd.begin_once(&gfx.device, &bench)?
+    table := maps.open(&gfx.device, worker)?
+    cmd.finish(&gfx.device, &bench)?
+    cmd.submit_and_wait(&gfx.device, worker)?
+    cmd.end(&gfx.device, &bench)
+
+    rows := makes(desc.Binding, 5)
+    rows[0] = desc.Binding { slot: 0, kind: raw.vk.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, stage: raw.vk.VK_SHADER_STAGE_ALL, count: 1 }
+    rows[1] = desc.Binding { slot: 1, kind: raw.vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT, count: 1 }
+    rows[2] = desc.Binding { slot: 2, kind: raw.vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT, count: 1 }
+    rows[3] = desc.Binding { slot: 3, kind: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT, count: 1 }
+    rows[4] = desc.Binding { slot: maps.MAPS, kind: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT, count: maps.SLOTS as u32 }
     layout_scene := desc.make_layout(&gfx.device, rows)?
     free(rows)
     rows2 := makes(desc.Binding, 4)
-    rows2[0] = desc.Binding { slot: 0, kind: raw.vk.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, stage: raw.vk.VK_SHADER_STAGE_COMPUTE_BIT }
-    rows2[1] = desc.Binding { slot: 1, kind: raw.vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, stage: raw.vk.VK_SHADER_STAGE_COMPUTE_BIT }
-    rows2[2] = desc.Binding { slot: 2, kind: raw.vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, stage: raw.vk.VK_SHADER_STAGE_COMPUTE_BIT }
-    rows2[3] = desc.Binding { slot: 4, kind: raw.vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, stage: raw.vk.VK_SHADER_STAGE_COMPUTE_BIT }
+    rows2[0] = desc.Binding { slot: 0, kind: raw.vk.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, stage: raw.vk.VK_SHADER_STAGE_COMPUTE_BIT, count: 1 }
+    rows2[1] = desc.Binding { slot: 1, kind: raw.vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, stage: raw.vk.VK_SHADER_STAGE_COMPUTE_BIT, count: 1 }
+    rows2[2] = desc.Binding { slot: 2, kind: raw.vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, stage: raw.vk.VK_SHADER_STAGE_COMPUTE_BIT, count: 1 }
+    rows2[3] = desc.Binding { slot: 4, kind: raw.vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, stage: raw.vk.VK_SHADER_STAGE_COMPUTE_BIT, count: 1 }
     layout_cull := desc.make_layout(&gfx.device, rows2)?
     free(rows2)
     rows3 := makes(desc.Binding, 1)
     defer free(rows3)
-    rows3[0] = desc.Binding { slot: 0, kind: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT }
+    rows3[0] = desc.Binding { slot: 0, kind: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT, count: 1 }
     layout_tone := desc.make_layout(&gfx.device, rows3)?
     sizes := makes(raw.vk.VkDescriptorPoolSize, 3)
     defer free(sizes)
     sizes[0] = raw.vk.VkDescriptorPoolSize { type_: raw.vk.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, descriptorCount: 2 }
     sizes[1] = raw.vk.VkDescriptorPoolSize { type_: raw.vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, descriptorCount: 5 }
-    sizes[2] = raw.vk.VkDescriptorPoolSize { type_: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, descriptorCount: 2 }
+    sizes[2] = raw.vk.VkDescriptorPoolSize { type_: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, descriptorCount: (2 as u32) + (maps.SLOTS as u32) }
     pool := desc.make_pool(&gfx.device, sizes, 3)?
     set_scene := desc.take(&gfx.device, &pool, layout_scene)?
     set_cull := desc.take(&gfx.device, &pool, layout_cull)?
@@ -154,6 +164,11 @@ fn born(gfx: *core.Gfx, width: u32, height: u32, samples: u32, rig_words: usize)
     desc.give_buffer(&gfx.device, set_cull, 4, raw.vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, bounds.handle, (BOUNDS_WORDS * 4) as u64)
     desc.give_face(&gfx.device, set_tone, 0, raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
         hdr_view, hdr_sampler, raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+    maps.into(&table, set_scene)
+    sights := maps.sights(&table)
+    desc.give_faces(&gfx.device, set_scene, maps.MAPS, 0, raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        sights, table.sampler, raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+    free(sights)
 
     places := makes(Staging, 3)
     for lane in 0..3 {
@@ -169,6 +184,7 @@ fn born(gfx: *core.Gfx, width: u32, height: u32, samples: u32, rig_words: usize)
         shadow: shadow, shadow_sheets: sheets, shadow_all: shadow_all,
         shadow_sampler: shadow_sampler, hdr_sampler: hdr_sampler,
         frame_row: frame_row, rig: rig, bounds: bounds, grid: grid,
+        maps: table,
         layout_scene: layout_scene, layout_cull: layout_cull, layout_tone: layout_tone,
         pool: pool, set_scene: set_scene, set_cull: set_cull, set_tone: set_tone,
         stagings: places, rig_words: rig_words,
@@ -183,6 +199,7 @@ fn bury(gfx: *core.Gfx, scene: *Scene) {
         alloc.destroy_buffer(&gfx.device, &(*staging).block)
     }
     free((*scene).stagings)
+    maps.close(&gfx.device, &(*scene).maps)
     desc.destroy_pool(&gfx.device, &(*scene).pool)
     desc.destroy_sampler(&gfx.device, &(*scene).shadow_sampler)
     desc.destroy_sampler(&gfx.device, &(*scene).hdr_sampler)
@@ -621,6 +638,12 @@ fn resize(gfx: *core.Gfx, scene: *Scene, width: u32, height: u32) -> Result<Scen
 fn bind_scene(gfx: *core.Gfx, scene: *Scene, worker: rawptr, layout: rawptr) {
     gfx.device.fns.cmd_bind_descriptor_sets(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS,
         layout, 0, 1, Some(&(*scene).set_scene as rawptr), 0, None)
+}
+
+// The rig's texture table. The asset cache takes pictures into it; the
+// scene keeps it alive and keeps it bound into the set every lit draw uses.
+fn textures(scene: *Scene) -> *maps.Table {
+    return &(*scene).maps
 }
 
 fn frame_words() -> usize {

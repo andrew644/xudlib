@@ -5,6 +5,8 @@ import xud.vk.error
 import xud.vk.device
 import xud.vk.alloc
 import xud.gfx.core
+import xud.gfx.maps
+import xud.gfx.mesh
 import xud.math
 import xud.camera
 import xud.material
@@ -283,6 +285,7 @@ struct Look {
     words: [f32, 12],
     glow: f32,
     bare: bool,
+    map: i32,
 }
 
 struct Draw5 {
@@ -291,6 +294,7 @@ struct Draw5 {
     lines: bool,
     look: Look,
     box: math.AABB,
+    held: Option<*mesh.Mesh>,
 }
 
 struct Slot5 {
@@ -317,11 +321,22 @@ struct Kit5 {
 fn tone_of(tone: *material.Material) -> Look {
     row := makes(f32, 12)
     (*tone).pack(row)
-    made := Look { words: [0.0 # 12], glow: (*tone).glow, bare: (*tone).bare }
+    made := Look { words: [0.0 # 12], glow: (*tone).glow, bare: (*tone).bare, map: maps.VOID }
     for word in 0..12 {
         made.words[word] = row[word]
     }
     free(row)
+    return made
+}
+
+// The same tone with its picture resolved: the material names the asset by
+// path, the rig's table answers with the slot the fragment samples (§8.9).
+// A path nobody loaded answers VOID, which is the same nothing as no map.
+fn toned(rig: *scene.Scene, tone: *material.Material) -> Look {
+    made := tone_of(tone)
+    if (*tone).map != "" {
+        made.map = maps.look(scene.textures(rig), (*tone).map)
+    }
     return made
 }
 
@@ -451,7 +466,23 @@ fn note_lit(slot: *Slot5, first: u32, lines: bool, look: Look, box: math.AABB) {
     (*slot).records[(*slot).drawn] = Draw5 {
         first: first,
         count: (slot.cursor / LIT_BYTES) as u32 - first,
-        lines: lines, look: look, box: box,
+        lines: lines, look: look, box: box, held: None,
+    }
+    (*slot).drawn = (*slot).drawn + 1
+}
+
+// A mesh the rig already holds (§8.10): the vertices stayed on the card, so
+// the frame only adds a record that points at them. The record is culled and
+// pushed like any shape's; only the vertex buffer it reads is its own.
+fn draw_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, held: *mesh.Mesh, look: Look, box: math.AABB) {
+    slot := &(*kit).slots[turn]
+    if !room_for5(slot, 0, 1) {
+        grow_lit(gfx, kit, turn, 0, 1)
+    }
+    (*slot).records[(*slot).drawn] = Draw5 {
+        first: 0,
+        count: (*held).marks,
+        lines: false, look: look, box: box, held: Some(held),
     }
     (*slot).drawn = (*slot).drawn + 1
 }
@@ -550,12 +581,12 @@ fn upload_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr) {
 fn paint_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, view_proj: math.Mat4, near: f32, far: f32, frustum: *math.Frustum) {
     fns := &gfx.device.fns
     slot := &(*kit).slots[turn]
-    if slot.cursor == 0 {
+    if slot.cursor == 0 && slot.drawn == 0 {
         return
     }
     offsets: [c_ulong, 1] = [0]
     handles: [rawptr, 1] = [slot.vertex.handle]
-    fns.cmd_bind_vertex_buffers(worker, 0, 1, &handles[0] as rawptr, Some(&offsets[0] as rawptr))
+    seen: rawptr = 0 as rawptr
     push := makes(f32, 32)
     for word in 0..16 {
         push[word] = view_proj.m[word]
@@ -572,10 +603,19 @@ fn paint_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, view_proj:
         if record.lines {
             rite = &(*kit).ruled
         }
+        sheet := slot.vertex.handle
+        if Some(carried) := record.held {
+            sheet = (*carried).sheet.handle
+        }
+        if seen != sheet {
+            handles[0] = sheet
+            fns.cmd_bind_vertex_buffers(worker, 0, 1, &handles[0] as rawptr, Some(&offsets[0] as rawptr))
+            seen = sheet
+        }
         for word in 0..12 {
             push[16 + word] = record.look.words[word]
         }
-        push[30] = record.look.glow
+        push[30] = record.look.map as f32
         push[31] = 0.0
         if record.look.bare {
             push[31] = 1.0

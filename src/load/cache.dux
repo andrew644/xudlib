@@ -1,0 +1,353 @@
+// The asset cache (§9.3): a path in, a handle back, and the bytes behind that
+// path read, decoded and uploaded exactly once. Every model the game asks for
+// lands here — its vertices in device-local buffers, its pictures in the
+// scene's texture table, its materials as door 1 writes them — and nothing
+// comes back unless the same path was already paid for.
+//
+// Loads are between frames and they wait: the upload is submitted and its
+// fence is waited on before the handle is handed back, and a texture slot is
+// only written to the descriptor set once that submission has landed. There
+// is no async loading in v1 (§9.3), and this is where that choice is honest.
+package xud.load.cache
+
+import xud.vk.error
+import xud.vk.raw
+import xud.vk.cmd
+import xud.gfx.core
+import xud.gfx.mesh
+import xud.gfx.maps
+import xud.math
+import xud.material
+import xud.pass.scene
+import xud.load.gltf
+import xud.load.image
+import xud.load.fs as files
+
+const MODELS: usize = 64
+const WORDS: usize = 8
+
+struct Handle {
+    at: usize,
+}
+
+struct Piece {
+    held: mesh.Mesh,
+    look: material.Material,
+    asset: string,
+    box: math.AABB,
+}
+
+struct Row {
+    path: string,
+    pieces: []Piece,
+    kept: bool,
+}
+
+struct Cache {
+    gfx: *core.Gfx,
+    rig: *scene.Scene,
+    rows: []Row,
+    bench: cmd.Pool,
+    awake: bool,
+    used: usize,
+    slots: []i32,
+    taken: usize,
+}
+
+fn open(gfx: *core.Gfx, rig: *scene.Scene) -> Cache {
+    return Cache {
+        gfx: gfx, rig: rig,
+        rows: makes(Row, MODELS),
+        bench: cmd.Pool { handle: 0 as rawptr, buffer: 0 as rawptr },
+        awake: false, used: 0,
+        slots: makes(i32, maps.SLOTS),
+        taken: 0,
+    }
+}
+
+// Down in the order they came up (§9.3): a row's pieces named textures in the
+// table, and the table comes down with the scene that owns it, after every row
+// that sampled it is gone.
+fn close(home: *Cache) {
+    born := &(*(*home).gfx).device
+    at := (*home).used
+    for at > 0 {
+        at -= 1
+        if (*home).rows[at].kept {
+            for piece in 0..(*home).rows[at].pieces.len() {
+                mesh.put(born, &((*home).rows[at].pieces[piece].held))
+                free((*home).rows[at].pieces[piece].asset)
+            }
+            free((*home).rows[at].pieces)
+            free((*home).rows[at].path)
+            (*home).rows[at].kept = false
+        }
+    }
+    free((*home).rows)
+    free((*home).slots)
+    if (*home).awake {
+        cmd.end(born, &(*home).bench)
+        (*home).awake = false
+    }
+}
+
+// The row already answering to this path, or -1. The key is the path as the
+// game wrote it (§9.3): a file that changed under us is a log line, not a
+// silent re-upload.
+fn already(home: *Cache, path: string) -> i64 {
+    for at in 0..(*home).used {
+        if (*home).rows[at].kept && (*home).rows[at].path == path {
+            return at as i64
+        }
+    }
+    return -1
+}
+
+fn pieces(home: *Cache, at: Handle) -> []Piece {
+    return (*home).rows[at.at].pieces
+}
+
+fn bound(home: *Cache, at: Handle) -> math.AABB {
+    room := math.AABB.empty()
+    for piece in 0..(*home).rows[at.at].pieces.len() {
+        room = room.merged((*home).rows[at.at].pieces[piece].box)
+    }
+    return room
+}
+
+// read → decode → upload → insert (§9.3), and the handle of the row either
+// way. A hit costs one string compare; a miss costs one command buffer,
+// submitted and waited before the answer comes back.
+fn load(home: *Cache, path: string) -> Result<Handle, error.Error> {
+    seen := already(home, path)
+    if seen >= 0 {
+        return Ok(Handle { at: seen as usize })
+    }
+    if (*home).used >= MODELS {
+        return Err(error.Error::OutOfMemory())
+    }
+    worker := bench(home)?
+    rows := match files.read_file(path) {
+        Ok(bytes) => bytes,
+        Err(why) => {
+            land(home, worker)
+            return Err(why)
+        }
+    }
+    doc := match gltf.open(path, rows) {
+        Ok(found) => found,
+        Err(why) => {
+            free(rows)
+            land(home, worker)
+            return Err(why)
+        }
+    }
+    free(rows)
+    pieces := makes(Piece, count(&doc)?)
+    room := 0
+    for leaf in 0..gltf.nodes(&doc) as usize {
+        where := gltf.node(&doc, leaf as u64)?
+        if where.mesh < 0 {
+            continue
+        }
+        for prim in 0..gltf.primitives(&doc, where.mesh as u64) as usize {
+            tone := look_of(home, &doc, gltf.material_of(&doc, where.mesh as u64, prim as u64), worker)?
+            skin := gltf.surface(&doc, where.mesh as u64, prim as u64)?
+            marks := gltf.indices(&doc, where.mesh as u64, prim as u64)?
+            words := makes(f32, (if marks.len() > 0 { marks.len() } else { skin.len() }) * WORDS)
+            pieces[room] = Piece {
+                held: mesh.carry(&(*(*home).gfx).device, worker, words)?,
+                look: tone,
+                asset: tone.map,
+                box: bake(math.Mat4 { m: where.world }, skin, marks, words),
+            }
+            free(words)
+            free(skin)
+            free(marks)
+            room += 1
+        }
+    }
+    gltf.close(&doc)
+    settle(home, worker)?
+    at := (*home).used
+    name := makes(u8, path.len())
+    for step in 0..path.len() {
+        name[step] = path[step]
+    }
+    (*home).rows[at] = Row { path: name as string, pieces: pieces, kept: true }
+    (*home).used = at + 1
+    return Ok(Handle { at: at })
+}
+
+// The worker every upload of this load is recorded on: one command buffer,
+// opened for the first load and reset for each one after it has landed.
+private fn bench(home: *Cache) -> Result<rawptr, error.Error> {
+    born := &(*(*home).gfx).device
+    if !(*home).awake {
+        (*home).awake = true
+        return cmd.begin_once(born, &(*home).bench)?
+    }
+    return cmd.again(born, &(*home).bench)?
+}
+
+// End the recording, land it, and only then let the sampler see the pictures
+// that came with it.
+private fn settle(home: *Cache, worker: rawptr) -> Result<(), error.Error> {
+    born := &(*(*home).gfx).device
+    cmd.finish(born, &(*home).bench)?
+    cmd.submit_and_wait(born, worker)?
+    table := scene.textures((*home).rig)
+    for at in 0..(*home).taken {
+        maps.settle(born, table, (*home).slots[at])
+    }
+    (*home).taken = 0
+    return Ok(())
+}
+
+// A load that failed still leaves uploads recorded on the bench. They land
+// anyway: the picture is in the table under its path either way, and a copy
+// that never submitted would leave that path pointing at pixels nobody wrote.
+private fn land(home: *Cache, worker: rawptr) {
+    stayed := settle(home, worker)
+    if stayed.is_ok() {
+        return
+    }
+}
+
+// How many drawable pieces the document holds: one per primitive per node that
+// has a mesh.
+private fn count(doc: *gltf.Doc) -> Result<usize, error.Error> {
+    seen := 0
+    for leaf in 0..gltf.nodes(doc) as usize {
+        where := gltf.node(doc, leaf as u64)?
+        if where.mesh >= 0 {
+            seen += gltf.primitives(doc, where.mesh as u64) as usize
+        }
+    }
+    return Ok(seen)
+}
+
+// The document's material as door 1 writes one, with its base colour's
+// picture taken into the table under the path it came from.
+private fn look_of(home: *Cache, doc: *gltf.Doc, at: i64, worker: rawptr) -> Result<material.Material, error.Error> {
+    tone := material.pbr(math.Color.new(1.0, 1.0, 1.0, 1.0), 0.0, 1.0)
+    if at < 0 {
+        return Ok(tone)
+    }
+    raw := gltf.material(doc, at as u64)?
+    tone = material.pbr(
+        math.Color.new(raw.colour[0], raw.colour[1], raw.colour[2], raw.colour[3]),
+        raw.metallic, raw.roughness)
+    tone.emissive = math.Color.new(raw.emissive[0], raw.emissive[1], raw.emissive[2], 0.0)
+    tone.glow = if lit(raw.emissive) { 1.0 } else { 0.0 }
+    tone.cutoff = raw.cutoff
+    if raw.mask {
+        tone.cut(material.Alpha::Mask, raw.cutoff)
+    }
+    if raw.blend {
+        tone.cut(material.Alpha::Blend, raw.cutoff)
+    }
+    tone.bare = raw.bare
+    if raw.base >= 0 {
+        cover := picture(home, doc, raw.base, worker)?
+        tone.looked(cover)
+    }
+    return Ok(tone)
+}
+
+private fn lit(row: [f32, 3]) -> bool {
+    return row[0] > 0.0 || row[1] > 0.0 || row[2] > 0.0
+}
+
+// The path a picture is keyed by, uploading it into the table if nobody asked
+// for it before. A picture packed inside the document has no path of its own
+// and is keyed under the document's name with the image's number on the end.
+// The key comes back owned by the caller, which is the row that keeps it.
+private fn picture(home: *Cache, doc: *gltf.Doc, at: i64, worker: rawptr) -> Result<string, error.Error> {
+    name := gltf.image_path(doc, at as u64)
+    key := name
+    if name == "" {
+        key = named((*doc).path, at)
+    }
+    table := scene.textures((*home).rig)
+    if maps.look(table, key) == maps.VOID {
+        bytes := gltf.image(doc, at as u64)?
+        face := match image.stb_from(key, bytes) {
+            Ok(found) => found,
+            Err(why) => {
+                free(bytes)
+                free(key)
+                return Err(why)
+            }
+        }
+        free(bytes)
+        made := maps.take(&(*(*home).gfx).device, table, worker, key, &face)?
+        free(face.pixels)
+        (*home).slots[(*home).taken] = made
+        (*home).taken += 1
+    }
+    return Ok(key)
+}
+
+// "<document>#<n>" — the key of a picture that came inside the file rather
+// than beside it.
+private fn named(path: string, at: i64) -> string {
+    room := makes(u8, path.len() + 12)
+    step := 0
+    for step < path.len() {
+        room[step] = path[step]
+        step += 1
+    }
+    room[step] = 35
+    step += 1
+    leaf := at
+    if leaf < 0 {
+        leaf = 0
+    }
+    tail: [u8, 10] = [0 # 10]
+    seen := 0
+    for leaf > 0 {
+        tail[seen] = (48 as u8) + (leaf % 10) as u8
+        seen += 1
+        leaf = leaf / 10
+    }
+    if seen == 0 {
+        room[step] = 48
+        step += 1
+    }
+    for seen > 0 {
+        seen -= 1
+        room[step] = tail[seen]
+        step += 1
+    }
+    return room[0..step] as string
+}
+
+// The vertices as the kit wants them: baked into the world by the node they
+// hang from (§10.1's transform tree is a later milestone), and resolved
+// through the primitive's indices because the batch this feeds is a triangle
+// soup and not an index range. The same pass keeps the box the frustum test
+// reads.
+private fn bake(world: math.Mat4, skin: []gltf.Vert, marks: []u32, words: []f32) -> math.AABB {
+    room := math.AABB.empty()
+    seen := if marks.len() > 0 { marks.len() } else { skin.len() }
+    for at in 0..seen {
+        leaf := at
+        if marks.len() > 0 {
+            leaf = marks[at] as usize
+        }
+        where := math.vec3(skin[leaf].x, skin[leaf].y, skin[leaf].z)
+        bent := world.point(where)
+        stood := world.direction(math.vec3(skin[leaf].nx, skin[leaf].ny, skin[leaf].nz))
+        words[at * WORDS] = bent.x
+        words[at * WORDS + 1] = bent.y
+        words[at * WORDS + 2] = bent.z
+        words[at * WORDS + 3] = stood.x
+        words[at * WORDS + 4] = stood.y
+        words[at * WORDS + 5] = stood.z
+        words[at * WORDS + 6] = skin[leaf].u
+        words[at * WORDS + 7] = skin[leaf].v
+        room.include(bent)
+    }
+    return room
+}

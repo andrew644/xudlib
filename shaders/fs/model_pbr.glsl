@@ -8,6 +8,7 @@ precision highp int;
 #include "common.glsl"
 #include "brdf.glsl"
 #include "lighting.glsl"
+#include "maps.glsl"
 #include "shadow.glsl"
 
 // The metallic-roughness fragment of §8.13: the sun (with its cascade
@@ -28,7 +29,7 @@ layout(push_constant) uniform Push {
     vec4 base_colour;
     vec4 emissive;
     vec4 scalars;      // metallic, roughness, alpha mode, cutoff
-    vec4 extras;       // near, far, glow, unlit
+    vec4 extras;       // near, far, map slot (-1 for none), unlit
 } push;
 
 layout(std430, binding = 2) readonly buffer ClusterGrid {
@@ -36,17 +37,21 @@ layout(std430, binding = 2) readonly buffer ClusterGrid {
 } clusters;
 
 void main() {
+    vec4 cover = xud_paint(int(push.extras.z + 0.5), uv);
+    vec3 tinted = push.base_colour.rgb * cover.rgb;
+    float opacity = push.base_colour.a * cover.a;
+    float glow = push.emissive.w;
     float alpha_mode = push.scalars.z;
-    if (alpha_mode > 0.5 && alpha_mode < 1.5 && push.base_colour.a < push.scalars.w) {
+    if (alpha_mode > 0.5 && alpha_mode < 1.5 && opacity < push.scalars.w) {
         discard;
     }
     if (push.extras.w > 0.5) {
-        out_colour = vec4(push.base_colour.rgb + push.emissive.rgb * push.extras.z, push.base_colour.a);
+        out_colour = vec4(tinted + push.emissive.rgb * glow, opacity);
         return;
     }
     vec3 n = normalize(normal);
     vec3 v = normalize(frame.camera_row.xyz - world);
-    vec3 albedo = push.base_colour.rgb;
+    vec3 albedo = tinted;
     float metal = push.scalars.x;
     float rough = max(push.scalars.y, 0.04);
     vec3 light = albedo * frame.ambient_row.rgb * frame.ambient_row.w;
@@ -97,6 +102,6 @@ void main() {
                               body.rgb * body.w * xud_attenuate(far, head.w) * cone_shape);
     }
 
-    light += push.emissive.rgb * push.extras.z;
-    out_colour = vec4(light, push.base_colour.a);
+    light += push.emissive.rgb * glow;
+    out_colour = vec4(light, opacity);
 }

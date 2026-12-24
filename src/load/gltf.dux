@@ -369,6 +369,23 @@ fn node(doc: *Doc, at: u64) -> Result<Node, error.Error> {
     return Err(error.Error::NotFound((*doc).path))
 }
 
+// Where a picture lives beside the document: the joined path for a side-car,
+// "" for one packed inside the file. The cache keys the texture table on it,
+// so two models that point at the same PNG ask for it once.
+fn image_path(doc: *Doc, at: u64) -> string {
+    if Some(one) := one_image(doc, at) {
+        text := c.to_string((*one).uri)
+        if Some(where) := text {
+            in_front := files.dir((*doc).path)
+            built := files.join(in_front, where)
+            free(in_front)
+            return built
+        }
+        return ""
+    }
+    return ""
+}
+
 fn image(doc: *Doc, at: u64) -> Result<[]u8, error.Error> {
     if Some(one) := one_image(doc, at) {
         if Some(view) := (*one).buffer_view {

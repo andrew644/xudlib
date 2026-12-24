@@ -17,6 +17,7 @@ struct Material {
     alpha: Alpha,
     cutoff: f32,
     bare: bool,
+    map: string,
 }
 
 const WORDS: usize = 12
@@ -31,6 +32,7 @@ fn pbr(tone: math.Color, metal: f32, rough: f32) -> Material {
         alpha: Alpha::Opaque,
         cutoff: 0.5,
         bare: false,
+        map: "",
     }
 }
 
@@ -44,6 +46,7 @@ fn unlit(tone: math.Color) -> Material {
         alpha: Alpha::Opaque,
         cutoff: 0.5,
         bare: true,
+        map: "",
     }
 }
 
@@ -51,6 +54,13 @@ impl Material {
     fn lit(self: *Material, tone: math.Color, gain: f32) {
         (*self).emissive = tone
         (*self).glow = gain
+    }
+
+    // The picture this surface is painted with, named by the asset path the
+    // cache keys it under (§9.1). The bytes are not the material's business;
+    // the rig's texture table answers with a slot when the draw is recorded.
+    fn looked(self: *Material, asset: string) {
+        (*self).map = asset
     }
 
     fn cut(self: *Material, mode: Alpha, edge: f32) {

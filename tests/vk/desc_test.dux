@@ -20,11 +20,13 @@ fn a_set_layout_a_pool_and_a_set_answer_the_device() -> Result<(), error.Error> 
         slot: 0,
         kind: raw.vk.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
         stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT,
+        count: 1,
     }
     rows[1] = desc.Binding {
         slot: 1,
         kind: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
         stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT,
+        count: 1,
     }
     layout := desc.make_layout(&born, rows)?
     defer desc.destroy_layout(&born, &layout)
@@ -53,6 +55,54 @@ fn a_set_layout_a_pool_and_a_set_answer_the_device() -> Result<(), error.Error> 
     desc.give_face(&born, slot, 1, raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, view, sampler,
         raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
     born.fns.destroy_image_view(born.handle, view, None)
+    return Ok(())
+}
+
+#[test]
+fn a_run_of_textures_binds_as_one_array() -> Result<(), error.Error> {
+    made := instance.create(c"xudlib-run", true, &instance.none_requested())?
+    defer instance.destroy(&made)
+    physical := instance.pick_physical(&made, None)?
+    born := device.create(&made, physical, None)?
+    defer device.destroy(&born)
+    rows := makes(desc.Binding, 1)
+    defer free(rows)
+    rows[0] = desc.Binding {
+        slot: 5,
+        kind: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT,
+        count: 4,
+    }
+    layout := desc.make_layout(&born, rows)?
+    defer desc.destroy_layout(&born, &layout)
+    sizes := makes(raw.vk.VkDescriptorPoolSize, 1)
+    defer free(sizes)
+    sizes[0] = raw.vk.VkDescriptorPoolSize {
+        type_: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        descriptorCount: 4,
+    }
+    pool := desc.make_pool(&born, sizes, 1)?
+    defer desc.destroy_pool(&born, &pool)
+    slot := desc.take(&born, &pool, layout)?
+    block := alloc.layered_image(&born, 8, 8, raw.vk.VK_FORMAT_B8G8R8A8_UNORM,
+        raw.vk.VK_IMAGE_TILING_OPTIMAL, raw.vk.VK_IMAGE_USAGE_SAMPLED_BIT as c_uint,
+        raw.vk.VK_SAMPLE_COUNT_1_BIT, 1, 3)?
+    defer alloc.destroy_image(&born, &block)
+    face := alloc.face_of(&born, block.handle, raw.vk.VK_FORMAT_B8G8R8A8_UNORM,
+        raw.vk.VK_IMAGE_ASPECT_COLOR_BIT, 3)?
+    blank := alloc.create_view(&born, block.handle, raw.vk.VK_FORMAT_B8G8R8A8_UNORM)?
+    sampler := desc.make_map_sampler(&born)?
+    defer desc.destroy_sampler(&born, &sampler)
+    nothing := makes(rawptr, 0)
+    desc.give_faces(&born, slot, 5, 0, raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        nothing, sampler, raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+    free(nothing)
+    desc.give_faces(&born, slot, 5, 0, raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        [face, blank, blank, blank], sampler, raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+    desc.give_faces(&born, slot, 5, 3, raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        [blank], sampler, raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+    born.fns.destroy_image_view(born.handle, face, None)
+    born.fns.destroy_image_view(born.handle, blank, None)
     return Ok(())
 }
 

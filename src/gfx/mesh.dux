@@ -1,0 +1,86 @@
+// Static geometry that stays put: a model's vertices in one device-local
+// buffer, uploaded once and drawn many frames, rather than re-baked into the
+// frame batch every time (§8.10). The bytes come across in a staging block
+// and the copy is recorded on the worker the caller is already using; the
+// staging block rides along with the mesh so a submission that has not
+// landed cannot be reading freed memory.
+//
+// Door 2. Door 1 reaches a mesh through `xud/model`.
+package xud.gfx.mesh
+
+import xud.vk.raw
+import xud.vk.error
+import xud.vk.device
+import xud.vk.alloc
+
+const HOST_CACHED: u32 = 0x6
+const WHOLE: c_ulong = 18446744073709551615
+const WORDS: usize = 8
+
+struct Mesh {
+    sheet: alloc.Buffer,
+    staging: alloc.Buffer,
+    marks: u32,
+}
+fn bytes() -> u64 {
+    return (WORDS * 4) as u64
+}
+
+// Upload one run of §8.10 vertices: eight words each — position, normal, uv,
+// and the pad the layout leaves at the end.
+fn carry(born: *device.Device, worker: rawptr, words: []f32) -> Result<Mesh, error.Error> {
+    marks := words.len() / WORDS
+    if marks == 0 {
+        return Err(error.Error::Malformed("no vertices to carry"))
+    }
+    room := (marks as u64) * bytes()
+    staging := alloc.create_buffer(born, room, raw.vk.VK_BUFFER_USAGE_TRANSFER_SRC_BIT as c_uint, HOST_CACHED)?
+    mapped: rawptr = 0 as rawptr
+    error.check(born.fns.map_memory(born.handle, staging.chunk.memory, 0, WHOLE, 0, &mapped), "vkMapMemory")?
+    for word in 0..words.len() {
+        poke(mapped, word as usize, words[word])
+    }
+    born.fns.unmap_memory(born.handle, staging.chunk.memory)
+
+    usage: c_uint = ((raw.vk.VK_BUFFER_USAGE_TRANSFER_DST_BIT as u32) | (raw.vk.VK_BUFFER_USAGE_VERTEX_BUFFER_BIT as u32)) as c_uint
+    sheet := alloc.create_buffer(born, room, usage, 0x1)?
+    copy := raw.vk.VkBufferCopy { srcOffset: 0, dstOffset: 0, size: room as c_ulong }
+    born.fns.cmd_copy_buffer(worker, staging.handle, sheet.handle, 1, &copy as rawptr)
+
+    to_vertex := raw.vk.VkMemoryBarrier2 {
+        sType: raw.vk.VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+        pNext: 0 as rawptr,
+        srcStageMask: raw.vk.VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+        srcAccessMask: raw.vk.VK_ACCESS_2_TRANSFER_WRITE_BIT,
+        dstStageMask: raw.vk.VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
+        dstAccessMask: raw.vk.VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT,
+    }
+    dependence := raw.vk.VkDependencyInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        pNext: 0 as rawptr,
+        dependencyFlags: 0,
+        bufferMemoryBarrierCount: 0,
+        pBufferMemoryBarriers: None,
+        imageMemoryBarrierCount: 0,
+        pImageMemoryBarriers: None,
+        memoryBarrierCount: 1, pMemoryBarriers: Some(&to_vertex),
+    }
+    born.fns.cmd_pipeline_barrier2(worker, Some(&dependence as rawptr))
+    return Ok(Mesh { sheet: sheet, staging: staging, marks: marks as u32 })
+}
+
+// A mesh that never came back from the GPU keeps its staging block too, so
+// both come down together.
+fn put(born: *device.Device, made: *Mesh) {
+    if (*made).sheet.handle != 0 as rawptr {
+        alloc.destroy_buffer(born, &((*made).sheet))
+    }
+    if (*made).staging.handle != 0 as rawptr {
+        alloc.destroy_buffer(born, &((*made).staging))
+    }
+}
+
+private fn poke(at: rawptr, index: usize, value: f32) {
+    room := at as *f32
+    room[index] = value
+}

@@ -1,0 +1,133 @@
+# `xud/model` — the asset cache's face
+
+**Door 1's assets as of M6.** A model is a path. `model.load("assets/hero.glb")` reads the file,
+decodes it, uploads it and hands back a `MeshHandle`; asking for the same path again asks for
+nothing. The cache behind this module owns what it created and frees it at `model.unbind`, newest
+first, so a material that sampled a texture is finished with it before the texture goes (§9.3).
+There is no cook step, no import step and no build step beyond `duxc build` (§9.4): a `.glb`, a
+`.gltf` with its side-car `.bin`, and a `.png` beside them are enough.
+
+```dux
+model.bind(engine, rig)
+defer model.unbind()
+
+hero := match model.load("assets/hero.glb") {
+    Ok(made) => made,
+    Err(why) => panic(why),
+}
+
+for !g.should_close() {
+    kit.open_frame_lit(lit, lane)
+    shapes.grid(60.0, 2.0)
+    model.draw(lit, lane, hero)
+    kit.upload_lit(engine, lit, lane, worker)
+    // …begin_main, kit.paint_lit, the tonemap, end_frame
+}
+```
+
+## Loading
+
+### `MeshHandle`
+
+```dux
+type MeshHandle = cache.Handle
+```
+
+What a loaded model is worth to a game: a number that means "the row this path opened in the
+cache". It is copyable, it is stable for the life of the shelf, and it names nothing on disk —
+the bytes, the buffers and the textures are the cache's business, not the game's.
+
+### `bind`
+
+```dux
+fn bind(gfx: *core.Gfx, rig: *scene.Scene)
+```
+
+Opens the shelf: one cache per program, sitting on the engine `gfx` and the scene `rig` whose
+texture table the loaded pictures land in. Call it once after the rig is born and before the
+first `load`. Calling it again with the shelf already open changes nothing.
+
+### `unbind`
+
+```dux
+fn unbind()
+```
+
+Closes the shelf: every model it holds comes down in reverse creation order — the vertex buffers
+first, then the pictures they sampled — and the shelf is gone. `model.load` after this fails
+until `bind` runs again.
+
+### `load`
+
+```dux
+fn load(path: string) -> Result<MeshHandle, error.Error>
+```
+
+The cache's one door (§9.3): a hit returns the handle the path already opened; a miss reads the
+bytes through the engine's single `read_file`, parses them with `cgltf`, decodes every picture
+with `stb_image`, uploads the vertices and the mip chains, and only then answers. A load is
+between-frames work — it submits its upload and waits for its fence, so it must not be called
+while a frame is being recorded. A file that changed under a live shelf is a log line, not a
+re-upload: the handle keeps the bytes it came in with until `unbind`.
+
+## Drawing
+
+### `draw`
+
+```dux
+fn draw(carried: *kit.Kit5, turn: usize, at: MeshHandle)
+```
+
+Records the model's pieces — one per mesh primitive — into the lit kit's batch for frame slot
+`turn`. The vertices did not come back across the bus: each piece carries its own device-local
+buffer, so a record is a bind, a push block and a draw (§8.10). The pieces take part in the same
+frustum cull as the kit's shapes, by the box the loader kept from the file. Like the shape calls,
+this is a per-frame call between `open_frame_lit` and `paint_lit`; with no shelf bound it is
+quiet.
+
+### `painted`
+
+```dux
+fn painted(at: MeshHandle, tone: material.Material)
+```
+
+Replaces the material of every piece with `tone` — the door-1 answer to "draw that model in my
+colours". A piece keeps the picture the document named unless `tone` asks for one of its own with
+`material.Material.looked`.
+
+### `pieces`
+
+```dux
+fn pieces(at: MeshHandle) -> usize
+```
+
+How many records one `draw` adds: one per primitive per node that has a mesh. Zero means the
+handle came from a document with nothing drawable in it.
+
+### `bound`
+
+```dux
+fn bound(at: MeshHandle) -> math.AABB
+```
+
+The box around the whole model, in the world the author left it in. Useful for a minimap, a
+selection test, or a debug box; the per-piece boxes the cull reads stay inside the cache.
+
+## What arrives from the file
+
+| glTF | what the game gets |
+|---|---|
+| `POSITION`, `NORMAL`, `TEXCOORD_0`, `indices` | the §8.10 vertex: position, normal, uv, padded to 32 bytes; indices resolved at upload because the batch is a triangle soup |
+| `nodes[].translation/rotation/scale/matrix` | baked into the vertices by the node the mesh hangs from, via `cgltf_node_transform_world` |
+| `pbrMetallicRoughness` (factors and `baseColorTexture`) | `material.pbr` with `looked(path)`; the base colour multiplies the picture, as the spec says |
+| `emissiveFactor`, `doubleSided`, `unlit`, `alphaMode`, `alphaCutoff` | emissive with a glow of 1, the pipeline's cull choice, the unlit variant, `cut(Mask/Blend, cutoff)` |
+| `images[].uri`, GLB image chunks | a slot in the rig's texture table (§8.9), sRGB, mip chain built at upload, keyed by its path or by `<document>#<n>` when it came inside the file |
+
+## Not yet
+
+Skinning and morph targets are M7, and the scene transform tree (§10.1) that would let a game
+move a loaded model after it is uploaded arrives with it — today a node's world transform is
+baked into the vertices at load, so a model sits where its author left it. Metallic-roughness,
+occlusion and normal *textures* are read out of the document and reported by the loader but only
+the base colour is sampled yet; so are lights and sound. `model.load` of a `.glb` whose chunked
+images need a KTX2 transcoder is refused until that codec is vendored (§9.1).

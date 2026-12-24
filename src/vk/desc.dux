@@ -8,6 +8,7 @@ struct Binding {
     slot: u32,
     kind: c_uint,
     stage: c_uint,
+    count: u32,
 }
 
 fn make_layout(born: *device.Device, rows: []Binding) -> Result<rawptr, error.Error> {
@@ -17,7 +18,7 @@ fn make_layout(born: *device.Device, rows: []Binding) -> Result<rawptr, error.Er
         bindings[at] = raw.vk.VkDescriptorSetLayoutBinding {
             binding: rows[at].slot,
             descriptorType: rows[at].kind,
-            descriptorCount: 1,
+            descriptorCount: if rows[at].count > 0 { rows[at].count } else { 1 },
             stageFlags: rows[at].stage,
             pImmutableSamplers: None,
         }
@@ -122,6 +123,62 @@ fn give_face(born: *device.Device, slot: rawptr, mark: u32, kind: c_uint, view: 
         pTexelBufferView: None,
     }
     born.fns.update_descriptor_sets(born.handle, 1, Some(&write as rawptr), 0, None)
+}
+
+// A run of textures bound as one array binding, from `first` on: the map
+// table of §8.9 arriving in the scene's set in one write.
+fn give_faces(born: *device.Device, slot: rawptr, mark: u32, first: u32, kind: c_uint, views: []rawptr, sampler: rawptr, layout: c_uint) {
+    if views.len() == 0 {
+        return
+    }
+    notes := makes(raw.vk.VkDescriptorImageInfo, views.len())
+    defer free(notes)
+    for at in 0..views.len() {
+        notes[at] = raw.vk.VkDescriptorImageInfo { sampler: sampler, imageView: views[at], imageLayout: layout }
+    }
+    write := raw.vk.VkWriteDescriptorSet {
+        sType: raw.vk.VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+        pNext: 0 as rawptr,
+        dstSet: slot,
+        dstBinding: mark,
+        dstArrayElement: first,
+        descriptorCount: views.len() as u32,
+        descriptorType: kind,
+        pImageInfo: Some(&notes[0]),
+        pBufferInfo: None,
+        pTexelBufferView: None,
+    }
+    born.fns.update_descriptor_sets(born.handle, 1, Some(&write as rawptr), 0, None)
+}
+
+// The sampler a colour map wants: linear both ways, linear between the
+// levels of the chain, and repeating because a uv that runs past one tile is
+// a tile the artist meant to see again.
+fn make_map_sampler(born: *device.Device) -> Result<rawptr, error.Error> {
+    info := raw.vk.VkSamplerCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
+        pNext: 0 as rawptr,
+        flags: 0,
+        magFilter: raw.vk.VK_FILTER_LINEAR,
+        minFilter: raw.vk.VK_FILTER_LINEAR,
+        mipmapMode: raw.vk.VK_SAMPLER_MIPMAP_MODE_LINEAR,
+        mipLodBias: 0.0,
+        minLod: 0.0,
+        maxLod: 1000.0,
+        anisotropyEnable: 0,
+        maxAnisotropy: 1.0,
+        compareEnable: 0,
+        compareOp: raw.vk.VK_COMPARE_OP_NEVER,
+        addressModeU: raw.vk.VK_SAMPLER_ADDRESS_MODE_REPEAT,
+        addressModeV: raw.vk.VK_SAMPLER_ADDRESS_MODE_REPEAT,
+        addressModeW: raw.vk.VK_SAMPLER_ADDRESS_MODE_REPEAT,
+        borderColor: raw.vk.VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE,
+        unnormalizedCoordinates: 0,
+    }
+    handle: rawptr = 0 as rawptr
+    pin := &info
+    error.check(born.fns.create_sampler(born.handle, Some(pin), None, &handle), "vkCreateSampler")?
+    return Ok(handle)
 }
 
 fn make_sampler(born: *device.Device, nearest: bool, clamp_edge: bool, compare: Option<c_uint>) -> Result<rawptr, error.Error> {

@@ -1,0 +1,115 @@
+// Door 1's models (§4a): `model.bind` once with the rig, `model.load` with a
+// path, and `model.draw` inside the frame. Behind these four verbs is the
+// asset cache (§9.3) — a path asked for twice is paid for once — cgltf for
+// the document, stb_image for the pictures, and the scene's texture table for
+// what the shader samples.
+//
+// What a loaded model carries is what the file said: the vertices in the
+// author's world (M6 has rigid nodes, no skinning, no scene transform tree
+// yet — §10.1), the material from the document's `pbrMetallicRoughness` with
+// alpha mode and the unlit flag, and the base colour's picture in the rig's
+// table, with its mip chain built at upload (§8.9).
+package xud.model
+
+import xud.vk.error
+import xud.gfx.core
+import xud.gfx.shapes.kit
+import xud.pass.scene
+import xud.material
+import xud.math
+import xud.load.cache
+
+private global hold: [u64, 3] = [0 # 3]
+
+type MeshHandle = cache.Handle
+
+// The rig these paths are relative to and the cache they land in. One shelf
+// per program, the same way a game has one set of assets.
+fn bind(gfx: *core.Gfx, rig: *scene.Scene) {
+    if standing() {
+        return
+    }
+    room := makes(cache.Cache, 1)
+    *room = cache.open(gfx, rig)
+    hold[0] = gfx as u64
+    hold[1] = rig as u64
+    hold[2] = room as u64
+}
+
+// Every model this shelf holds comes down, newest first (§9.3), and the shelf
+// with it.
+fn unbind() {
+    if !standing() {
+        return
+    }
+    home := hold[2] as *cache.Cache
+    cache.close(home)
+    free(home)
+    hold[0] = 0
+    hold[1] = 0
+    hold[2] = 0
+}
+
+// The path as the game wrote it, read once, decoded once, uploaded once. A
+// second call with the same path returns the same handle without touching the
+// file again; a file that changed under us keeps the bytes it came in with.
+fn load(path: string) -> Result<MeshHandle, error.Error> {
+    if !standing() {
+        return Err(error.Error::Internal("no rig to load into"))
+    }
+    return cache.load(hold[2] as *cache.Cache, path)
+}
+
+// The model's pieces, recorded into the lit kit for this frame's draw. The
+// vertices stayed on the card; only the record is new (§8.10).
+fn draw(carried: *kit.Kit5, turn: usize, at: MeshHandle) {
+    if !standing() {
+        return
+    }
+    home := hold[2] as *cache.Cache
+    rig := hold[1] as *scene.Scene
+    gfx := hold[0] as *core.Gfx
+    rows := cache.pieces(home, at)
+    for piece in 0..rows.len() {
+        held := &rows[piece].held
+        tone := kit.toned(rig, &rows[piece].look)
+        kit.draw_lit(gfx, carried, turn, held, tone, rows[piece].box)
+    }
+}
+
+// The material the game wants instead of the one the file named, across every
+// piece. A picture the document named stays with the piece unless the tone
+// asks for one of its own.
+fn painted(at: MeshHandle, tone: material.Material) {
+    if !standing() {
+        return
+    }
+    rows := cache.pieces(hold[2] as *cache.Cache, at)
+    for piece in 0..rows.len() {
+        kept := rows[piece].asset
+        rows[piece].look = tone
+        if tone.map == "" && kept != "" {
+            rows[piece].look.looked(kept)
+        }
+    }
+}
+
+// How many pieces the handle drew — one per mesh primitive.
+fn pieces(at: MeshHandle) -> usize {
+    if !standing() {
+        return 0
+    }
+    return cache.pieces(hold[2] as *cache.Cache, at).len()
+}
+
+private fn standing() -> bool {
+    return hold[2] != 0
+}
+
+// The box around the whole model, in the world the author left it in.
+fn bound(at: MeshHandle) -> math.AABB {
+    if !standing() {
+        return math.AABB.empty()
+    }
+    return cache.bound(hold[2] as *cache.Cache, at)
+}

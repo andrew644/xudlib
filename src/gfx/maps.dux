@@ -1,0 +1,138 @@
+// The rig's texture table (§8.9): a fixed run of combined-image-sampler
+// slots, bound into the scene's set as one array, that every drawn material
+// picks a number out of. A material names a picture by the path it came
+// from; the table answers with the slot the shader samples.
+//
+// The table starts life holding the same blank over and over — a 1×1 white
+// texel, so a slot nobody loaded into samples white and a material with no
+// map looks exactly as it did before maps existed. Nothing may be bound to
+// a sampler that is not a real view, which is why the blanks are real
+// textures and not null handles.
+package xud.gfx.maps
+
+import xud.vk.raw
+import xud.vk.error
+import xud.vk.device
+import xud.vk.desc
+import xud.gfx.tex
+import xud.load.image
+
+const MAPS: u32 = 5
+const SLOTS: usize = 16
+const VOID: i32 = -1
+
+struct Table {
+    blank: tex.Tex,
+    rows: []tex.Tex,
+    paths: []string,
+    kept: []bool,
+    sampler: rawptr,
+    set: rawptr,
+    used: usize,
+}
+
+fn open(born: *device.Device, worker: rawptr) -> Result<Table, error.Error> {
+    blank := tex.white(born, worker)?
+    sampler := desc.make_map_sampler(born)?
+    return Ok(Table {
+        blank: blank,
+        rows: makes(tex.Tex, SLOTS),
+        paths: makes(string, SLOTS),
+        kept: makes(bool, SLOTS),
+        sampler: sampler,
+        set: 0 as rawptr,
+        used: 0,
+    })
+}
+
+// Down in the order the rows came up: a material that sampled a texture is
+// finished with it before the texture goes (§9.3), and every row is a plain
+// texture here, so the newest upload is the first to be destroyed.
+fn close(born: *device.Device, table: *Table) {
+    at := (*table).used
+    for at > 0 {
+        at -= 1
+        if (*table).kept[at] {
+            tex.put(born, &((*table).rows[at]))
+            (*table).kept[at] = false
+        }
+    }
+    if (*table).sampler != 0 as rawptr {
+        born.fns.destroy_sampler(born.handle, (*table).sampler, None)
+        (*table).sampler = 0 as rawptr
+    }
+    tex.put(born, &((*table).blank))
+    free((*table).rows)
+    free((*table).paths)
+    free((*table).kept)
+}
+
+// Every slot as the scene's set wants them: one image view per slot, the
+// blanks standing in where nothing was loaded.
+fn sights(table: *Table) -> []rawptr {
+    views := makes(rawptr, SLOTS)
+    for at in 0..SLOTS {
+        views[at] = if (*table).kept[at] { (*table).rows[at].face } else { (*table).blank.face }
+    }
+    return views
+}
+
+// The set the table is bound into. After this, taking a slot patches the set
+// in place, so a model loaded between frames is on the GPU and sampled by
+// the next one.
+fn into(table: *Table, set: rawptr) {
+    (*table).set = set
+}
+
+fn bound(table: *Table) -> bool {
+    return (*table).set != 0 as rawptr
+}
+
+// The slot already holding this picture, or VOID. The path is the key, exactly
+// as the cache keys a mesh (§9.3).
+fn look(table: *Table, path: string) -> i32 {
+    for at in 0..(*table).used {
+        if (*table).kept[at] && (*table).paths[at] == path {
+            return at as i32
+        }
+    }
+    return VOID
+}
+
+// Record the upload of one decoded picture into the next free slot. The copy
+// lands with the command buffer the caller is recording; the slot only
+// becomes sampleable when `settle` runs after that buffer has been submitted.
+fn take(born: *device.Device, table: *Table, worker: rawptr, path: string, face: *image.Face) -> Result<i32, error.Error> {
+    if (*table).used >= SLOTS {
+        return Err(error.Error::OutOfMemory())
+    }
+    at := (*table).used
+    deep := image.levels((*face).width, (*face).height)
+    chain := image.chain((*face).pixels, (*face).width, (*face).height)
+    held := tex.carry(born, worker, face, chain, deep)?
+    free(chain)
+    name := makes(u8, path.len())
+    for step in 0..path.len() {
+        name[step] = path[step]
+    }
+    (*table).rows[at] = held
+    (*table).paths[at] = name as string
+    (*table).kept[at] = true
+    (*table).used = at + 1
+    return Ok(at as i32)
+}
+
+// Hand the slot to the sampler. Only sound once the upload has been
+// submitted, and only between frames: the set the scene binds is the set the
+// frame in flight is reading.
+fn settle(born: *device.Device, table: *Table, at: i32) {
+    if !bound(table) || at < 0 {
+        return
+    }
+    row := makes(rawptr, 1)
+    row[0] = (*table).rows[at as usize].face
+    desc.give_faces(born, (*table).set, MAPS, at as u32,
+        raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, row, (*table).sampler,
+        raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+    free(row)
+}

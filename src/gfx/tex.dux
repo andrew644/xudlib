@@ -1,0 +1,175 @@
+// A texture: what `stb_image` decoded, on the GPU as an image with a full
+// mip chain, in a layout the sampler may read. §8.10's rule that no CPU
+// pointer is ever bound means every byte here is copied through a staging
+// buffer before the image exists; §8.9's rule that a texture has its mips
+// means the chain the loader built comes across in one submission.
+//
+// This is door 2's territory. Door 1 never names a texture object; it hands
+// the asset cache a path (§9.1) and the cache calls here.
+package xud.gfx.tex
+
+import xud.vk.raw
+import xud.vk.error
+import xud.vk.device
+import xud.vk.alloc
+import xud.load.image
+
+const HOST_CACHED: u32 = 0x6
+const WHOLE: c_ulong = 18446744073709551615
+const ONE: u32 = 1
+
+struct Tex {
+    sheet: alloc.Image,
+    face: rawptr,
+    staging: alloc.Buffer,
+    width: u32,
+    height: u32,
+    deep: u32,
+}
+
+// The colour-format choice of §8.10: a picture is sRGB bytes, so the image
+// is `_SFRGB8` and the sample answers linear.
+fn format() -> c_uint {
+    return raw.vk.VK_FORMAT_B8G8R8A8_SRGB
+}
+
+// Upload one decoded picture and the mip chain built from it. The staging
+// block stays alive with the texture: the copy is submitted on a command
+// buffer the caller has already recorded, and a block freed before that
+// submission lands is a copy that reads freed memory. It comes down with the
+// texture.
+fn carry(born: *device.Device, worker: rawptr, face: *image.Face, chain: []u8, deep: u32) -> Result<Tex, error.Error> {
+    wide := (*face).width
+    tall := (*face).height
+    if wide == 0 || tall == 0 {
+        return Err(error.Error::Malformed("empty face"))
+    }
+    usage: c_uint = ((raw.vk.VK_IMAGE_USAGE_SAMPLED_BIT as u32) | (raw.vk.VK_IMAGE_USAGE_TRANSFER_DST_BIT as u32)) as c_uint
+    sheet := alloc.layered_image(born, wide, tall, format(), raw.vk.VK_IMAGE_TILING_OPTIMAL,
+        usage, raw.vk.VK_SAMPLE_COUNT_1_BIT, ONE, deep)?
+    staging := alloc.create_buffer(born, chain.len() as u64,
+        raw.vk.VK_BUFFER_USAGE_TRANSFER_SRC_BIT as c_uint, HOST_CACHED)?
+    room: rawptr = 0 as rawptr
+    error.check(born.fns.map_memory(born.handle, staging.chunk.memory, 0, WHOLE, 0, &room), "vkMapMemory")?
+    step: usize = 0
+    for step < chain.len() {
+        poke_byte(room, step, chain[step])
+        step += 1
+    }
+    born.fns.unmap_memory(born.handle, staging.chunk.memory)
+
+    to_copy := image_fence(sheet.handle,
+        raw.vk.VK_IMAGE_LAYOUT_UNDEFINED, raw.vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+        raw.vk.VK_PIPELINE_STAGE_2_NONE, raw.vk.VK_ACCESS_2_NONE,
+        raw.vk.VK_PIPELINE_STAGE_2_COPY_BIT, raw.vk.VK_ACCESS_2_TRANSFER_WRITE_BIT, deep)
+    fence(born, worker, &to_copy)
+
+    to_read := image_fence(sheet.handle,
+        raw.vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        raw.vk.VK_PIPELINE_STAGE_2_COPY_BIT, raw.vk.VK_ACCESS_2_TRANSFER_WRITE_BIT,
+        raw.vk.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, raw.vk.VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, deep)
+
+    rows := makes(raw.vk.VkBufferImageCopy, deep as usize)
+    edge: usize = 0
+    across := wide
+    down := tall
+    level: u32 = 0
+    for level < deep {
+        rows[level] = raw.vk.VkBufferImageCopy {
+            bufferOffset: edge as c_ulong,
+            bufferRowLength: 0,
+            bufferImageHeight: 0,
+            imageSubresource: raw.vk.VkImageSubresourceLayers {
+                aspectMask: raw.vk.VK_IMAGE_ASPECT_COLOR_BIT,
+                mipLevel: level,
+                baseArrayLayer: 0,
+                layerCount: ONE,
+            },
+            imageExtent: raw.vk.VkExtent3D { width: across, height: down, depth: ONE },
+            imageOffset: raw.vk.VkOffset3D { x: 0, y: 0, z: 0 },
+        }
+        edge += ((across as u64) * (down as u64) * (4 as u64)) as usize
+        across = if across > 1 { across / (2 as u32) } else { 1 as u32 }
+        down = if down > 1 { down / (2 as u32) } else { 1 as u32 }
+        level += 1
+    }
+    born.fns.cmd_copy_buffer_to_image(worker, staging.handle, sheet.handle,
+        raw.vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, deep as u32,
+        &rows[0] as *raw.vk.VkBufferImageCopy as rawptr)
+    free(rows)
+    fence(born, worker, &to_read)
+
+    face_of := alloc.face_of(born, sheet.handle, format(), raw.vk.VK_IMAGE_ASPECT_COLOR_BIT, deep)?
+    return Ok(Tex { sheet: sheet, face: face_of, staging: staging, width: wide, height: tall, deep: deep })
+}
+
+// A texture that is nothing in particular: the slot the table hands out
+// before anyone loads a picture into it. White, because a colour that
+// samples white is the colour the material asked for.
+fn white(born: *device.Device, worker: rawptr) -> Result<Tex, error.Error> {
+    pixels := makes(u8, 4)
+    pixels[0] = 255
+    pixels[1] = 255
+    pixels[2] = 255
+    pixels[3] = 255
+    face := image.Face { width: 1, height: 1, pixels: pixels }
+    chain := image.chain(pixels, 1, 1)
+    made := carry(born, worker, &face, chain, image.levels(1, 1))?
+    free(chain)
+    free(pixels)
+    return Ok(made)
+}
+
+fn put(born: *device.Device, made: *Tex) {
+    if (*made).face != 0 as rawptr {
+        born.fns.destroy_image_view(born.handle, (*made).face, None)
+        (*made).face = 0 as rawptr
+    }
+    if (*made).sheet.handle != 0 as rawptr {
+        alloc.destroy_image(born, &((*made).sheet))
+    }
+    if (*made).staging.handle != 0 as rawptr {
+        alloc.destroy_buffer(born, &((*made).staging))
+    }
+}
+
+private fn image_fence(image: rawptr, from: c_uint, into: c_uint, before: c_ulong, held: c_ulong,
+    after: c_ulong, wanted: c_ulong, deep: u32) -> raw.vk.VkImageMemoryBarrier2 {
+    return raw.vk.VkImageMemoryBarrier2 {
+        sType: raw.vk.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+        pNext: 0 as rawptr,
+        srcStageMask: before,
+        srcAccessMask: held,
+        dstStageMask: after,
+        dstAccessMask: wanted,
+        oldLayout: from,
+        newLayout: into,
+        srcQueueFamilyIndex: raw.vk.VK_QUEUE_FAMILY_IGNORED as u32,
+        dstQueueFamilyIndex: raw.vk.VK_QUEUE_FAMILY_IGNORED as u32,
+        subresourceRange: raw.vk.VkImageSubresourceRange {
+            aspectMask: raw.vk.VK_IMAGE_ASPECT_COLOR_BIT,
+            baseMipLevel: 0, levelCount: deep, baseArrayLayer: 0, layerCount: ONE,
+        },
+        image: image,
+    }
+}
+
+private fn fence(born: *device.Device, worker: rawptr, move: *raw.vk.VkImageMemoryBarrier2) {
+    dependence := raw.vk.VkDependencyInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        pNext: 0 as rawptr,
+        dependencyFlags: 0,
+        bufferMemoryBarrierCount: 0,
+        pBufferMemoryBarriers: None,
+        imageMemoryBarrierCount: 1,
+        pImageMemoryBarriers: Some(move),
+        memoryBarrierCount: 0,
+        pMemoryBarriers: None,
+    }
+    born.fns.cmd_pipeline_barrier2(worker, Some(&dependence as rawptr))
+}
+
+private fn poke_byte(at: rawptr, index: usize, value: u8) {
+    span := at as *u8
+    span[index] = value
+}
