@@ -94,6 +94,10 @@ fn create_image(born: *device.Device, width: u32, height: u32, format: c_uint, t
 }
 
 fn create_image_sampled(born: *device.Device, width: u32, height: u32, format: c_uint, tiling: c_uint, usage: c_uint, samples: c_uint) -> Result<Image, error.Error> {
+    return layered_image(born, width, height, format, tiling, usage, samples, 1, 1)
+}
+
+fn layered_image(born: *device.Device, width: u32, height: u32, format: c_uint, tiling: c_uint, usage: c_uint, samples: c_uint, sheets: u32, mips: u32) -> Result<Image, error.Error> {
     info := raw.vk.VkImageCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         pNext: 0 as rawptr,
@@ -101,8 +105,8 @@ fn create_image_sampled(born: *device.Device, width: u32, height: u32, format: c
         imageType: raw.vk.VK_IMAGE_TYPE_2D,
         format: format,
         extent: raw.vk.VkExtent3D { width: width, height: height, depth: 1 },
-        mipLevels: 1,
-        arrayLayers: 1,
+        mipLevels: mips,
+        arrayLayers: sheets,
         samples: samples,
         tiling: tiling,
         usage: usage,
@@ -139,6 +143,10 @@ fn create_view(born: *device.Device, image: rawptr, format: c_uint) -> Result<ra
 }
 
 fn view_of(born: *device.Device, image: rawptr, format: c_uint, aspect: c_uint) -> Result<rawptr, error.Error> {
+    return sheet_of(born, image, format, aspect, 0, 1)
+}
+
+fn sheet_of(born: *device.Device, image: rawptr, format: c_uint, aspect: c_uint, first: u32, sheets: u32) -> Result<rawptr, error.Error> {
     view := raw.vk.VkImageViewCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
         pNext: 0 as rawptr,
@@ -156,9 +164,12 @@ fn view_of(born: *device.Device, image: rawptr, format: c_uint, aspect: c_uint) 
             aspectMask: aspect,
             baseMipLevel: 0,
             levelCount: 1,
-            baseArrayLayer: 0,
-            layerCount: 1,
+            baseArrayLayer: first,
+            layerCount: sheets,
         },
+    }
+    if sheets > 1 {
+        view.viewType = raw.vk.VK_IMAGE_VIEW_TYPE_2D_ARRAY
     }
     handle: rawptr = 0 as rawptr
     pin := &view

@@ -1,0 +1,180 @@
+package xud.vk.desc
+
+import xud.vk.raw
+import xud.vk.error
+import xud.vk.device
+
+struct Binding {
+    slot: u32,
+    kind: c_uint,
+    stage: c_uint,
+}
+
+fn make_layout(born: *device.Device, rows: []Binding) -> Result<rawptr, error.Error> {
+    bindings := makes(raw.vk.VkDescriptorSetLayoutBinding, rows.len())
+    defer free(bindings)
+    for at in 0..rows.len() {
+        bindings[at] = raw.vk.VkDescriptorSetLayoutBinding {
+            binding: rows[at].slot,
+            descriptorType: rows[at].kind,
+            descriptorCount: 1,
+            stageFlags: rows[at].stage,
+            pImmutableSamplers: None,
+        }
+    }
+    info := raw.vk.VkDescriptorSetLayoutCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+        pNext: 0 as rawptr,
+        flags: 0,
+        bindingCount: rows.len() as u32,
+        pBindings: Some(&bindings[0] as rawptr),
+    }
+    handle: rawptr = 0 as rawptr
+    pin := &info
+    error.check(born.fns.create_descriptor_set_layout(born.handle, Some(pin), None, &handle), "vkCreateDescriptorSetLayout")?
+    return Ok(handle)
+}
+
+fn destroy_layout(born: *device.Device, layout: *rawptr) {
+    if *layout != 0 as rawptr {
+        born.fns.destroy_descriptor_set_layout(born.handle, *layout, None)
+        *layout = 0 as rawptr
+    }
+}
+
+struct Pool {
+    handle: rawptr,
+}
+
+fn make_pool(born: *device.Device, counts: []raw.vk.VkDescriptorPoolSize, slots: u32) -> Result<Pool, error.Error> {
+    info := raw.vk.VkDescriptorPoolCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+        pNext: 0 as rawptr,
+        flags: 0,
+        maxSets: slots,
+        poolSizeCount: counts.len() as u32,
+        pPoolSizes: Some(&counts[0] as rawptr),
+    }
+    handle: rawptr = 0 as rawptr
+    pin := &info
+    error.check(born.fns.create_descriptor_pool(born.handle, Some(pin), None, &handle), "vkCreateDescriptorPool")?
+    return Ok(Pool { handle: handle })
+}
+
+fn destroy_pool(born: *device.Device, pool: *Pool) {
+    if (*pool).handle != 0 as rawptr {
+        born.fns.destroy_descriptor_pool(born.handle, (*pool).handle, None)
+        (*pool).handle = 0 as rawptr
+    }
+}
+
+fn take(born: *device.Device, pool: *Pool, layout: rawptr) -> Result<rawptr, error.Error> {
+    grab := raw.vk.VkDescriptorSetAllocateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+        pNext: 0 as rawptr,
+        descriptorPool: (*pool).handle,
+        descriptorSetCount: 1,
+        pSetLayouts: Some(&layout as rawptr),
+    }
+    handle: rawptr = 0 as rawptr
+    pin := &grab
+    error.check(born.fns.allocate_descriptor_sets(born.handle, Some(pin), &handle), "vkAllocateDescriptorSets")?
+    return Ok(handle)
+}
+
+fn give_buffer(born: *device.Device, slot: rawptr, mark: u32, kind: c_uint, buffer: rawptr, bytes: u64) {
+    note := raw.vk.VkDescriptorBufferInfo {
+        buffer: buffer,
+        offset: 0,
+        range: bytes as c_ulong,
+    }
+    write := raw.vk.VkWriteDescriptorSet {
+        sType: raw.vk.VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+        pNext: 0 as rawptr,
+        dstSet: slot,
+        dstBinding: mark,
+        dstArrayElement: 0,
+        descriptorCount: 1,
+        descriptorType: kind,
+        pImageInfo: None,
+        pBufferInfo: Some(&note as rawptr),
+        pTexelBufferView: None,
+    }
+    born.fns.update_descriptor_sets(born.handle, 1, Some(&write as rawptr), 0, None)
+}
+
+fn give_face(born: *device.Device, slot: rawptr, mark: u32, kind: c_uint, view: rawptr, sampler: rawptr, layout: c_uint) {
+    note := raw.vk.VkDescriptorImageInfo {
+        sampler: sampler,
+        imageView: view,
+        imageLayout: layout,
+    }
+    write := raw.vk.VkWriteDescriptorSet {
+        sType: raw.vk.VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+        pNext: 0 as rawptr,
+        dstSet: slot,
+        dstBinding: mark,
+        dstArrayElement: 0,
+        descriptorCount: 1,
+        descriptorType: kind,
+        pImageInfo: Some(&note as rawptr),
+        pBufferInfo: None,
+        pTexelBufferView: None,
+    }
+    born.fns.update_descriptor_sets(born.handle, 1, Some(&write as rawptr), 0, None)
+}
+
+fn make_sampler(born: *device.Device, nearest: bool, clamp_edge: bool, compare: Option<c_uint>) -> Result<rawptr, error.Error> {
+    filter: c_uint = raw.vk.VK_FILTER_LINEAR
+    if nearest {
+        filter = raw.vk.VK_FILTER_NEAREST
+    }
+    wrap: c_uint = raw.vk.VK_SAMPLER_ADDRESS_MODE_REPEAT
+    if clamp_edge {
+        wrap = raw.vk.VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE
+    }
+    edge: c_uint = raw.vk.VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER
+    shade: c_uint = raw.vk.VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK
+    trial: c_uint = 0
+    weighs: c_uint = 0
+    match compare {
+        Some(op) => {
+            trial = raw.vk.VK_TRUE as c_uint
+            weighs = op
+            wrap = edge
+            shade = raw.vk.VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE
+        }
+        None => {},
+    }
+    info := raw.vk.VkSamplerCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
+        pNext: 0 as rawptr,
+        flags: 0,
+        magFilter: filter,
+        minFilter: filter,
+        mipmapMode: raw.vk.VK_FILTER_NEAREST,
+        mipLodBias: 0.0,
+        minLod: 0.0,
+        maxLod: 0.0,
+        addressModeU: wrap,
+        addressModeV: wrap,
+        addressModeW: wrap,
+        borderColor: shade,
+        unnormalizedCoordinates: 0,
+        anisotropyEnable: 0,
+        maxAnisotropy: 1.0,
+        compareEnable: trial,
+        compareOp: weighs,
+    }
+    handle: rawptr = 0 as rawptr
+    pin := &info
+    error.check(born.fns.create_sampler(born.handle, Some(pin), None, &handle), "vkCreateSampler")?
+    return Ok(handle)
+}
+
+fn destroy_sampler(born: *device.Device, sampler: *rawptr) {
+    if (*sampler) != 0 as rawptr {
+        born.fns.destroy_sampler(born.handle, *sampler, None)
+        *sampler = 0 as rawptr
+    }
+}

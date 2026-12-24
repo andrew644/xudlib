@@ -80,6 +80,19 @@ struct DeviceFns {
     cmd_draw: raw.vk.PFN_vkCmdDraw,
     cmd_set_viewport: raw.vk.PFN_vkCmdSetViewport,
     cmd_set_scissor: raw.vk.PFN_vkCmdSetScissor,
+    create_sampler: raw.vk.PFN_vkCreateSampler,
+    destroy_sampler: raw.vk.PFN_vkDestroySampler,
+    create_descriptor_set_layout: raw.vk.PFN_vkCreateDescriptorSetLayout,
+    destroy_descriptor_set_layout: raw.vk.PFN_vkDestroyDescriptorSetLayout,
+    create_descriptor_pool: raw.vk.PFN_vkCreateDescriptorPool,
+    destroy_descriptor_pool: raw.vk.PFN_vkDestroyDescriptorPool,
+    allocate_descriptor_sets: raw.vk.PFN_vkAllocateDescriptorSets,
+    update_descriptor_sets: raw.vk.PFN_vkUpdateDescriptorSets,
+    cmd_bind_descriptor_sets: raw.vk.PFN_vkCmdBindDescriptorSets,
+    create_compute_pipelines: raw.vk.PFN_vkCreateComputePipelines,
+    cmd_dispatch: raw.vk.PFN_vkCmdDispatch,
+    cmd_clear_depth_stencil: raw.vk.PFN_vkCmdClearDepthStencilImage,
+    cmd_set_depth_bias: raw.vk.PFN_vkCmdSetDepthBias,
 }
 
 fn label_for(name: Option<*c_char>) -> string {
@@ -208,6 +221,19 @@ fn load_device_fns(instance: rawptr, device: rawptr) -> Result<DeviceFns, error.
     cmd_draw := want_device(get, device, c"vkCmdDraw")? as raw.vk.PFN_vkCmdDraw
     cmd_set_viewport := want_device(get, device, c"vkCmdSetViewport")? as raw.vk.PFN_vkCmdSetViewport
     cmd_set_scissor := want_device(get, device, c"vkCmdSetScissor")? as raw.vk.PFN_vkCmdSetScissor
+    create_sampler := want_device(get, device, c"vkCreateSampler")? as raw.vk.PFN_vkCreateSampler
+    destroy_sampler := want_device(get, device, c"vkDestroySampler")? as raw.vk.PFN_vkDestroySampler
+    create_descriptor_set_layout := want_device(get, device, c"vkCreateDescriptorSetLayout")? as raw.vk.PFN_vkCreateDescriptorSetLayout
+    destroy_descriptor_set_layout := want_device(get, device, c"vkDestroyDescriptorSetLayout")? as raw.vk.PFN_vkDestroyDescriptorSetLayout
+    create_descriptor_pool := want_device(get, device, c"vkCreateDescriptorPool")? as raw.vk.PFN_vkCreateDescriptorPool
+    destroy_descriptor_pool := want_device(get, device, c"vkDestroyDescriptorPool")? as raw.vk.PFN_vkDestroyDescriptorPool
+    allocate_descriptor_sets := want_device(get, device, c"vkAllocateDescriptorSets")? as raw.vk.PFN_vkAllocateDescriptorSets
+    update_descriptor_sets := want_device(get, device, c"vkUpdateDescriptorSets")? as raw.vk.PFN_vkUpdateDescriptorSets
+    cmd_bind_descriptor_sets := want_device(get, device, c"vkCmdBindDescriptorSets")? as raw.vk.PFN_vkCmdBindDescriptorSets
+    create_compute_pipelines := want_device(get, device, c"vkCreateComputePipelines")? as raw.vk.PFN_vkCreateComputePipelines
+    cmd_dispatch := want_device(get, device, c"vkCmdDispatch")? as raw.vk.PFN_vkCmdDispatch
+    cmd_clear_depth_stencil := want_device(get, device, c"vkCmdClearDepthStencilImage")? as raw.vk.PFN_vkCmdClearDepthStencilImage
+    cmd_set_depth_bias := want_device(get, device, c"vkCmdSetDepthBias")? as raw.vk.PFN_vkCmdSetDepthBias
     return Ok(DeviceFns {
         destroy_device: destroy_device,
         get_device_queue: get_device_queue,
@@ -265,5 +291,18 @@ fn load_device_fns(instance: rawptr, device: rawptr) -> Result<DeviceFns, error.
         cmd_draw: cmd_draw,
         cmd_set_viewport: cmd_set_viewport,
         cmd_set_scissor: cmd_set_scissor,
+        create_sampler: create_sampler,
+        destroy_sampler: destroy_sampler,
+        create_descriptor_set_layout: create_descriptor_set_layout,
+        destroy_descriptor_set_layout: destroy_descriptor_set_layout,
+        create_descriptor_pool: create_descriptor_pool,
+        destroy_descriptor_pool: destroy_descriptor_pool,
+        allocate_descriptor_sets: allocate_descriptor_sets,
+        update_descriptor_sets: update_descriptor_sets,
+        cmd_bind_descriptor_sets: cmd_bind_descriptor_sets,
+        create_compute_pipelines: create_compute_pipelines,
+        cmd_dispatch: cmd_dispatch,
+        cmd_clear_depth_stencil: cmd_clear_depth_stencil,
+        cmd_set_depth_bias: cmd_set_depth_bias,
     })
 }

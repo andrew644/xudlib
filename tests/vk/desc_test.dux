@@ -1,0 +1,78 @@
+package desc_test
+
+import xud.vk.instance
+import xud.vk.device
+import xud.vk.alloc
+import xud.vk.desc
+import xud.vk.raw
+import xud.vk.error
+
+#[test]
+fn a_set_layout_a_pool_and_a_set_answer_the_device() -> Result<(), error.Error> {
+    made := instance.create(c"xudlib-desc", true, &instance.none_requested())?
+    defer instance.destroy(&made)
+    physical := instance.pick_physical(&made, None)?
+    born := device.create(&made, physical, None)?
+    defer device.destroy(&born)
+    rows := makes(desc.Binding, 2)
+    defer free(rows)
+    rows[0] = desc.Binding {
+        slot: 0,
+        kind: raw.vk.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+        stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT,
+    }
+    rows[1] = desc.Binding {
+        slot: 1,
+        kind: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT,
+    }
+    layout := desc.make_layout(&born, rows)?
+    defer desc.destroy_layout(&born, &layout)
+    sizes := makes(raw.vk.VkDescriptorPoolSize, 2)
+    defer free(sizes)
+    sizes[0] = raw.vk.VkDescriptorPoolSize {
+        type_: raw.vk.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+        descriptorCount: 1,
+    }
+    sizes[1] = raw.vk.VkDescriptorPoolSize {
+        type_: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        descriptorCount: 1,
+    }
+    pool := desc.make_pool(&born, sizes, 1)?
+    defer desc.destroy_pool(&born, &pool)
+    slot := desc.take(&born, &pool, layout)?
+    block := alloc.create_buffer(&born, 256, raw.vk.VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT as c_uint, 0x6)?
+    defer alloc.destroy_buffer(&born, &block)
+    desc.give_buffer(&born, slot, 0, raw.vk.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, block.handle, 256)
+    face := alloc.create_image(&born, 8, 8, raw.vk.VK_FORMAT_B8G8R8A8_UNORM,
+        raw.vk.VK_IMAGE_TILING_OPTIMAL, raw.vk.VK_IMAGE_USAGE_SAMPLED_BIT as c_uint)?
+    defer alloc.destroy_image(&born, &face)
+    view := alloc.create_view(&born, face.handle, raw.vk.VK_FORMAT_B8G8R8A8_UNORM)?
+    sampler := desc.make_sampler(&born, false, true, None)?
+    defer desc.destroy_sampler(&born, &sampler)
+    desc.give_face(&born, slot, 1, raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, view, sampler,
+        raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+    born.fns.destroy_image_view(born.handle, view, None)
+    return Ok(())
+}
+
+#[test]
+fn a_layered_image_shows_one_sheet_or_all() -> Result<(), error.Error> {
+    made := instance.create(c"xudlib-layers", true, &instance.none_requested())?
+    defer instance.destroy(&made)
+    physical := instance.pick_physical(&made, None)?
+    born := device.create(&made, physical, None)?
+    defer device.destroy(&born)
+    sheets := alloc.layered_image(&born, 16, 16, raw.vk.VK_FORMAT_D32_SFLOAT,
+        raw.vk.VK_IMAGE_TILING_OPTIMAL,
+        (raw.vk.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT as u32 | raw.vk.VK_IMAGE_USAGE_SAMPLED_BIT as u32) as c_uint,
+        raw.vk.VK_SAMPLE_COUNT_1_BIT, 2, 1)?
+    defer alloc.destroy_image(&born, &sheets)
+    first := alloc.sheet_of(&born, sheets.handle, raw.vk.VK_FORMAT_D32_SFLOAT,
+        raw.vk.VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1)?
+    whole := alloc.sheet_of(&born, sheets.handle, raw.vk.VK_FORMAT_D32_SFLOAT,
+        raw.vk.VK_IMAGE_ASPECT_DEPTH_BIT, 0, 2)?
+    born.fns.destroy_image_view(born.handle, first, None)
+    born.fns.destroy_image_view(born.handle, whole, None)
+    return Ok(())
+}
