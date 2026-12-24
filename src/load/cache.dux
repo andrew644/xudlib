@@ -76,7 +76,9 @@ fn close(home: *Cache) {
         if (*home).rows[at].kept {
             for piece in 0..(*home).rows[at].pieces.len() {
                 mesh.put(born, &((*home).rows[at].pieces[piece].held))
-                free((*home).rows[at].pieces[piece].asset)
+                if (*home).rows[at].pieces[piece].asset != "" {
+                    free((*home).rows[at].pieces[piece].asset)
+                }
             }
             free((*home).rows[at].pieces)
             free((*home).rows[at].path)
@@ -103,6 +105,42 @@ fn already(home: *Cache, path: string) -> i64 {
     return -1
 }
 
+// A picture on its own, off the disk and into the rig's table, keyed by the
+// path it came from (§8.9). A material naming that path finds it there, and
+// asking twice costs one read and one decode; the slot comes back for anyone
+// who wants it.
+fn picture(home: *Cache, path: string) -> Result<i32, error.Error> {
+    table := scene.textures((*home).rig)
+    seen := maps.look(table, path)
+    if seen >= 0 {
+        return Ok(seen)
+    }
+    worker := bench(home)?
+    read := files.read_file(path)
+    if !read.is_ok() {
+        land(home, worker)
+        return Err(read.unwrap_err())
+    }
+    rows := read.unwrap()
+    found := image.stb_from(path, rows)
+    free(rows)
+    if !found.is_ok() {
+        land(home, worker)
+        return Err(found.unwrap_err())
+    }
+    face := found.unwrap()
+    made := maps.take(&(*(*home).gfx).device, table, worker, path, &face)
+    free(face.pixels)
+    if !made.is_ok() {
+        land(home, worker)
+        return Err(made.unwrap_err())
+    }
+    (*home).slots[(*home).taken] = made.unwrap()
+    (*home).taken += 1
+    settle(home, worker)?
+    return made
+}
+
 fn pieces(home: *Cache, at: Handle) -> []Piece {
     return (*home).rows[at.at].pieces
 }
@@ -127,22 +165,19 @@ fn load(home: *Cache, path: string) -> Result<Handle, error.Error> {
         return Err(error.Error::OutOfMemory())
     }
     worker := bench(home)?
-    rows := match files.read_file(path) {
-        Ok(bytes) => bytes,
-        Err(why) => {
-            land(home, worker)
-            return Err(why)
-        }
+    read := files.read_file(path)
+    if !read.is_ok() {
+        land(home, worker)
+        return Err(read.unwrap_err())
     }
-    doc := match gltf.open(path, rows) {
-        Ok(found) => found,
-        Err(why) => {
-            free(rows)
-            land(home, worker)
-            return Err(why)
-        }
-    }
+    rows := read.unwrap()
+    found := gltf.open(path, rows)
     free(rows)
+    if !found.is_ok() {
+        land(home, worker)
+        return Err(found.unwrap_err())
+    }
+    doc := found.unwrap()
     pieces := makes(Piece, count(&doc)?)
     room := 0
     for leaf in 0..gltf.nodes(&doc) as usize {
@@ -155,12 +190,9 @@ fn load(home: *Cache, path: string) -> Result<Handle, error.Error> {
             skin := gltf.surface(&doc, where.mesh as u64, prim as u64)?
             marks := gltf.indices(&doc, where.mesh as u64, prim as u64)?
             words := makes(f32, (if marks.len() > 0 { marks.len() } else { skin.len() }) * WORDS)
-            pieces[room] = Piece {
-                held: mesh.carry(&(*(*home).gfx).device, worker, words)?,
-                look: tone,
-                asset: tone.map,
-                box: bake(math.Mat4 { m: where.world }, skin, marks, words),
-            }
+            seat := bake(math.Mat4 { m: where.world }, skin, marks, words)
+            held := mesh.carry(&(*(*home).gfx).device, worker, words)?
+            pieces[room] = Piece { held: held, look: tone, asset: tone.map, box: seat }
             free(words)
             free(skin)
             free(marks)
@@ -185,9 +217,9 @@ private fn bench(home: *Cache) -> Result<rawptr, error.Error> {
     born := &(*(*home).gfx).device
     if !(*home).awake {
         (*home).awake = true
-        return cmd.begin_once(born, &(*home).bench)?
+        return Ok(cmd.begin_once(born, &(*home).bench)?)
     }
-    return cmd.again(born, &(*home).bench)?
+    return Ok(cmd.again(born, &(*home).bench)?)
 }
 
 // End the recording, land it, and only then let the sampler see the pictures
@@ -217,11 +249,11 @@ private fn land(home: *Cache, worker: rawptr) {
 // How many drawable pieces the document holds: one per primitive per node that
 // has a mesh.
 private fn count(doc: *gltf.Doc) -> Result<usize, error.Error> {
-    seen := 0
+    seen: usize = 0
     for leaf in 0..gltf.nodes(doc) as usize {
         where := gltf.node(doc, leaf as u64)?
         if where.mesh >= 0 {
-            seen += gltf.primitives(doc, where.mesh as u64) as usize
+            seen += (gltf.primitives(doc, where.mesh as u64) as i64) as usize
         }
     }
     return Ok(seen)
@@ -249,7 +281,7 @@ private fn look_of(home: *Cache, doc: *gltf.Doc, at: i64, worker: rawptr) -> Res
     }
     tone.bare = raw.bare
     if raw.base >= 0 {
-        cover := picture(home, doc, raw.base, worker)?
+        cover := framed(home, doc, raw.base, worker)?
         tone.looked(cover)
     }
     return Ok(tone)
@@ -263,7 +295,7 @@ private fn lit(row: [f32, 3]) -> bool {
 // for it before. A picture packed inside the document has no path of its own
 // and is keyed under the document's name with the image's number on the end.
 // The key comes back owned by the caller, which is the row that keeps it.
-private fn picture(home: *Cache, doc: *gltf.Doc, at: i64, worker: rawptr) -> Result<string, error.Error> {
+private fn framed(home: *Cache, doc: *gltf.Doc, at: i64, worker: rawptr) -> Result<string, error.Error> {
     name := gltf.image_path(doc, at as u64)
     key := name
     if name == "" {
@@ -272,15 +304,13 @@ private fn picture(home: *Cache, doc: *gltf.Doc, at: i64, worker: rawptr) -> Res
     table := scene.textures((*home).rig)
     if maps.look(table, key) == maps.VOID {
         bytes := gltf.image(doc, at as u64)?
-        face := match image.stb_from(key, bytes) {
-            Ok(found) => found,
-            Err(why) => {
-                free(bytes)
-                free(key)
-                return Err(why)
-            }
-        }
+        found := image.stb_from(key, bytes)
         free(bytes)
+        if !found.is_ok() {
+            free(key)
+            return Err(found.unwrap_err())
+        }
+        face := found.unwrap()
         made := maps.take(&(*(*home).gfx).device, table, worker, key, &face)?
         free(face.pixels)
         (*home).slots[(*home).taken] = made
@@ -332,7 +362,7 @@ private fn bake(world: math.Mat4, skin: []gltf.Vert, marks: []u32, words: []f32)
     room := math.AABB.empty()
     seen := if marks.len() > 0 { marks.len() } else { skin.len() }
     for at in 0..seen {
-        leaf := at
+        leaf: usize = at as usize
         if marks.len() > 0 {
             leaf = marks[at] as usize
         }

@@ -29,7 +29,7 @@ fn bind(gfx: *core.Gfx, rig: *scene.Scene) {
     if standing() {
         return
     }
-    room := makes(cache.Cache, 1)
+    room := make(cache.Cache)
     *room = cache.open(gfx, rig)
     hold[0] = gfx as u64
     hold[1] = rig as u64
@@ -92,6 +92,16 @@ fn painted(at: MeshHandle, tone: material.Material) {
             rows[piece].look.looked(kept)
         }
     }
+}
+
+// A picture off the disk, into the rig's table, under the path it came from.
+// A material dressed by hand with `looked` names that path and finds the
+// picture; the file's own pictures are already there, loaded with the model.
+fn picture(path: string) -> Result<i32, error.Error> {
+    if !standing() {
+        return Err(error.Error::Malformed("no rig is bound"))
+    }
+    return cache.picture(hold[2] as *cache.Cache, path)
 }
 
 // How many pieces the handle drew — one per mesh primitive.

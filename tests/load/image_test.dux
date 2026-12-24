@@ -34,11 +34,11 @@ fn a_png_the_engine_wrote_is_a_png_the_engine_reads() {
         assert(seen.height == 3)
         assert(seen.pixels.len() == 60)
         one := shade(1)
-        assert(seen.pixels[4] == one[0])
+        assert(seen.pixels[4] == one[2])
         assert(seen.pixels[5] == one[1])
         assert(seen.pixels[7] == one[3])
         last := shade(14)
-        assert(seen.pixels[58] == last[2])
+        assert(seen.pixels[58] == last[0])
         free(seen.pixels)
     }
 }

@@ -54,6 +54,7 @@ fn close(born: *device.Device, table: *Table) {
         at -= 1
         if (*table).kept[at] {
             tex.put(born, &((*table).rows[at]))
+            free((*table).paths[at])
             (*table).kept[at] = false
         }
     }

@@ -37,7 +37,7 @@ layout(std430, binding = 2) readonly buffer ClusterGrid {
 } clusters;
 
 void main() {
-    vec4 cover = xud_paint(int(push.extras.z + 0.5), uv);
+    vec4 cover = xud_paint(int(push.extras.z), uv);
     vec3 tinted = push.base_colour.rgb * cover.rgb;
     float opacity = push.base_colour.a * cover.a;
     float glow = push.emissive.w;

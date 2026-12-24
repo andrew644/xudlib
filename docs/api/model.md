@@ -70,6 +70,19 @@ between-frames work — it submits its upload and waits for its fence, so it mus
 while a frame is being recorded. A file that changed under a live shelf is a log line, not a
 re-upload: the handle keeps the bytes it came in with until `unbind`.
 
+### `picture`
+
+```dux
+fn picture(path: string) -> Result<i32, error.Error>
+```
+
+A picture off the disk on its own, into the rig's texture table under the path it came from
+(§8.9), for a material the game dresses by hand rather than one a file named. The slot number
+comes back; a `material.Material` carrying that same path through `looked` finds it without
+asking. Asking for a path twice decodes it once, and pictures a loaded model already brought in
+are in the table under those same paths — `model.picture("assets/face.png")` and a document whose
+`baseColorTexture` resolves to the same file share one upload.
+
 ## Drawing
 
 ### `draw`
@@ -122,6 +135,18 @@ selection test, or a debug box; the per-piece boxes the cull reads stay inside t
 | `pbrMetallicRoughness` (factors and `baseColorTexture`) | `material.pbr` with `looked(path)`; the base colour multiplies the picture, as the spec says |
 | `emissiveFactor`, `doubleSided`, `unlit`, `alphaMode`, `alphaCutoff` | emissive with a glow of 1, the pipeline's cull choice, the unlit variant, `cut(Mask/Blend, cutoff)` |
 | `images[].uri`, GLB image chunks | a slot in the rig's texture table (§8.9), sRGB, mip chain built at upload, keyed by its path or by `<document>#<n>` when it came inside the file |
+
+## Seeing it run
+
+```
+duxc run tools/mint.dux                       # out/assets/{hero,tank}.gltf and face.png
+duxc run examples/hello_model.dux             # tank.gltf: two pieces, two materials, one picture
+duxc run examples/hello_textured_model.dux    # hero.gltf, dressed by hand, on a mip-mapped floor
+```
+
+`tools/mint.dux` writes the two documents, their side-car `.bin` and a `.png` with plain
+computations — the fixtures the model cases and examples read are made by the repository
+itself, not kept as opaque blobs in it.
 
 ## Not yet
 

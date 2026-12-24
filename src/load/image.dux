@@ -4,6 +4,10 @@ import xud.load.fs as files
 import xud.load.stb_raw
 import xud.vk.error
 
+// A decoded picture. `pixels` is four bytes per texel in the order the
+// engine's colour image names them — blue, green, red, alpha — because the
+// upload copies these bytes straight into a `B8G8R8A8_SRGB` image (§8.10) and
+// nobody downstream should have to think about it again.
 struct Face {
     width: u32,
     height: u32,
@@ -32,6 +36,14 @@ fn stb_from(path: string, bytes: []u8) -> Result<Face, error.Error> {
             pixels[at] = *(tail + at as isize)
         }
         stb_raw.stb.stbi_image_free(first as rawptr)
+        turned := pixels
+        step: usize = 0
+        for step + 3 < room as usize {
+            keep := turned[step]
+            turned[step] = turned[step + 2]
+            turned[step + 2] = keep
+            step += 4
+        }
         return Ok(Face { width: across as u32, height: down as u32, pixels: pixels })
     }
     return Err(error.Error::Malformed(path))

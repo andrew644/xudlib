@@ -72,6 +72,12 @@ duxc run tests/render/case_shapes.dux
 step "the shadow case"
 duxc run tests/render/case_shadow.dux
 
+step "the asset fixtures"
+duxc run tools/mint.dux
+
+step "the model case"
+duxc run tests/render/case_model.dux
+
 step "the light cull"
 duxc run tests/render/case_light_cull.dux
 
@@ -90,9 +96,18 @@ grep -q "inside an active render pass" out/anchor.log && { echo "anchor drew ins
 step "the window example builds"
 duxc build examples/hello_window.dux -o out/hello_window
 duxc build examples/models_lighting.dux -o out/models_lighting
+duxc build examples/hello_model.dux -o out/hello_model
+duxc build examples/hello_textured_model.dux -o out/hello_textured_model
 
 step "the lighting example runs"
 XUD_HIDDEN=1 XUD_FRAMES=8 ./out/models_lighting
+
+step "the model examples run"
+for made in hello_model hello_textured_model; do
+    XUD_HIDDEN=1 XUD_FRAMES=8 ./out/$made > out/$made.log 2>&1 || { cat out/$made.log; exit 1; }
+    grep -q "leaked" out/$made.log && { echo "$made leaked"; cat out/$made.log; exit 1; }
+    grep -qi "validation" out/$made.log && { echo "$made drew complaints"; cat out/$made.log; exit 1; }
+done
 duxc build examples/showcase.dux -o out/showcase
 
 step "the showcase runs"

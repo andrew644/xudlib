@@ -121,6 +121,10 @@ fn born(gfx: *core.Gfx, width: u32, height: u32, samples: u32, rig_words: usize)
     bench: cmd.Pool = cmd.Pool { handle: 0 as rawptr, buffer: 0 as rawptr }
     worker := cmd.begin_once(&gfx.device, &bench)?
     table := maps.open(&gfx.device, worker)?
+    let_face(gfx, worker, shadow.handle, raw.vk.VK_IMAGE_ASPECT_DEPTH_BIT, SHEETS,
+        raw.vk.VK_IMAGE_LAYOUT_UNDEFINED, raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        raw.vk.VK_PIPELINE_STAGE_2_NONE, raw.vk.VK_ACCESS_2_NONE,
+        raw.vk.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, raw.vk.VK_ACCESS_2_SHADER_SAMPLED_READ_BIT)
     cmd.finish(&gfx.device, &bench)?
     cmd.submit_and_wait(&gfx.device, worker)?
     cmd.end(&gfx.device, &bench)

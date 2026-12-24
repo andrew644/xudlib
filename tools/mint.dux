@@ -1,0 +1,225 @@
+package mint
+
+// The fixtures the model examples and the model render case read. They are
+// bytes this program writes, in the formats the loader reads — a `.gltf` and
+// its side-car `.bin`, and a `.png` beside them — so the repository carries
+// no binary asset and the loader is tested against the same bytes a game
+// would hand it. Run it before the cases that need it:
+//
+//     duxc run tools/mint.dux
+//
+// The shape is a cube: twenty-four corners, thirty-six indices, six faces
+// with their own normal, and a uv that walks the whole picture once.
+
+import std.strings
+import xud.load.fs as files
+import xud.load.png
+
+const SPAN: usize = 840
+const HALFWAY: f32 = 0.5
+const SIDES: usize = 6
+const MARKS: usize = 24
+const RUNS: usize = 36
+
+const CORNERS: [f32, 72] = [
+    0.5, -0.5, 0.5, 0.5, -0.5, -0.5, 0.5, 0.5, -0.5, 0.5, 0.5, 0.5,
+    -0.5, -0.5, -0.5, -0.5, -0.5, 0.5, -0.5, 0.5, 0.5, -0.5, 0.5, -0.5,
+    -0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, -0.5, -0.5, 0.5, -0.5,
+    -0.5, -0.5, -0.5, 0.5, -0.5, -0.5, 0.5, -0.5, 0.5, -0.5, -0.5, 0.5,
+    -0.5, -0.5, 0.5, 0.5, -0.5, 0.5, 0.5, 0.5, 0.5, -0.5, 0.5, 0.5,
+    0.5, -0.5, -0.5, -0.5, -0.5, -0.5, -0.5, 0.5, -0.5, 0.5, 0.5, -0.5
+]
+
+const STANDS: [f32, 18] = [
+    1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 1.0, 0.0,
+    0.0, -1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -1.0
+]
+
+const WRAPS: [f32, 8] = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0]
+const WINDING: [u32, 6] = [0, 1, 2, 0, 2, 3]
+
+fn three(out: []u8, at: usize, x: f32, y: f32, z: f32) {
+    head := out.data() as *f32
+    base := (at / 4) as isize
+    *(head + base) = x
+    *(head + base + 1) = y
+    *(head + base + 2) = z
+}
+
+fn pair(out: []u8, at: usize, low: f32, high: f32) {
+    head := out.data() as *f32
+    base := (at / 4) as isize
+    *(head + base) = low
+    *(head + base + 1) = high
+}
+
+fn short(out: []u8, at: usize, value: u16) {
+    out[at] = (value & (0xFF as u16)) as u8
+    out[at + 1] = ((((value >> 8) as u16) & (0xFF as u16)) as u8)
+}
+
+fn cube() -> []u8 {
+    raw := makes(u8, SPAN)
+    for side in 0..SIDES {
+        for at in 0..(4 as usize) {
+            mark := side * 4 + at
+            three(raw, (mark * 12) as usize,
+                CORNERS[side * 12 + at * 3], CORNERS[side * 12 + at * 3 + 1], CORNERS[side * 12 + at * 3 + 2])
+            three(raw, (288 + mark * 12) as usize, STANDS[side * 3], STANDS[side * 3 + 1], STANDS[side * 3 + 2])
+            pair(raw, (576 + mark * 8) as usize, WRAPS[at * 2], WRAPS[at * 2 + 1])
+        }
+    }
+    for side in 0..SIDES {
+        for at in 0..(6 as usize) {
+            short(raw, (768 + (side * 6 + at) * 2) as usize, (side * 4 + WINDING[at] as usize) as u16)
+        }
+    }
+    return raw
+}
+
+const HEAD: string =
+    "{\n  \"asset\": {\"version\": \"2.0\"},\n  \"scene\": 0,\n"
+const SCENE: string =
+    "  \"scenes\": [{\"nodes\": [0]}],\n"
+const SCENE_PAIR: string =
+    "  \"scenes\": [{\"nodes\": [0, 1]}],\n"
+const LONE: string =
+    "  \"nodes\": [{\"mesh\": 0, \"translation\": [0.0, 0.5, 0.0]}],\n"
+const PAIR: string =
+    "  \"nodes\": [{\"mesh\": 0, \"translation\": [0.0, 0.6, 0.0]},\n"
+const PAIR_MORE: string =
+    "    {\"mesh\": 0, \"translation\": [2.4, 0.6, 0.0], \"scale\": [1.3, 1.3, 1.3]}],\n"
+const MESH: string =
+    "  \"meshes\": [{\"primitives\": [{\"attributes\": "
+const MESH_MORE: string =
+    "{\"POSITION\": 0, \"NORMAL\": 1, \"TEXCOORD_0\": 2}, \"indices\": 3, \"material\": 0}]}],\n"
+const PAINT: string =
+    "  \"materials\": [{\"pbrMetallicRoughness\": {\"baseColorFactor\": "
+const PAINT_TONE: string =
+    "[0.72, 0.16, 0.19, 1.0], \"metallicFactor\": 0.65, \"roughnessFactor\": 0.32}}],\n"
+const PAINT_MAP: string =
+    "[1.0, 1.0, 1.0, 1.0], \"metallicFactor\": 0.1, \"roughnessFactor\": 0.55,"
+const PAINT_MAP_MORE: string =
+    " \"baseColorTexture\": {\"index\": 0}}}],\n"
+const CLOTH: string =
+    "  \"samplers\": [{\"magFilter\": 9729, \"minFilter\": 9987,"
+const CLOTH_MORE: string =
+    " \"wrapS\": 10497, \"wrapT\": 10497}],\n"
+const PICTURES: string =
+    "  \"textures\": [{\"sampler\": 0, \"source\": 0}],\n"
+const SOURCES: string =
+    "  \"images\": [{\"uri\": \"face.png\"}],\n"
+const VIEWS: string =
+    "  \"bufferViews\": [\n    {\"buffer\": 0, \"byteOffset\": 0, \"byteLength\": 288},\n"
+const VIEWS_MORE: string =
+    "    {\"buffer\": 0, \"byteOffset\": 288, \"byteLength\": 288},\n"
+const VIEWS_NEXT: string =
+    "    {\"buffer\": 0, \"byteOffset\": 576, \"byteLength\": 192},\n"
+const VIEWS_LAST: string =
+    "    {\"buffer\": 0, \"byteOffset\": 768, \"byteLength\": 72}\n  ],\n"
+const MARKS_HEAD: string =
+    "  \"accessors\": [\n    {\"bufferView\": 0, \"componentType\": 5126, \"count\": 24,\n"
+const MARKS_RANGE: string =
+    "      \"type\": \"VEC3\", \"min\": [-0.5, -0.5, -0.5], \"max\": [0.5, 0.5, 0.5]},\n"
+const MARKS_STAND: string =
+    "    {\"bufferView\": 1, \"componentType\": 5126, \"count\": 24, \"type\": \"VEC3\"},\n"
+const MARKS_WRAP: string =
+    "    {\"bufferView\": 2, \"componentType\": 5126, \"count\": 24, \"type\": \"VEC2\"},\n"
+const MARKS_INDEX: string =
+    "    {\"bufferView\": 3, \"componentType\": 5123, \"count\": 36, \"type\": \"SCALAR\"}\n  ]\n"
+const TAIL: string = "}\n"
+
+fn side_car(book: *strings.Buffer, name: string) {
+    (*book).push("  \"buffers\": [{\"uri\": \"")
+    (*book).push(name)
+    (*book).push("\", \"byteLength\": 840}],\n")
+}
+
+fn document(side_car_name: string, leaves: string, nodes: []string, paint: []string, cloth: []string) -> strings.Buffer {
+    book := strings.Buffer.new()
+    book.push(HEAD)
+    book.push(leaves)
+    for line in nodes {
+        book.push(line)
+    }
+    book.push(MESH)
+    book.push(MESH_MORE)
+    book.push(PAINT)
+    for line in paint {
+        book.push(line)
+    }
+    for line in cloth {
+        book.push(line)
+    }
+    side_car(&book, side_car_name)
+    book.push(VIEWS)
+    book.push(VIEWS_MORE)
+    book.push(VIEWS_NEXT)
+    book.push(VIEWS_LAST)
+    book.push(MARKS_HEAD)
+    book.push(MARKS_RANGE)
+    book.push(MARKS_STAND)
+    book.push(MARKS_WRAP)
+    book.push(MARKS_INDEX)
+    book.push(TAIL)
+    return book
+}
+
+// Four quadrants and a dark frame: a picture where every part is a different
+// colour, so a texel that came from the wrong level, the wrong tile or the
+// wrong channel is obvious in a pixel dump.
+fn picture() -> []u8 {
+    side: u32 = 64
+    pixels := makes(u8, (side as u64) * (side as u64) * 4)
+    for y in 0..side as usize {
+        for x in 0..side as usize {
+            at := ((y * (side as usize)) + x) * 4
+            pixels[at + 3] = 255
+            edge := x < 4 || y < 4 || x + 4 >= (side as usize) || y + 4 >= (side as usize)
+            if edge {
+                continue
+            }
+            if x < ((side as usize) / 2) {
+                if y < ((side as usize) / 2) {
+                    pixels[at] = 235
+                } else {
+                    pixels[at + 1] = 225
+                }
+            } else {
+                if y < ((side as usize) / 2) {
+                    pixels[at + 2] = 215
+                } else {
+                    pixels[at] = 245
+                    pixels[at + 1] = 245
+                    pixels[at + 2] = 245
+                }
+            }
+        }
+    }
+    return pixels
+}
+
+fn say(path: string, wrote: bool) {
+    if !wrote {
+        println($"mint: {path} stayed unwritten")
+    }
+}
+
+fn main() {
+    raw := cube()
+    say("out/assets/hero.bin", files.write_file("out/assets/hero.bin", raw))
+    one := document("hero.bin", SCENE, [LONE], [PAINT_TONE], [])
+    say("out/assets/hero.gltf", files.write_file("out/assets/hero.gltf", one.bytes()))
+    one.destroy()
+
+    cloth := picture()
+    say("out/assets/face.png", png.write_file("out/assets/face.png", 64, 64, cloth))
+    free(cloth)
+    say("out/assets/tank.bin", files.write_file("out/assets/tank.bin", raw))
+    free(raw)
+    two := document("tank.bin", SCENE_PAIR, [PAIR, PAIR_MORE], [PAINT_MAP, PAINT_MAP_MORE],
+        [CLOTH, CLOTH_MORE, PICTURES, SOURCES])
+    say("out/assets/tank.gltf", files.write_file("out/assets/tank.gltf", two.bytes()))
+    two.destroy()
+    println("mint: two documents, one side-car each, one picture")
+}
