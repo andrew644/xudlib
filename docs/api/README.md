@@ -22,6 +22,7 @@ declaration in `xud/*.dux` and fails the build (§13.1, ring 4) unless:
 
 | module | state | note |
 |---|---|---|
+| `xud/overlay.dux` | documented | door 1's stat line: [overlay.md](overlay.md) |
 | `xud/game.dux` | documented | door 1's top-level loop: [game.md](game.md) |
 | `xud/shapes.dux` | documented | door 1's draw list: [shapes.md](shapes.md) |
 | `xud/camera.dux` | documented | M4's record of numbers and four verbs: [camera.md](camera.md) |

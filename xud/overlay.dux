@@ -4,7 +4,7 @@ import xud.gfx.core
 import xud.gfx.letters
 import xud.math
 
-global hold: [u64, 3] = [0 # 3]
+private global hold: [u64, 3] = [0 # 3]
 
 fn bind(gfx: *core.Gfx, made: *letters.Overlay, turn: usize) {
     hold[0] = gfx as u64
