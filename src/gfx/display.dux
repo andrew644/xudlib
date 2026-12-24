@@ -25,6 +25,7 @@ struct Shown {
     width: u32,
     height: u32,
     buffer: rawptr,
+    upload: rawptr,
     slot: *frame.Cell,
 }
 
@@ -66,8 +67,9 @@ fn resize(gfx: *core.Gfx, made: *Display, width: u32, height: u32) -> Result<(),
 
 fn show(gfx: *core.Gfx, made: *Display) -> Result<Shown, error.Error> {
     slot := frame.hand(&made.wheel)
-    buffer := frame.begin(&gfx.device, slot)?
+    opened := frame.begin(&gfx.device, slot)?
     return Ok(Shown {
+        upload: opened.1,
         image: 0 as rawptr,
         view: 0 as rawptr,
         depth_image: made.depth.handle,
@@ -75,7 +77,7 @@ fn show(gfx: *core.Gfx, made: *Display) -> Result<Shown, error.Error> {
         index: 0,
         width: made.chain.width,
         height: made.chain.height,
-        buffer: buffer,
+        buffer: opened.0,
         slot: slot,
     })
 }
@@ -89,7 +91,7 @@ fn grab(gfx: *core.Gfx, made: *Display, shown: *Shown) -> Result<(), error.Error
 }
 
 fn skip(gfx: *core.Gfx, made: *Display, shown: *Shown) -> Result<(), error.Error> {
-    frame.end(&gfx.device, (*shown).slot, (*shown).buffer, None)?
+    frame.end(&gfx.device, (*shown).slot, (*shown).buffer, (*shown).upload, None)?
     frame.turn(&made.wheel)
     return Ok(())
 }
@@ -103,7 +105,7 @@ fn paint(gfx: *core.Gfx, parts: *core.Tri, shown: *Shown) -> Result<(), error.Er
 }
 
 fn present(gfx: *core.Gfx, made: *Display, shown: *Shown) -> Result<(), error.Error> {
-    frame.end(&gfx.device, (*shown).slot, (*shown).buffer, Some(((*shown).slot).got))?
+    frame.end(&gfx.device, (*shown).slot, (*shown).buffer, (*shown).upload, Some(((*shown).slot).got))?
     swap.present(&gfx.device, &made.chain, (*shown).index, (*shown).slot.shown)?
     frame.turn(&made.wheel)
     return Ok(())

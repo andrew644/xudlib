@@ -14,6 +14,7 @@ struct Cell {
     got: rawptr,
     shown: rawptr,
     pool: cmd.Pool,
+    spare: cmd.Pool,
 }
 
 struct Wheel {
@@ -52,7 +53,9 @@ fn cell(born: *device.Device) -> Result<Cell, error.Error> {
     shown := semaphore(born)?
     pool := cmd.Pool { handle: 0 as rawptr, buffer: 0 as rawptr }
     cmd.open(born, &pool)?
-    return Ok(Cell { lane: 0, fence: wake, got: made, shown: shown, pool: pool })
+    spare := cmd.Pool { handle: 0 as rawptr, buffer: 0 as rawptr }
+    cmd.open(born, &spare)?
+    return Ok(Cell { lane: 0, fence: wake, got: made, shown: shown, pool: pool, spare: spare })
 }
 
 fn spin(born: *device.Device) -> Result<Wheel, error.Error> {
@@ -80,15 +83,23 @@ fn turn(wheel: *Wheel) {
     (*wheel).index = ((*wheel).index + 1) % IN_FLIGHT
 }
 
-fn begin(born: *device.Device, slot: *Cell) -> Result<rawptr, error.Error> {
+fn begin(born: *device.Device, slot: *Cell) -> Result<(rawptr, rawptr), error.Error> {
     wait := born.fns.wait_fences(born.handle, 1, Some(&(*slot).fence), raw.vk.VK_TRUE as c_uint, FOREVER)
     error.check(wait, "vkWaitForFences")?
     error.check(born.fns.reset_fences(born.handle, 1, Some(&(*slot).fence)), "vkResetFences")?
-    return cmd.again(born, &(*slot).pool)
+    scene := cmd.again(born, &(*slot).pool)?
+    spare := cmd.again(born, &(*slot).spare)?
+    return Ok((scene, spare))
 }
 
-fn end(born: *device.Device, slot: *Cell, buffer: rawptr, before: Option<rawptr>) -> Result<(), error.Error> {
+fn end(born: *device.Device, slot: *Cell, buffer: rawptr, extra: rawptr, before: Option<rawptr>) -> Result<(), error.Error> {
     error.check(born.fns.end_command_buffer(buffer), "vkEndCommandBuffer")?
+    buffers: [rawptr, 2] = [buffer, extra]
+    count: u32 = 1
+    if extra != 0 as rawptr {
+        error.check(born.fns.end_command_buffer(extra), "vkEndCommandBuffer")?
+        count = 2
+    }
     stages: [c_uint, 1] = [raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT as c_uint]
     waits: [rawptr, 1] = [(*slot).got]
     signals: [rawptr, 1] = [(*slot).shown]
@@ -98,8 +109,8 @@ fn end(born: *device.Device, slot: *Cell, buffer: rawptr, before: Option<rawptr>
         waitSemaphoreCount: 0,
         pWaitSemaphores: None,
         pWaitDstStageMask: None,
-        commandBufferCount: 1,
-        pCommandBuffers: Some(&buffer as rawptr),
+        commandBufferCount: count,
+        pCommandBuffers: Some(&buffers[0] as rawptr),
         signalSemaphoreCount: 0,
         pSignalSemaphores: None,
     }
@@ -124,6 +135,7 @@ fn sleep(born: *device.Device, wheel: *Wheel) {
         born.fns.destroy_semaphore(born.handle, (*slot).shown, None)
         born.fns.destroy_fence(born.handle, (*slot).fence, None)
         cmd.end(born, &(*slot).pool)
+        cmd.end(born, &(*slot).spare)
     }
     free((*wheel).cells)
 }

@@ -28,7 +28,7 @@ fn main() {
         slot := frame.hand(&wheel)
         opened := frame.begin(&renderer.inner.device, slot)
         buffer := match opened {
-            Ok(worker) => worker,
+            Ok(pair) => pair.0,
             Err(why) => panic("the slot never opened"),
         }
         painted := core.record(renderer.inner, scene.parts, scene.target.image.handle, scene.target.view, scene.target.depth.handle, scene.target.depth_view, 64, 64, buffer, false)
@@ -36,7 +36,7 @@ fn main() {
             Ok(_) => {},
             Err(why) => panic("the round was refused"),
         }
-        closed := frame.end(&renderer.inner.device, slot, buffer, None)
+        closed := frame.end(&renderer.inner.device, slot, buffer, 0 as rawptr, None)
         match closed {
             Ok(_) => {},
             Err(why) => panic("the round would not close"),
