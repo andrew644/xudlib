@@ -10,10 +10,10 @@ The engine is 3D, so glTF is the document format and everything else is a textur
 
 | Kind | Formats in v1 | Decoder | Where it comes from |
 |---|---|---|---|
-| Model | **glTF 2.0** (`.gltf` + sidecars, `.glb`) | `cgltf` (single header, MIT) | **vendored**: `src/native/cgltf.h` (R3) |
-| Texture | PNG, TGA, HDR, BMP, JPG, PSD, PIC, PNM | `stb_image` | system (`/usr/include/stb_image.h`, verified present) |
-| Texture write (screenshots, golden images) | PNG, TGA, BMP | `stb_image_write` | system (verified present) |
-| Font | TTF (and OTF with truetype glyf tables) | `stb_truetype` | system (verified present) |
+| Model | **glTF 2.0** (`.gltf` + sidecars, `.glb`) | `cgltf` (single header, MIT) | **vendored**: `src/native/cgltf.h` — v1.15 from `jkuhlmann/cgltf` (R3) |
+| Texture | PNG, TGA, HDR, BMP, JPG, PSD, PIC, PNM | `stb_image` | system (`/usr/include/stb/stb_image.h`, v2.30) |
+| Texture write (screenshots, golden images) | PNG, TGA, BMP | `stb_image_write` | system (`/usr/include/stb/stb_image_write.h`, v1.16) |
+| Font | TTF (and OTF with truetype glyf tables) | `stb_truetype` | system (`/usr/include/stb/stb_truetype.h`, v1.26) |
 | Sound | WAV (uncompressed), OGG/Vorbis and FLAC through the backend | `miniaudio` | **vendored**: `src/native/miniaudio.h` (R3, R7) |
 | Later | KTX2 + Basis Universal, `.mesh` (cooked), `.xudasset` | a tool (§9.4) | out of v1 |
 

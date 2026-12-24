@@ -26,7 +26,7 @@ Everything in this table was run, not assumed. It constrains §8, §13 and §16.
 | Shader tools | `glslangValidator`, `spirv-val` present; no `glslc`, no `spirv-cross`, no `dxc` | GLSL 450 → SPIR-V with `glslangValidator -V`, validated in CI (§8.11) |
 | Windowing | `glfw3` 3.4.0 (headers + pkg-config) **imports and runs from Dux** (`glfw 3.4.0`); `sdl3`/`sdl2-compat` also present | GLFW is the v1 platform layer (§7); the seam is kept so SDL3 can replace it |
 | Display server | none in this session (`DISPLAY`/`WAYLAND_DISPLAY` unset, `XDG_SESSION_TYPE=tty`) | automated tests must be windowless; `ADMIN.md` asks for a session for the interactive examples |
-| Single-header C libs | `stb_image.h`, `stb_image_write.h`, `stb_truetype.h` in `/usr/include`; **no `cgltf.h`, no `volk.h`, no `vk_mem_alloc.h`, no `spirv_reflect.h`, no `miniaudio.h`** | R3: `cgltf` and `miniaudio` are vendored under `src/native/` (§9.1); `volk` and VMA are unusable regardless (L-3 aside, VMA is C++) |
+| Single-header C libs | `stb_image.h` v2.30, `stb_image_write.h` v1.16, `stb_truetype.h` v1.26 under `/usr/include/stb/` (installed 2026-12-24, so a program writes `include: "stb/stb_image.h"`); **no `cgltf.h`, no `volk.h`, no `vk_mem_alloc.h`, no `spirv_reflect.h`, no `miniaudio.h` on the system path** | R3: `cgltf` is vendored at `src/native/cgltf.h` (v1.15) and `miniaudio` joins it for M9 (§9.1); `volk` and VMA are unusable regardless (L-3 aside, VMA is C++) |
 
 ---
 
