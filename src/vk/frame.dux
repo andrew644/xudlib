@@ -8,6 +8,10 @@ import xud.vk.cmd
 const IN_FLIGHT: usize = 3
 const FOREVER: u64 = 18446744073709551615
 
+fn image_count() -> usize {
+    return IN_FLIGHT
+}
+
 struct Cell {
     lane: u32,
     fence: rawptr,
@@ -59,10 +63,20 @@ fn cell(born: *device.Device) -> Result<Cell, error.Error> {
 }
 
 fn spin(born: *device.Device) -> Result<Wheel, error.Error> {
-    cells := makes(Cell, IN_FLIGHT)
-    for i in 0..IN_FLIGHT {
+    return spin_at_least(born, IN_FLIGHT)
+}
+
+// One cell per swapchain image. A wheel shorter than the chain would
+// re-signal a cell's shown semaphore while a present that took it still
+// owns an unre-acquired image; one longer leaves cells idle. Lanes stay
+// IN_FLIGHT-wide: the arena and the kits keep three staging turns,
+// and a cell that reuses a lane waits on the fence of the cell that
+// last held it.
+fn spin_at_least(born: *device.Device, cells_wanted: usize) -> Result<Wheel, error.Error> {
+    cells := makes(Cell, cells_wanted)
+    for i in 0..cells_wanted {
         cells[i] = cell(born)?
-        cells[i].lane = i as u32
+        cells[i].lane = (i % IN_FLIGHT) as u32
     }
     return Ok(Wheel { cells: cells, index: 0 })
 }
@@ -80,12 +94,20 @@ fn at(wheel: *Wheel, index: usize) -> *Cell {
 }
 
 fn turn(wheel: *Wheel) {
-    (*wheel).index = ((*wheel).index + 1) % IN_FLIGHT
+    (*wheel).index = ((*wheel).index + 1) % (*wheel).cells.len()
 }
 
-fn begin(born: *device.Device, slot: *Cell) -> Result<(rawptr, rawptr), error.Error> {
-    wait := born.fns.wait_fences(born.handle, 1, Some(&(*slot).fence), raw.vk.VK_TRUE as c_uint, FOREVER)
-    error.check(wait, "vkWaitForFences")?
+fn begin(born: *device.Device, wheel: *Wheel, slot: *Cell) -> Result<(rawptr, rawptr), error.Error> {
+    error.check(born.fns.wait_fences(born.handle, 1, Some(&(*slot).fence), raw.vk.VK_TRUE as c_uint, FOREVER), "vkWaitForFences")?
+    for other in 0..(*wheel).cells.len() {
+        if other == (*wheel).index {
+            continue
+        }
+        peer := &(*wheel).cells[other]
+        if (*peer).lane == (*slot).lane {
+            error.check(born.fns.wait_fences(born.handle, 1, Some(&(*peer).fence), raw.vk.VK_TRUE as c_uint, FOREVER), "vkWaitForFences")?
+        }
+    }
     error.check(born.fns.reset_fences(born.handle, 1, Some(&(*slot).fence)), "vkResetFences")?
     scene := cmd.again(born, &(*slot).pool)?
     spare := cmd.again(born, &(*slot).spare)?

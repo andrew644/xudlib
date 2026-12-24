@@ -36,7 +36,7 @@ struct Shown {
 
 fn make(gfx: *core.Gfx, surface: rawptr, width: u32, height: u32, vsync: bool) -> Result<Display, error.Error> {
     chain := swap.create(&gfx.device, surface, width, height, vsync, 0 as rawptr)?
-    wheel := frame.spin(&gfx.device)?
+    wheel := frame.spin_at_least(&gfx.device, chain.images.len())?
     depth_usage: c_uint = raw.vk.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT as c_uint
     samples := core.pick_samples(gfx, chain.format)
     depth := alloc.create_image_sampled(&gfx.device, chain.width, chain.height, core.depth_format(),
@@ -88,7 +88,7 @@ fn resize(gfx: *core.Gfx, made: *Display, width: u32, height: u32) -> Result<(),
 
 fn show(gfx: *core.Gfx, made: *Display) -> Result<Shown, error.Error> {
     slot := frame.hand(&made.wheel)
-    opened := frame.begin(&gfx.device, slot)?
+    opened := frame.begin(&gfx.device, &made.wheel, slot)?
     return Ok(Shown {
         upload: opened.1,
         ms_image: made.multisample.handle,

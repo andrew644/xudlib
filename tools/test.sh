@@ -87,6 +87,10 @@ grep -q "inside an active render pass" out/anchor.log && { echo "anchor drew ins
 step "the window example builds"
 mkdir -p out
 duxc build examples/hello_window.dux -o out/hello_window
+duxc build examples/models_lighting.dux -o out/models_lighting
+
+step "the lighting example runs"
+XUD_HIDDEN=1 XUD_FRAMES=8 ./out/models_lighting
 
 echo
 echo "gate: green"

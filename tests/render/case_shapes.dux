@@ -39,7 +39,7 @@ fn main() {
         Err(why) => panic("no wheel"),
     }
     slot := frame.hand(&spun)
-    opened := frame.begin(&renderer.inner.device, slot)
+    opened := frame.begin(&renderer.inner.device, &spun, slot)
     pair := match opened {
         Ok(both) => both,
         Err(why) => panic("the slot never opened"),

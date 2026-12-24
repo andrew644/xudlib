@@ -26,7 +26,7 @@ fn main() {
     }
     for round in 0..7 {
         slot := frame.hand(&wheel)
-        opened := frame.begin(&renderer.inner.device, slot)
+        opened := frame.begin(&renderer.inner.device, &wheel, slot)
         buffer := match opened {
             Ok(pair) => pair.0,
             Err(why) => panic("the slot never opened"),
