@@ -45,22 +45,22 @@ It is a value that holds one pointer. Copying one gives two names for the same d
 harmless until `destroy` runs — after that every copy dangles. Keep one per thread and pass `&`
 where a function wants it, as the example does.
 
-### `Frame`
+### `Target`
 
 ```dux
-struct Frame {
+struct Target {
     target: *core.Target,
     parts: *core.Tri,
 }
 ```
 
-One offscreen colour attachment and the geometry drawn into it, both owned. Behind the two pointers
-sit an image and its view, a render pass's worth of pipeline state, two shader modules and two
-buffers (vertex plus staging). `frame` allocates all of it, `destroy_frame` releases all of it, and
-a `Frame` must be destroyed before the `Renderer` that made it — the Vulkan objects go first, the
-host blocks after.
+One offscreen colour attachment — plus the depth attachment under it — and the geometry drawn into
+it, both owned. Behind the two pointers sit two images and their views, a render pass's worth of
+pipeline state, two shader modules and two buffers (vertex plus staging). `target` allocates all of
+it, `destroy_target` releases all of it, and a `Target` must be destroyed before the `Renderer`
+that made it — the Vulkan objects go first, the host blocks after.
 
-The dimensions are fixed when the frame is made. A resize is a new `Frame`, not a call.
+The dimensions are fixed when the target is made. A resize is a new `Target`, not a call.
 
 ## Lifecycle
 
@@ -148,33 +148,33 @@ is a lost device, and a lost device has nothing left to destroy.
 Every `Frame` made from this renderer must already be gone. Outstanding frames leak a device
 handle's worth of Vulkan objects, which the validation layer will report loudly at teardown.
 
-## Frames
+## Targets
 
-### `frame`
+### `target`
 
 ```dux
-fn frame(renderer: *Renderer, width: u32, height: u32) -> Result<Frame, error.Error>
+fn target(renderer: *Renderer, width: u32, height: u32) -> Result<Target, error.Error>
 ```
 
 Makes a colour attachment of `width` × `height` in `B8G8R8A8_UNORM`, optimal tiling, device-local,
 usable as a colour attachment and as both ends of a copy, with a view over it — and the geometry
 drawn into it. The viewport and scissor are the full size, so the M2 triangle spans the frame.
 
-Two allocations and the Vulkan objects behind them: a caller that asks for a frame owes
-`destroy_frame`, in that order. `Error::Unsupported("no memory type carries the bits this
+Two allocations and the Vulkan objects behind them: a caller that asks for a target owes
+`destroy_target`, in that order. `Error::Unsupported("no memory type carries the bits this
 allocation wants")` is the unusual one and means the device has no memory that is both device-local
 and fits the usage; `Error::OutOfDeviceMemory` and `Error::Vk` cover the API saying no more plainly.
 
-### `destroy_frame`
+### `destroy_target`
 
 ```dux
-fn destroy_frame(renderer: *Renderer, made: *Frame)
+fn destroy_target(renderer: *Renderer, made: *Target)
 ```
 
 Destroys the pipeline, the layout, the shader modules, the buffers, the view and the image, then
 frees the two host records. It does not wait for the device, so the draws that touched this frame
 must already have finished — every `draw` returns after its fence has passed, so today that is
-automatic. After the call the `Frame` names nothing; do not draw with it again.
+automatic. After the call the `Target` names nothing; do not draw with it again.
 
 ## Drawing
 
@@ -474,24 +474,119 @@ Which of the three in-flight cells this frame owns, 0 to 2. Anything that keeps 
 state — a vertex arena, a descriptor set, a uniform ring — indexes it with this number, so
 the state a frame touches matches the fences the wheel already waits on.
 
-### `begin_paint`
+### `no_pass`
 
 ```dux
-fn begin_paint(renderer: *Renderer, shown: *display.Shown, tone: math.Color)
+fn no_pass() -> Pass
 ```
 
-Opens the frame's render pass without drawing anything: the color and depth images are
-transitioned, cleared to `tone` (depth to 1.0), and the viewport is set to the screen's
-extent. Between this and `end_paint`, bind and draw whatever you like; a draw list from
-`xud/shapes` is the usual tenant.
+The empty `Pass`: no device, no image, harmless to hold. A game loop that keeps a `Pass` in its
+state starts from this one, the way a slice starts from `makes(T, 0)`.
 
-### `end_paint`
+### `begin_pass`
 
 ```dux
-fn end_paint(renderer: *Renderer, shown: *display.Shown)
+fn begin_pass(renderer: *Renderer, see: *display.Shown, tone: math.Color) -> Pass
 ```
 
-Closes the render pass and transitions the image to present-ready. Call it after the last
-draw and before `present`; between the two, uploads recorded on the frame's second command
-buffer (`shown.upload`, run before the render pass at submit time) are the safe place for
-this frame's vertex data.
+Opens the frame's render pass without drawing anything: colour and depth are transitioned and
+cleared — colour to `tone`, depth to 1.0 — and the viewport is set to the image's extent. What
+follows belongs to this pass and must end with `end` before anything else opens one.
+
+### `Pass`
+
+```dux
+struct Pass { ... }
+```
+
+The open render pass, in the hand: the image it clears, the command buffer it records into, and
+the frame slot that owns both. `begin_pass` makes one; its three verbs are below. Nothing
+else may write the frame's command buffer while a `Pass` is open.
+
+### `spare`
+
+```dux
+fn spare(self: *Pass) -> rawptr
+```
+
+The frame's second command buffer — recorded alongside the pass and submitted *before* it. This
+is the only legal place for a frame's `vkCmdCopyBuffer` and its barriers (copies inside a render
+pass instance are forbidden), so a draw list stages its arena here and the GPU has the bytes by
+the time the pass binds the buffer.
+
+### `extent`
+
+```dux
+fn extent(self: *Pass) -> (u32, u32)
+```
+
+The pass's width and height in pixels — the extent of the image acquired for this frame, which
+during a resize is not necessarily the window's.
+
+### `end`
+
+```dux
+fn end(self: *Pass)
+```
+
+Closes the render pass and transitions the image to present-ready. The pass is spent after this;
+`begin_pass` names the next one.
+
+## Buffers
+
+### `Buffer`
+
+```dux
+struct Buffer { ... }
+```
+
+A device buffer and its memory, owned, sized at birth. `buffer` makes one the GPU reads (device
+local, usable as vertex, index, uniform, indirect and both ends of a copy); `host_buffer` makes
+one the CPU writes (host-visible, mapped for its whole life, transfer-src). `data` answers where
+the bytes live; `size` answers how many.
+
+### `buffer`
+
+```dux
+fn buffer(renderer: *Renderer, bytes: u64) -> Result<Buffer, error.Error>
+```
+
+Device-local storage of `bytes` with the general-purpose usage bits set — the buffer a draw list
+binds, the upload target of a `host_buffer` copy. Errors are the allocator's: no fitting memory
+type, or the device saying no more plainly.
+
+### `host_buffer`
+
+```dux
+fn host_buffer(renderer: *Renderer, bytes: u64) -> Result<Buffer, error.Error>
+```
+
+Host-visible, host-coherent storage, mapped at creation and unmapped only by `destroy_buffer`.
+Write `data` freely until you submit a copy from it; after submit, do not touch those bytes
+until the fence says the copy is done.
+
+### `destroy_buffer`
+
+```dux
+fn destroy_buffer(renderer: *Renderer, made: *Buffer)
+```
+
+Unmaps (if mapped), destroys, frees. It does not wait — the submissions that touch this buffer
+must have finished.
+
+### `size`
+
+```dux
+fn size(self: *Buffer) -> u64
+```
+
+The byte length the buffer was made with. Copies take it on faith: nothing shrinks a buffer.
+
+### `data`
+
+```dux
+fn data(self: *Buffer) -> rawptr
+```
+
+The mapped start of a `host_buffer`, or `0` for a device-local `buffer` — which is the honest
+answer for memory the CPU was never given.

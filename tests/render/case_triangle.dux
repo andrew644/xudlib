@@ -16,7 +16,7 @@ fn main() {
         Ok(inner) => inner,
         Err(why) => panic("the renderer stayed asleep"),
     }
-    picture := gfx.frame(&renderer, 64, 64)
+    picture := gfx.target(&renderer, 64, 64)
     scene := match picture {
         Ok(one) => one,
         Err(why) => panic("no frame to draw into"),
@@ -42,7 +42,7 @@ fn main() {
     assert(saved)
     assert(gfx.validation_messages(&renderer) == 0)
     free(shot)
-    gfx.destroy_frame(&renderer, &scene)
+    gfx.destroy_target(&renderer, &scene)
     gfx.destroy(&renderer)
     println("case_triangle: draws={} clears={} saved={}", centre, 1, 1)
 }

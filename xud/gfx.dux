@@ -11,13 +11,17 @@ import xud.vk.instance
 import xud.vk.error
 import xud.load.png
 import xud.math
+import xud.vk.alloc
+import xud.vk.raw
 import xud.vk.frame as wheel
+
+private const WHOLE: c_ulong = 18446744073709551615
 
 struct Renderer {
     inner: *core.Gfx,
 }
 
-struct Frame {
+struct Target {
     target: *core.Target,
     parts: *core.Tri,
 }
@@ -53,28 +57,28 @@ fn destroy(renderer: *Renderer) {
     free(renderer.inner)
 }
 
-fn frame(renderer: *Renderer, width: u32, height: u32) -> Result<Frame, error.Error> {
+fn target(renderer: *Renderer, width: u32, height: u32) -> Result<Target, error.Error> {
     made := core.target(renderer.inner, width, height)?
     parts := core.tri(renderer.inner, width, height)?
     home := make(core.Target)
     *home = made
     gear := make(core.Tri)
     *gear = parts
-    return Ok(Frame { target: home, parts: gear })
+    return Ok(Target { target: home, parts: gear })
 }
 
-fn destroy_frame(renderer: *Renderer, made: *Frame) {
+fn destroy_target(renderer: *Renderer, made: *Target) {
     core.destroy_tri(renderer.inner, made.parts)
     core.destroy_target(renderer.inner, made.target)
     free(made.parts)
     free(made.target)
 }
 
-fn draw(renderer: *Renderer, made: *Frame) -> Result<(), error.Error> {
+fn draw(renderer: *Renderer, made: *Target) -> Result<(), error.Error> {
     return core.draw(renderer.inner, made.parts, made.target)
 }
 
-fn pixels(renderer: *Renderer, made: *Frame) -> Result<[]u8, error.Error> {
+fn pixels(renderer: *Renderer, made: *Target) -> Result<[]u8, error.Error> {
     return core.read(renderer.inner, made.target)
 }
 
@@ -158,14 +162,78 @@ fn frame_of(see: *display.Shown) -> u32 {
     return wheel.lane(see.slot)
 }
 
-fn begin_paint(renderer: *Renderer, shown: *display.Shown, tone: math.Color) {
-    display.begin(renderer.inner, shown, tone)
+struct Pass {
+    gfx: *core.Gfx,
+    see: *display.Shown,
 }
 
-fn end_paint(renderer: *Renderer, shown: *display.Shown) {
-    display.end(renderer.inner, shown)
+fn no_pass() -> Pass {
+    return Pass { gfx: 0 as *core.Gfx, see: 0 as *display.Shown }
 }
 
-fn save_png(made: *Frame, path: string, rgba: []u8) -> bool {
+fn begin_pass(renderer: *Renderer, see: *display.Shown, tone: math.Color) -> Pass {
+    display.begin(renderer.inner, see, tone)
+    return Pass { gfx: renderer.inner, see: see }
+}
+
+impl Pass {
+    fn spare(self: *Pass) -> rawptr {
+        return (*self).see.upload
+    }
+
+    fn extent(self: *Pass) -> (u32, u32) {
+        return ((*self).see.width, (*self).see.height)
+    }
+
+    fn end(self: *Pass) {
+        display.end((*self).gfx, (*self).see)
+    }
+}
+
+struct Buffer {
+    inner: alloc.Buffer,
+    bytes: u64,
+    at: rawptr,
+}
+
+fn buffer(renderer: *Renderer, bytes: u64) -> Result<Buffer, error.Error> {
+    usage: u32 = 0
+    usage = usage | (raw.vk.VK_BUFFER_USAGE_TRANSFER_SRC_BIT as u32)
+    usage = usage | (raw.vk.VK_BUFFER_USAGE_TRANSFER_DST_BIT as u32)
+    usage = usage | (raw.vk.VK_BUFFER_USAGE_VERTEX_BUFFER_BIT as u32)
+    usage = usage | (raw.vk.VK_BUFFER_USAGE_INDEX_BUFFER_BIT as u32)
+    usage = usage | (raw.vk.VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT as u32)
+    usage = usage | (raw.vk.VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT as u32)
+    made := alloc.create_buffer(&renderer.inner.device, bytes, usage as c_uint, 0x1)?
+    return Ok(Buffer { inner: made, bytes: bytes, at: 0 as rawptr })
+}
+
+fn host_buffer(renderer: *Renderer, bytes: u64) -> Result<Buffer, error.Error> {
+    usage: c_uint = raw.vk.VK_BUFFER_USAGE_TRANSFER_SRC_BIT as c_uint
+    made := alloc.create_buffer(&renderer.inner.device, bytes, usage, 0x6)?
+    room: rawptr = 0 as rawptr
+    error.check(renderer.inner.device.fns.map_memory(renderer.inner.device.handle, made.chunk.memory,
+        0, WHOLE, 0, &room), "vkMapMemory")?
+    return Ok(Buffer { inner: made, bytes: bytes, at: room })
+}
+
+impl Buffer {
+    fn size(self: *Buffer) -> u64 {
+        return (*self).bytes
+    }
+
+    fn data(self: *Buffer) -> rawptr {
+        return (*self).at
+    }
+}
+
+fn destroy_buffer(renderer: *Renderer, made: *Buffer) {
+    if (*made).at != 0 as rawptr {
+        renderer.inner.device.fns.unmap_memory(renderer.inner.device.handle, (*made).inner.chunk.memory)
+    }
+    alloc.destroy_buffer(&renderer.inner.device, &(*made).inner)
+}
+
+fn save_png(made: *Target, path: string, rgba: []u8) -> bool {
     return png.write_file(path, made.target.width, made.target.height, rgba)
 }

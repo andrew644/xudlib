@@ -21,7 +21,7 @@ fn main() {
         Ok(inner) => inner,
         Err(why) => panic("the renderer stayed asleep"),
     }
-    picture := gfx.frame(&renderer, 64, 64)
+    picture := gfx.target(&renderer, 64, 64)
     scene := match picture {
         Ok(one) => one,
         Err(why) => panic("no frame to draw into"),
@@ -79,7 +79,7 @@ fn main() {
     free(shot)
     frame.sleep(&renderer.inner.device, &spun)
     kit.put_kit(renderer.inner, &shapes)
-    gfx.destroy_frame(&renderer, &scene)
+    gfx.destroy_target(&renderer, &scene)
     gfx.destroy(&renderer)
     println("case_shapes: cube=gold corner=night culled=1")
 }
