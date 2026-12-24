@@ -22,6 +22,8 @@ declaration in `xud/*.dux` and fails the build (§13.1, ring 4) unless:
 
 | module | state | note |
 |---|---|---|
+| `xud/game.dux` | documented | door 1's top-level loop: [game.md](game.md) |
+| `xud/shapes.dux` | documented | door 1's draw list: [shapes.md](shapes.md) |
 | `xud/camera.dux` | documented | M4's record of numbers and four verbs: [camera.md](camera.md) |
 | `xud/gfx.dux` | documented | the M2 drawing surface, and M3's window, swapchain and frame loop: [gfx.md](gfx.md) |
 | `xud/input.dux` | documented | M3's input states — held and edges, no events: [input.md](input.md) |

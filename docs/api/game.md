@@ -1,0 +1,113 @@
+# `xud/game` — one handle, one loop
+
+**Door 1's top level as of M4.** Everything the engine owns — the window, the instance, the
+device, the swapchain, the in-flight wheel, the depth buffer, the shape kit — lives behind a
+single `Game` value. A program imports four modules and writes a loop:
+
+```dux
+g := game.start("xudlib: spinning cube")
+defer g.close()
+
+cam := camera.orbit(math.vec3(0.0, 1.0, 0.0), 6.0)
+
+for !g.should_close() {
+    dt := g.frame_time()
+    cam.turn(0.6, dt)
+
+    g.begin_frame()
+    shapes.cube(math.vec3(0.0, 1.0, 0.0), 2.0, 2.0, 2.0, math.GOLD)
+    shapes.grid(100.0, 10.0)
+    g.end_frame(cam)
+}
+```
+
+That is §1's anchor sample, and it runs unchanged. There is no `main`-side init, no device
+vocabulary, no error handling on the happy path: `start` panics with a plain sentence if the
+window or the device cannot be had, because a game that cannot open a window has nothing left
+to do.
+
+## Types
+
+### `Game`
+
+```dux
+struct Game { ... }
+```
+
+Opaque in practice: its fields name engine parts (`window`, `renderer`, `board`, `shapes_kit`,
+and the per-frame bookkeeping) that a game should never touch. Move it by value from
+`start`, borrow it for every method, and free it exactly once with `close` — the `defer` in the
+sample is the intended pattern, and it tears down in dependency order (device idle, kit,
+swapchain, surface, device, window).
+
+## Opening
+
+### `start`
+
+```dux
+fn start(title: string) -> Game
+```
+
+Opens a 1280x720 window titled `title`, wakes the renderer with validation on, builds the
+swapchain and the shape kit against the format the swapchain actually picked, and returns a
+game ready for its first `begin_frame`. Two environment variables steer it for CI:
+`XUD_HIDDEN` opens the window unmapped and drops to mailbox presenting, and `XUD_FRAMES=n`
+makes `should_close` answer true after n presented frames. Fails loudly — a `panic` naming
+what stayed shut — if any step cannot be had.
+
+## The loop
+
+### `should_close`
+
+```dux
+fn should_close(self: *Game) -> bool
+```
+
+True once the window's close button has been pressed (or the platform equivalent), or once
+`XUD_FRAMES` frames have been counted. This is the loop condition the anchor sample runs on;
+nothing in the engine ever exits your main for you.
+
+### `frame_time`
+
+```dux
+fn frame_time(self: *Game) -> f32
+```
+
+Seconds between the last two presented frames — the `dt` every rate-based motion should
+multiply. The first frame answers 1/60 rather than a stall-sized number. When a frame is
+dropped (minimised window, stale swapchain) the clock keeps running, so the next `dt` covers
+the gap and motion stays wall-clock honest.
+
+### `begin_frame`
+
+```dux
+fn begin_frame(self: *Game)
+```
+
+Pumps events, catches resizes (remaking the swapchain where the extent changed), waits the
+in-flight fence, acquires the next image, and opens the render pass with a dark-navy clear
+(color cleared, depth cleared to 1.0). Between this and `end_frame` the draw list is live:
+`xud/shapes` calls record into the frame slot that owns this exact image, so three frames
+fill, draw, and present without any CPU-side waiting. If the window is currently zero-sized
+(minimised) or the swapchain says *out of date*, the frame is abandoned quietly — `end_frame`
+will answer with doing nothing, and the loop simply tries again.
+
+### `end_frame`
+
+```dux
+fn end_frame(self: *Game, cam: camera.Camera)
+```
+
+Uploads this frame's vertices on the frame's second command buffer (before the render pass,
+in submit order), uploads nothing it does not need: records whose AABB leaves `cam.frustum`
+are dropped, batched runs rebind pipelines only when the topology changes, and the camera's
+`view_proj` rides in push constants. Then it closes the render pass, submits, and presents.
+A stale-swapchain `OUT_OF_DATE`/`SUBOPTIMAL` here skips the frame quietly; the next
+`begin_frame` remakes. Settles the input states and updates the frame clock as it goes, so
+`frame_time` reads this interval on the next lap.
+
+## Not yet
+
+The overlay (§11) will hang its stat line on this loop, `g.clear(color)` will name the clear
+tone, and `g.pick(px, py)` will arrive with the first gesture that needs it. The window is
+fixed at start for M4; `g.set_title`, sizing policy, and icon data are M5 door polish.

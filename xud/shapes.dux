@@ -4,7 +4,7 @@ import xud.gfx.core
 import xud.gfx.shapes.kit
 import xud.math
 
-global hold: [u64, 3] = [0 # 3]
+private global hold: [u64, 3] = [0 # 3]
 
 fn bind(gfx: *core.Gfx, kit: *kit.Kit, turn: usize) {
     hold[0] = gfx as u64
@@ -12,7 +12,7 @@ fn bind(gfx: *core.Gfx, kit: *kit.Kit, turn: usize) {
     hold[2] = turn as u64
 }
 
-fn bound() -> bool {
+private fn bound() -> bool {
     return hold[0] != 0
 }
 

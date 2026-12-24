@@ -37,10 +37,31 @@ def shown(path: Path, root: Path) -> str:
         return str(path)
 
 
+IMPL_OPEN = re.compile(r"^impl\b")
+EXTERN_OPEN = re.compile(r'^(private )?extern\b')
+
+
 def published_decls(module: Path) -> list:
     names = []
+    inside_impl = False
+    inside_extern = False
     for line in module.read_text().splitlines():
-        found = DECLARATION.match(line) or METHOD.match(line)
+        if inside_extern or inside_impl:
+            if line.startswith("}"):
+                inside_extern = False
+                inside_impl = False
+            elif not inside_extern:
+                found = METHOD.match(line)
+                if found and found.group(1) not in names:
+                    names.append(found.group(1))
+            continue
+        if EXTERN_OPEN.match(line):
+            inside_extern = True
+            continue
+        if IMPL_OPEN.match(line):
+            inside_impl = True
+            continue
+        found = DECLARATION.match(line)
         if found and found.group(1) not in names:
             names.append(found.group(1))
     return names
@@ -153,7 +174,8 @@ SOURCE = (
     "struct Thing {\n    x: u32,\n}\n\n"
     "fn make() -> Thing {\n    return Thing {}\n}\n\n"
     "private fn helper() -> u32 {\n    return 0\n}\n\n"
-    "impl Thing {\n    fn count(self) -> u32 {\n        return self.x\n    }\n}\n"
+    "impl Thing {\n    fn count(self) -> u32 {\n        return self.x\n    }\n}\n\n"
+    'private extern "C" {\n    fn hidden(name: *c_char) -> *c_char\n}\n'
 )
 
 

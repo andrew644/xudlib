@@ -426,3 +426,61 @@ One rough edge a caller meets immediately: the `error.Error` these signatures na
 `src/vk/error`, below the `xud/` line (§5), because door 1 has no error module of its own yet. A
 game that wants to `match` a failure rather than `panic` on it has to import past the boundary for
 now; §17 raises where that type should live.
+
+## Rungs for the engine itself
+
+These five exist so `xud/game` and `xud/shapes` can be written against this module and
+nothing below it (door 1 stands only on door 2's floor). A game should not need them; a
+second engine-level library is their intended reader.
+
+### `engine`
+
+```dux
+fn engine(renderer: *Renderer) -> *core.Gfx
+```
+
+The device handle in the clear: the same `core.Gfx` this `Renderer` wraps, for engine-level
+code that builds its own pipelines and buffers through `core` and `alloc`. Nothing here
+secretly frees what you hand it; teardown order stays yours.
+
+### `screen_format`
+
+```dux
+fn screen_format(made: *Screen) -> c_uint
+```
+
+The swapchain's chosen `VkFormat`, the number every pipeline that draws into this screen
+must be built against. A pipeline is welded to its format, so an engine-level draw list
+asks this question once, at the same moment it builds its first pipeline.
+
+### `frame_of`
+
+```dux
+fn frame_of(see: *display.Shown) -> u32
+```
+
+Which of the three in-flight cells this frame owns, 0 to 2. Anything that keeps per-frame
+state — a vertex arena, a descriptor set, a uniform ring — indexes it with this number, so
+the state a frame touches matches the fences the wheel already waits on.
+
+### `begin_paint`
+
+```dux
+fn begin_paint(renderer: *Renderer, shown: *display.Shown, tone: math.Color)
+```
+
+Opens the frame's render pass without drawing anything: the color and depth images are
+transitioned, cleared to `tone` (depth to 1.0), and the viewport is set to the screen's
+extent. Between this and `end_paint`, bind and draw whatever you like; a draw list from
+`xud/shapes` is the usual tenant.
+
+### `end_paint`
+
+```dux
+fn end_paint(renderer: *Renderer, shown: *display.Shown)
+```
+
+Closes the render pass and transitions the image to present-ready. Call it after the last
+draw and before `present`; between the two, uploads recorded on the frame's second command
+buffer (`shown.upload`, run before the render pass at submit time) are the safe place for
+this frame's vertex data.

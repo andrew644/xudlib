@@ -11,7 +11,7 @@ import xud.camera
 import xud.math
 import std.strings
 
-extern "C" {
+private extern "C" {
     fn getenv(name: *c_char) -> *c_char
 }
 
@@ -31,11 +31,11 @@ struct Game {
     title_room: []u8,
 }
 
-fn wants_hidden() -> bool {
+private fn wants_hidden() -> bool {
     return getenv(c"XUD_HIDDEN") != 0 as *c_char
 }
 
-fn frame_limit() -> u64 {
+private fn frame_limit() -> u64 {
     got := getenv(c"XUD_FRAMES")
     if got == 0 as *c_char {
         return 0
@@ -47,7 +47,7 @@ fn frame_limit() -> u64 {
     }
 }
 
-fn worth_another_go(why: error.Error) -> bool {
+private fn worth_another_go(why: error.Error) -> bool {
     return match why {
         error.Error::OutOfDate => true,
         error.Error::Suboptimal => true,
