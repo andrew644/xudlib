@@ -1,0 +1,71 @@
+package material_test
+
+import xud.material
+import xud.math
+
+fn tone(r: f32, g: f32, b: f32) -> math.Color {
+    return math.Color { r: r, g: g, b: b, a: 1.0 }
+}
+
+#[test]
+fn a_pbr_face_starts_opaque_and_dark() {
+    face := material.pbr(tone(0.8, 0.2, 0.1), 0.5, 0.4)
+    assert(!face.is_bare())
+    assert(math.approx(face.metallic, 0.5, 0.0001))
+    assert(math.approx(face.roughness, 0.4, 0.0001))
+    assert(math.approx(face.glow, 0.0, 0.0001))
+}
+
+#[test]
+fn roughness_never_reaches_zero() {
+    face := material.pbr(tone(1.0, 1.0, 1.0), 2.0, -1.0)
+    assert(math.approx(face.metallic, 1.0, 0.0001))
+    assert(math.approx(face.roughness, 0.01, 0.0001))
+}
+
+#[test]
+fn an_unlit_face_carries_its_colour_as_light() {
+    face := material.unlit(tone(0.3, 0.6, 0.9))
+    assert(face.is_bare())
+    assert(math.approx(face.glow, 1.0, 0.0001))
+    assert(math.approx(face.emissive.b, 0.9, 0.0001))
+}
+
+#[test]
+fn a_material_packs_twelve_words_in_its_row() {
+    face := material.pbr(tone(0.2, 0.4, 0.6), 0.7, 0.3)
+    face.lit(tone(1.0, 0.5, 0.0), 4.0)
+    face.cut(material.Alpha::Mask, 0.25)
+    row := makes(f32, material.WORDS)
+    face.pack(row)
+    assert(math.approx(row[0], 0.2, 0.0001))
+    assert(math.approx(row[3], 1.0, 0.0001))
+    assert(math.approx(row[4], 1.0, 0.0001))
+    assert(math.approx(row[7], 4.0, 0.0001))
+    assert(math.approx(row[8], 0.7, 0.0001))
+    assert(math.approx(row[9], 0.3, 0.0001))
+    assert(math.approx(row[10], 1.0, 0.0001))
+    assert(math.approx(row[11], 0.25, 0.0001))
+    free(row)
+}
+
+#[test]
+fn the_three_alpha_modes_answer_with_three_words() {
+    opaque := material.pbr(tone(1.0, 1.0, 1.0), 0.0, 0.5)
+    blended := material.pbr(tone(1.0, 1.0, 1.0), 0.0, 0.5)
+    masked := material.pbr(tone(1.0, 1.0, 1.0), 0.0, 0.5)
+    blended.cut(material.Alpha::Blend, 0.5)
+    masked.cut(material.Alpha::Mask, 0.5)
+    first := makes(f32, material.WORDS)
+    second := makes(f32, material.WORDS)
+    third := makes(f32, material.WORDS)
+    opaque.pack(first)
+    blended.pack(second)
+    masked.pack(third)
+    assert(math.approx(first[10], 0.0, 0.0001))
+    assert(math.approx(second[10], 2.0, 0.0001))
+    assert(math.approx(third[10], 1.0, 0.0001))
+    free(first)
+    free(second)
+    free(third)
+}

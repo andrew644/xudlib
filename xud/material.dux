@@ -1,0 +1,87 @@
+package xud.material
+
+import xud.math
+
+enum Alpha {
+    Opaque,
+    Mask,
+    Blend,
+}
+
+struct Material {
+    base: math.Color,
+    emissive: math.Color,
+    glow: f32,
+    metallic: f32,
+    roughness: f32,
+    alpha: Alpha,
+    cutoff: f32,
+    bare: bool,
+}
+
+const WORDS: usize = 12
+
+fn pbr(tone: math.Color, metal: f32, rough: f32) -> Material {
+    return Material {
+        base: tone,
+        emissive: math.Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 },
+        glow: 0.0,
+        metallic: math.clamp(metal, 0.0, 1.0),
+        roughness: math.clamp(rough, 0.01, 1.0),
+        alpha: Alpha::Opaque,
+        cutoff: 0.5,
+        bare: false,
+    }
+}
+
+fn unlit(tone: math.Color) -> Material {
+    return Material {
+        base: tone,
+        emissive: tone,
+        glow: 1.0,
+        metallic: 0.0,
+        roughness: 0.5,
+        alpha: Alpha::Opaque,
+        cutoff: 0.5,
+        bare: true,
+    }
+}
+
+impl Material {
+    fn lit(self: *Material, tone: math.Color, gain: f32) {
+        (*self).emissive = tone
+        (*self).glow = gain
+    }
+
+    fn cut(self: *Material, mode: Alpha, edge: f32) {
+        (*self).alpha = mode
+        (*self).cutoff = edge
+    }
+
+    fn is_bare(self: *Material) -> bool {
+        return (*self).bare
+    }
+
+    fn pack(self: *Material, dst: []f32) {
+        dst[0] = (*self).base.r
+        dst[1] = (*self).base.g
+        dst[2] = (*self).base.b
+        dst[3] = (*self).base.a
+        dst[4] = (*self).emissive.r
+        dst[5] = (*self).emissive.g
+        dst[6] = (*self).emissive.b
+        dst[7] = (*self).glow
+        dst[8] = (*self).metallic
+        dst[9] = (*self).roughness
+        dst[10] = alpha_word((*self).alpha)
+        dst[11] = (*self).cutoff
+    }
+}
+
+private fn alpha_word(mode: Alpha) -> f32 {
+    return match mode {
+        Alpha::Opaque => 0.0,
+        Alpha::Mask => 1.0,
+        Alpha::Blend => 2.0,
+    }
+}
