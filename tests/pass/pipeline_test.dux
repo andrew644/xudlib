@@ -1,0 +1,137 @@
+package pipeline_test
+
+import xud.gfx.core
+import xud.pass.pipeline
+import xud.vk.raw
+import xud.vk.error
+
+fn model_rows(rows: []pipeline.Attribute) {
+    rows[0] = pipeline.Attribute {
+        location: 0, format: raw.vk.VK_FORMAT_R32G32B32_SFLOAT as uint, offset: 0,
+    }
+    rows[1] = pipeline.Attribute {
+        location: 1, format: raw.vk.VK_FORMAT_R32G32_SFLOAT as uint, offset: 12,
+    }
+}
+
+#[test]
+fn a_recipe_baked_twice_answers_with_the_same_pipeline() -> Result<(), error.Error> {
+    woken := core.headless(true)?
+    slot := make(core.Gfx)
+    *slot = woken
+    defer free(slot)
+    defer core.close(slot)
+    mind := pipeline.open_builder(slot)
+    rows := makes(pipeline.Attribute, 2)
+    defer free(rows)
+    model_rows(rows)
+    boards := makes(uint, 1)
+    defer free(boards)
+    boards[0] = raw.vk.VK_FORMAT_B8G8R8A8_UNORM as u32
+    unused_sets := makes(rawptr, 0)
+    defer free(unused_sets)
+    wish := pipeline.Recipe {
+        vs: "vs/model",
+        fs: "fs/model_unlit",
+        stride: 20,
+        rows: rows,
+        samples: raw.vk.VK_SAMPLE_COUNT_1_BIT as uint,
+        colours: boards,
+        depth: raw.vk.VK_FORMAT_D32_SFLOAT as uint,
+        test: true,
+        write: true,
+        biased: false,
+        blend: false,
+        back_cull: false,
+        lines: false,
+        push: 80,
+        sets: unused_sets,
+    }
+    first := pipeline.bake(&mind, &wish)?
+    again := pipeline.bake(&mind, &wish)?
+    if first != again {
+        return Err(error.Error::Internal("a repeat bake made a second pipeline"))
+    }
+    boards2 := makes(uint, 1)
+    defer free(boards2)
+    boards2[0] = raw.vk.VK_FORMAT_R8G8B8A8_UNORM as u32
+    unused_sets2 := makes(rawptr, 0)
+    defer free(unused_sets2)
+    other := pipeline.Recipe {
+        vs: "vs/model",
+        fs: "fs/model_unlit",
+        stride: 20,
+        rows: rows,
+        samples: raw.vk.VK_SAMPLE_COUNT_1_BIT as uint,
+        colours: boards2,
+        depth: raw.vk.VK_FORMAT_D32_SFLOAT as uint,
+        test: true,
+        write: true,
+        biased: false,
+        blend: false,
+        back_cull: false,
+        lines: false,
+        push: 80,
+        sets: unused_sets2,
+    }
+    stranger := pipeline.bake(&mind, &other)?
+    if stranger == first {
+        return Err(error.Error::Internal("a different recipe hit the cache"))
+    }
+    third := pipeline.bake(&mind, &wish)?
+    if third != first {
+        return Err(error.Error::Internal("the neighbour bake evicted the first"))
+    }
+    pipeline.close_builder(&mind)
+    return Ok(())
+}
+
+#[test]
+fn a_depth_only_recipe_bakes_without_a_fragment_stage() -> Result<(), error.Error> {
+    woken := core.headless(true)?
+    slot := make(core.Gfx)
+    *slot = woken
+    defer free(slot)
+    defer core.close(slot)
+    mind := pipeline.open_builder(slot)
+    rows := makes(pipeline.Attribute, 3)
+    defer free(rows)
+    rows[0] = pipeline.Attribute {
+        location: 0, format: raw.vk.VK_FORMAT_R32G32B32_SFLOAT as uint, offset: 0,
+    }
+    rows[1] = pipeline.Attribute {
+        location: 1, format: raw.vk.VK_FORMAT_R32G32B32_SFLOAT as uint, offset: 12,
+    }
+    rows[2] = pipeline.Attribute {
+        location: 2, format: raw.vk.VK_FORMAT_R32G32_SFLOAT as uint, offset: 24,
+    }
+    empty := makes(uint, 1)
+    defer free(empty)
+    unused_sets := makes(rawptr, 0)
+    defer free(unused_sets)
+    unused_sets3 := makes(rawptr, 0)
+    defer free(unused_sets3)
+    wish := pipeline.Recipe {
+        vs: "vs/model_lit",
+        fs: "",
+        stride: 32,
+        rows: rows,
+        samples: raw.vk.VK_SAMPLE_COUNT_1_BIT as uint,
+        colours: empty,
+        depth: raw.vk.VK_FORMAT_D32_SFLOAT as uint,
+        test: false,
+        write: true,
+        biased: true,
+        blend: false,
+        back_cull: true,
+        lines: false,
+        push: 64,
+        sets: unused_sets3,
+    }
+    made_rite := pipeline.bake(&mind, &wish)?
+    if made_rite == 0 as rawptr {
+        return Err(error.Error::Internal("the depth-only bake answered with nothing"))
+    }
+    pipeline.close_builder(&mind)
+    return Ok(())
+}

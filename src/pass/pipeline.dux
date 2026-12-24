@@ -1,0 +1,399 @@
+package xud.pass.pipeline
+
+// `src/pass/pipeline`. Every pipeline the frame graph wants is declared as
+// a Recipe and baked once; the builder keeps what it made and answers a
+// repeat question with the same handle. The budget — zero pipelines born
+// after frame three — is this table's promise: ask twice, get a hit.
+
+import xud.gfx.core
+import xud.vk.raw
+import xud.vk.error
+
+const SEATS: usize = 32
+const STARTED: u64 = 0xcbf29ce484222325
+
+struct Attribute {
+    location: u32,
+    format: u32,
+    offset: u32,
+}
+
+struct Recipe {
+    vs: string,
+    fs: string,
+    stride: u32,
+    rows: []Attribute,
+    samples: u32,
+    colours: []u32,
+    depth: u32,
+    test: bool,
+    write: bool,
+    biased: bool,
+    blend: bool,
+    back_cull: bool,
+    lines: bool,
+    push: u32,
+    sets: []rawptr,
+}
+
+struct Rite {
+    layout: rawptr,
+    pipeline: rawptr,
+}
+
+struct Held {
+    key: u64,
+    rite: Rite,
+}
+
+struct Builder {
+    gfx: *core.Gfx,
+    holds: []Held,
+    held: usize,
+}
+
+private fn mix(seen: u64, word: u64) -> u64 {
+    folded := seen ^ word
+    return folded * 0x100000001b3
+}
+
+private fn named(seen: u64, name: string) -> u64 {
+    walked := mix(seen, name.len() as u64)
+    for at in 0..name.len() {
+        walked = mix(walked, name[at] as u64)
+    }
+    return walked
+}
+
+private fn marked(seen: u64, told: bool) -> u64 {
+    if told {
+        return mix(seen, 1)
+    }
+    return mix(seen, 0)
+}
+
+fn key_for(wish: *Recipe) -> u64 {
+    seen := named(STARTED, (*wish).vs)
+    seen = named(seen, (*wish).fs)
+    seen = mix(seen, (*wish).stride as u64)
+    seen = mix(seen, (*wish).rows.len() as u64)
+    for at in 0..(*wish).rows.len() {
+        seen = mix(seen, (*wish).rows[at].location as u64)
+        seen = mix(seen, (*wish).rows[at].format as u64)
+        seen = mix(seen, (*wish).rows[at].offset as u64)
+    }
+    seen = mix(seen, (*wish).samples as u64)
+    seen = mix(seen, (*wish).colours.len() as u64)
+    for at in 0..(*wish).colours.len() {
+        seen = mix(seen, (*wish).colours[at] as u64)
+    }
+    seen = mix(seen, (*wish).depth as u64)
+    seen = mix(seen, (*wish).push as u64)
+    seen = marked(seen, (*wish).test)
+    seen = marked(seen, (*wish).write)
+    seen = marked(seen, (*wish).biased)
+    seen = marked(seen, (*wish).blend)
+    seen = marked(seen, (*wish).back_cull)
+    seen = marked(seen, (*wish).lines)
+    seen = mix(seen, (*wish).sets.len() as u64)
+    for at in 0..(*wish).sets.len() {
+        seen = mix(seen, (*wish).sets[at] as u64)
+    }
+    return seen
+}
+
+fn open_builder(gfx: *core.Gfx) -> Builder {
+    seats := makes(Held, SEATS)
+    for at in 0..SEATS {
+        seats[at] = Held { key: 0, rite: Rite { layout: 0 as rawptr, pipeline: 0 as rawptr } }
+    }
+    return Builder { gfx: gfx, holds: seats, held: 0 }
+}
+
+fn close_builder(mind: *Builder) {
+    fns := &(*mind).gfx.device.fns
+    for at in 0..(*mind).held {
+        fns.destroy_pipeline((*mind).gfx.device.handle, (*mind).holds[at].rite.pipeline, None)
+        fns.destroy_pipeline_layout((*mind).gfx.device.handle, (*mind).holds[at].rite.layout, None)
+    }
+    (*mind).held = 0
+    free((*mind).holds)
+}
+
+fn seat_of(mind: *Builder, key: u64) -> Option<usize> {
+    for at in 0..(*mind).held {
+        if (*mind).holds[at].key == key {
+            return Some(at as usize)
+        }
+    }
+    return None
+}
+
+fn bake(mind: *Builder, wish: *Recipe) -> Result<rawptr, error.Error> {
+    key := key_for(wish)
+    seen := seat_of(mind, key)
+    match seen {
+        Some(at) => return Ok((*mind).holds[at].rite.pipeline),
+        None => {},
+    }
+    made := birth(mind, wish, key)?
+    (*mind).holds[(*mind).held] = Held { key: key, rite: made }
+    (*mind).held = (*mind).held + 1
+    return Ok(made.pipeline)
+}
+
+private fn birth(mind: *Builder, wish: *Recipe, key: u64) -> Result<Rite, error.Error> {
+    gfx := (*mind).gfx
+    fns := &gfx.device.fns
+    vs := core.module_from(gfx, (*wish).vs)?
+    lit := (*wish).fs != ""
+    fs := 0 as rawptr
+    if lit {
+        fs = core.module_from(gfx, (*wish).fs)?
+    }
+
+    desks := makes(rawptr, (*wish).sets.len() + 1)
+    for at in 0..(*wish).sets.len() {
+        desks[at] = (*wish).sets[at]
+    }
+    beats := makes(raw.vk.VkPushConstantRange, 1)
+    beats[0] = raw.vk.VkPushConstantRange {
+        stageFlags: raw.vk.VK_SHADER_STAGE_ALL, offset: 0, size: (*wish).push,
+    }
+    layout_info := raw.vk.VkPipelineLayoutCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+        pNext: 0 as rawptr,
+        flags: 0,
+        setLayoutCount: (*wish).sets.len() as u32,
+        pSetLayouts: Some(desks.data() as rawptr),
+        pushConstantRangeCount: 0,
+        pPushConstantRanges: None,
+    }
+    if (*wish).push > 0 {
+        layout_info.pushConstantRangeCount = 1
+        layout_info.pPushConstantRanges = Some(beats.data() as rawptr)
+    }
+    layout: rawptr = 0 as rawptr
+    pin := &layout_info
+    error.check(fns.create_pipeline_layout(gfx.device.handle, Some(pin), None, &layout), "vkCreatePipelineLayout")?
+
+    rows := (*wish).rows.len()
+    stages := makes(raw.vk.VkPipelineShaderStageCreateInfo, 2)
+    stages[0] = raw.vk.VkPipelineShaderStageCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+        stage: raw.vk.VK_SHADER_STAGE_VERTEX_BIT,
+        module: vs,
+        pName: Some(c"main"),
+        pNext: 0 as rawptr,
+        flags: 0,
+        pSpecializationInfo: None,
+    }
+    stages[1] = raw.vk.VkPipelineShaderStageCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+        stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT,
+        module: fs,
+        pName: Some(c"main"),
+        pNext: 0 as rawptr,
+        flags: 0,
+        pSpecializationInfo: None,
+    }
+    attrs := makes(raw.vk.VkVertexInputAttributeDescription, rows + 1)
+    for at in 0..rows {
+        attrs[at] = raw.vk.VkVertexInputAttributeDescription {
+            location: (*wish).rows[at].location,
+            binding: 0,
+            offset: (*wish).rows[at].offset,
+            format: (*wish).rows[at].format as c_uint,
+        }
+    }
+    grip := raw.vk.VkVertexInputBindingDescription {
+        binding: 0, stride: (*wish).stride,
+        inputRate: raw.vk.VK_VERTEX_INPUT_RATE_VERTEX,
+    }
+    vertex_state := raw.vk.VkPipelineVertexInputStateCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
+        pNext: 0 as rawptr,
+        flags: 0,
+        vertexBindingDescriptionCount: 1,
+        pVertexBindingDescriptions: Some(&grip as rawptr),
+        vertexAttributeDescriptionCount: rows as u32,
+        pVertexAttributeDescriptions: Some(attrs.data() as rawptr),
+    }
+    topology: c_uint = raw.vk.VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST
+    if (*wish).lines {
+        topology = raw.vk.VK_PRIMITIVE_TOPOLOGY_LINE_LIST
+    }
+    assembly := raw.vk.VkPipelineInputAssemblyStateCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+        topology: topology,
+        primitiveRestartEnable: raw.vk.VK_FALSE as c_uint,
+        pNext: 0 as rawptr,
+        flags: 0,
+    }
+    viewports := makes(raw.vk.VkViewport, 1)
+    viewports[0] = raw.vk.VkViewport {
+        x: 0.0, y: 0.0, width: 1.0, height: 1.0, minDepth: 0.0, maxDepth: 1.0,
+    }
+    scopes := makes(raw.vk.VkRect2D, 1)
+    scopes[0] = raw.vk.VkRect2D {
+        offset: raw.vk.VkOffset2D { x: 0, y: 0 },
+        extent: raw.vk.VkExtent2D { width: 1, height: 1 },
+    }
+    viewport_state := raw.vk.VkPipelineViewportStateCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
+        viewportCount: 1, pViewports: Some(viewports.data() as rawptr),
+        scissorCount: 1, pScissors: Some(scopes.data() as rawptr),
+        pNext: 0 as rawptr,
+        flags: 0,
+    }
+    cull: c_uint = raw.vk.VK_CULL_MODE_NONE
+    if (*wish).back_cull {
+        cull = raw.vk.VK_CULL_MODE_BACK_BIT
+    }
+    biased: c_uint = 0
+    if (*wish).biased {
+        biased = raw.vk.VK_TRUE as c_uint
+    }
+    raster := raw.vk.VkPipelineRasterizationStateCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+        polygonMode: raw.vk.VK_POLYGON_MODE_FILL,
+        cullMode: cull,
+        frontFace: raw.vk.VK_FRONT_FACE_COUNTER_CLOCKWISE,
+        lineWidth: 1.0,
+        pNext: 0 as rawptr,
+        flags: 0,
+        depthClampEnable: 0,
+        rasterizerDiscardEnable: 0,
+        depthBiasEnable: biased,
+        depthBiasConstantFactor: -1.1,
+        depthBiasClamp: 0.0,
+        depthBiasSlopeFactor: -1.6,
+    }
+    multisample := raw.vk.VkPipelineMultisampleStateCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+        rasterizationSamples: (*wish).samples as c_uint,
+        minSampleShading: 1.0,
+        pNext: 0 as rawptr,
+        flags: 0,
+        sampleShadingEnable: 0,
+        pSampleMask: None,
+        alphaToCoverageEnable: 0,
+        alphaToOneEnable: 0,
+    }
+    gates := makes(raw.vk.VkPipelineColorBlendAttachmentState, 1)
+    source: c_uint = raw.vk.VK_BLEND_FACTOR_ONE
+    target: c_uint = raw.vk.VK_BLEND_FACTOR_ZERO
+    if (*wish).blend {
+        source = raw.vk.VK_BLEND_FACTOR_SRC_ALPHA
+        target = raw.vk.VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA
+    }
+    gates[0] = raw.vk.VkPipelineColorBlendAttachmentState {
+        srcColorBlendFactor: source,
+        dstColorBlendFactor: target,
+        srcAlphaBlendFactor: source,
+        dstAlphaBlendFactor: target,
+        colorWriteMask: 0xF,
+        blendEnable: 0,
+        colorBlendOp: 0,
+        alphaBlendOp: 0,
+    }
+    blended := raw.vk.VkPipelineColorBlendStateCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+        logicOp: raw.vk.VK_LOGIC_OP_COPY,
+        attachmentCount: 1, pAttachments: Some(gates.data() as rawptr),
+        pNext: 0 as rawptr,
+        flags: 0,
+        logicOpEnable: 0,
+        blendConstants: [0.0, 0.0, 0.0, 0.0],
+    }
+    dynamics := makes(uint, 2)
+    dynamics[0] = raw.vk.VK_DYNAMIC_STATE_VIEWPORT as uint
+    dynamics[1] = raw.vk.VK_DYNAMIC_STATE_SCISSOR as uint
+    dynamic_state := raw.vk.VkPipelineDynamicStateCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+        dynamicStateCount: 2, pDynamicStates: Some(dynamics.data() as rawptr),
+        pNext: 0 as rawptr,
+        flags: 0,
+    }
+    boards := makes(uint, (*wish).colours.len() + 1)
+    for at in 0..(*wish).colours.len() {
+        boards[at] = (*wish).colours[at] as uint
+    }
+    rendering := raw.vk.VkPipelineRenderingCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
+        colorAttachmentCount: (*wish).colours.len() as u32,
+        depthAttachmentFormat: (*wish).depth as c_uint,
+        stencilAttachmentFormat: raw.vk.VK_FORMAT_UNDEFINED,
+        pNext: 0 as rawptr,
+        viewMask: 0,
+        pColorAttachmentFormats: None,
+    }
+    if (*wish).colours.len() > 0 {
+        rendering.pColorAttachmentFormats = Some(boards.data() as rawptr)
+    }
+    tests: c_uint = 0
+    writes: c_uint = 0
+    if (*wish).test {
+        tests = raw.vk.VK_TRUE as c_uint
+    }
+    if (*wish).write {
+        writes = raw.vk.VK_TRUE as c_uint
+    }
+    depth_state := raw.vk.VkPipelineDepthStencilStateCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
+        depthTestEnable: tests,
+        depthWriteEnable: writes,
+        depthCompareOp: raw.vk.VK_COMPARE_OP_LESS,
+        pNext: 0 as rawptr,
+        flags: 0,
+        depthBoundsTestEnable: 0,
+        stencilTestEnable: 0,
+        front: raw.vk.VkStencilOpState { failOp: 0, passOp: 0, depthFailOp: 0, compareOp: 0, compareMask: 0, writeMask: 0, reference: 0 },
+        back: raw.vk.VkStencilOpState { failOp: 0, passOp: 0, depthFailOp: 0, compareOp: 0, compareMask: 0, writeMask: 0, reference: 0 },
+        minDepthBounds: 0.0,
+        maxDepthBounds: 1.0,
+    }
+    every := raw.vk.VkGraphicsPipelineCreateInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
+        pNext: &rendering as rawptr,
+        stageCount: 2,
+        pStages: Some(stages.data() as rawptr),
+        pVertexInputState: Some(&vertex_state as rawptr),
+        pInputAssemblyState: Some(&assembly as rawptr),
+        pViewportState: Some(&viewport_state as rawptr),
+        pRasterizationState: Some(&raster as rawptr),
+        pMultisampleState: Some(&multisample as rawptr),
+        pColorBlendState: Some(&blended as rawptr),
+        pDynamicState: Some(&dynamic_state as rawptr),
+        layout: layout,
+        basePipelineIndex: -1,
+        flags: 0,
+        pTessellationState: None,
+        pDepthStencilState: Some(&depth_state as rawptr),
+        renderPass: 0 as rawptr,
+        subpass: 0,
+        basePipelineHandle: 0 as rawptr,
+    }
+    if !lit {
+        every.stageCount = 1
+        every.pColorBlendState = None
+    }
+    pipeline: rawptr = 0 as rawptr
+    pin2 := &every
+    error.check(fns.create_graphics_pipelines(gfx.device.handle,
+        0 as rawptr, 1, Some(pin2), None, &pipeline), "vkCreateGraphicsPipelines")?
+    fns.destroy_shader_module(gfx.device.handle, vs, None)
+    if lit {
+        fns.destroy_shader_module(gfx.device.handle, fs, None)
+    }
+    free(boards)
+    free(dynamics)
+    free(gates)
+    free(viewports)
+    free(scopes)
+    free(attrs)
+    free(stages)
+    free(beats)
+    free(desks)
+    return Ok(Rite { layout: layout, pipeline: pipeline })
+}
