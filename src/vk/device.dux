@@ -51,7 +51,7 @@ fn create(instance: *instance.Instance, physical: rawptr, presents: Option<insta
         flags: 0,
         queueFamilyIndex: family,
         queueCount: 1,
-        pQueuePriorities: Some(&priorities[0] as *f32),
+        pQueuePriorities: Some(&priorities[0]),
     }
     qi := &queue_info
     extensions: [Option<*c_char>, 1] = [Some(c"VK_KHR_swapchain")]
@@ -60,7 +60,7 @@ fn create(instance: *instance.Instance, physical: rawptr, presents: Option<insta
         None => 0,
     }
     names := match presents {
-        Some(_) => Some(&extensions[0] as *Option<*c_char>),
+        Some(_) => Some(&extensions[0]),
         None => None,
     }
     info := raw.vk.VkDeviceCreateInfo {
@@ -68,7 +68,7 @@ fn create(instance: *instance.Instance, physical: rawptr, presents: Option<insta
         pNext: 0 as rawptr,
         flags: 0,
         queueCreateInfoCount: 1,
-        pQueueCreateInfos: Some(qi as rawptr),
+        pQueueCreateInfos: Some(qi),
         enabledLayerCount: 0,
         ppEnabledLayerNames: None,
         enabledExtensionCount: count as u32,

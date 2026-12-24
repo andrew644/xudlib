@@ -71,15 +71,15 @@ fn create(app_name: Option<*c_char>, validation: bool, extra: *Requests) -> Resu
         sType: raw.vk.VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
         pNext: 0 as rawptr,
         flags: 0,
-        pApplicationInfo: Some(pa as rawptr),
+        pApplicationInfo: Some(pa),
         enabledLayerCount: 0,
         ppEnabledLayerNames: None,
         enabledExtensionCount: held,
-        ppEnabledExtensionNames: Some(&wanted[0] as *Option<*c_char>),
+        ppEnabledExtensionNames: Some(&wanted[0]),
     }
     if validation {
         info.enabledLayerCount = 1
-        info.ppEnabledLayerNames = Some(&layer_names[0] as *Option<*c_char>)
+        info.ppEnabledLayerNames = Some(&layer_names[0])
     }
     handle: rawptr = 0 as rawptr
     pin := &info

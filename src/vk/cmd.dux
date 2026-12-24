@@ -93,7 +93,7 @@ fn submit_and_wait(born: *device.Device, buffer: rawptr) -> Result<(), error.Err
         pWaitSemaphores: None,
         pWaitDstStageMask: None,
         commandBufferCount: 1,
-        pCommandBuffers: Some(&buffer as rawptr),
+        pCommandBuffers: Some(&buffer),
         signalSemaphoreCount: 0,
         pSignalSemaphores: None,
     }

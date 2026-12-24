@@ -27,7 +27,7 @@ fn make_layout(born: *device.Device, rows: []Binding) -> Result<rawptr, error.Er
         pNext: 0 as rawptr,
         flags: 0,
         bindingCount: rows.len() as u32,
-        pBindings: Some(&bindings[0] as rawptr),
+        pBindings: Some(&bindings[0]),
     }
     handle: rawptr = 0 as rawptr
     pin := &info
@@ -53,7 +53,7 @@ fn make_pool(born: *device.Device, counts: []raw.vk.VkDescriptorPoolSize, slots:
         flags: 0,
         maxSets: slots,
         poolSizeCount: counts.len() as u32,
-        pPoolSizes: Some(&counts[0] as rawptr),
+        pPoolSizes: Some(&counts[0]),
     }
     handle: rawptr = 0 as rawptr
     pin := &info
@@ -74,7 +74,7 @@ fn take(born: *device.Device, pool: *Pool, layout: rawptr) -> Result<rawptr, err
         pNext: 0 as rawptr,
         descriptorPool: (*pool).handle,
         descriptorSetCount: 1,
-        pSetLayouts: Some(&layout as rawptr),
+        pSetLayouts: Some(&layout),
     }
     handle: rawptr = 0 as rawptr
     pin := &grab
@@ -97,7 +97,7 @@ fn give_buffer(born: *device.Device, slot: rawptr, mark: u32, kind: c_uint, buff
         descriptorCount: 1,
         descriptorType: kind,
         pImageInfo: None,
-        pBufferInfo: Some(&note as rawptr),
+        pBufferInfo: Some(&note),
         pTexelBufferView: None,
     }
     born.fns.update_descriptor_sets(born.handle, 1, Some(&write as rawptr), 0, None)
@@ -117,7 +117,7 @@ fn give_face(born: *device.Device, slot: rawptr, mark: u32, kind: c_uint, view: 
         dstArrayElement: 0,
         descriptorCount: 1,
         descriptorType: kind,
-        pImageInfo: Some(&note as rawptr),
+        pImageInfo: Some(&note),
         pBufferInfo: None,
         pTexelBufferView: None,
     }

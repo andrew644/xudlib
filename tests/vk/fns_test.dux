@@ -17,7 +17,7 @@ fn make_instance() -> rawptr {
         sType: raw.vk.VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
         pNext: 0 as rawptr,
         flags: 0,
-        pApplicationInfo: Some(&app as rawptr),
+        pApplicationInfo: Some(&app),
         enabledLayerCount: 0,
         ppEnabledLayerNames: None,
         enabledExtensionCount: 0,

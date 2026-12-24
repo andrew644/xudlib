@@ -134,17 +134,17 @@ fn end(born: *device.Device, slot: *Cell, buffer: rawptr, extra: rawptr, before:
         pWaitSemaphores: None,
         pWaitDstStageMask: None,
         commandBufferCount: count,
-        pCommandBuffers: Some(&buffers[0] as rawptr),
+        pCommandBuffers: Some(&buffers[0]),
         signalSemaphoreCount: 0,
         pSignalSemaphores: None,
     }
     if Some(arrived) := before {
         waits[0] = arrived
         submit.waitSemaphoreCount = 1
-        submit.pWaitSemaphores = Some(&waits[0] as rawptr)
-        submit.pWaitDstStageMask = Some(&stages[0] as rawptr)
+        submit.pWaitSemaphores = Some(&waits[0])
+        submit.pWaitDstStageMask = Some(&stages[0])
         submit.signalSemaphoreCount = 1
-        submit.pSignalSemaphores = Some(&signals[0] as rawptr)
+        submit.pSignalSemaphores = Some(&signals[0])
     }
     pin := &submit
     error.check(born.fns.queue_submit(born.queue, 1, Some(pin), (*slot).fence), "vkQueueSubmit")?

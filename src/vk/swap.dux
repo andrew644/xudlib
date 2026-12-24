@@ -269,10 +269,10 @@ fn present(born: *device.Device, swap: *Swap, index: u32, done: rawptr) -> Resul
         sType: raw.vk.VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
         pNext: 0 as rawptr,
         waitSemaphoreCount: 1,
-        pWaitSemaphores: &waits[0] as rawptr,
+        pWaitSemaphores: &waits[0],
         swapchainCount: 1,
-        pSwapchains: &chain[0] as rawptr,
-        pImageIndices: Some(&indices[0] as *u32),
+        pSwapchains: &chain[0],
+        pImageIndices: Some(&indices[0]),
         pResults: None,
     }
     pin := &info

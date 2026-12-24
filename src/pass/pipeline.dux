@@ -168,13 +168,13 @@ private fn birth(mind: *Builder, wish: *Recipe, key: u64) -> Result<Rite, error.
         pNext: 0 as rawptr,
         flags: 0,
         setLayoutCount: (*wish).sets.len() as u32,
-        pSetLayouts: Some(desks.data() as rawptr),
+        pSetLayouts: Some(desks.data() as *rawptr),
         pushConstantRangeCount: 0,
         pPushConstantRanges: None,
     }
     if (*wish).push > 0 {
         layout_info.pushConstantRangeCount = 1
-        layout_info.pPushConstantRanges = Some(beats.data() as rawptr)
+        layout_info.pPushConstantRanges = Some(beats.data() as *raw.vk.VkPushConstantRange)
     }
     layout: rawptr = 0 as rawptr
     pin := &layout_info
@@ -213,10 +213,10 @@ private fn birth(mind: *Builder, wish: *Recipe, key: u64) -> Result<Rite, error.
         binding: 0, stride: (*wish).stride,
         inputRate: raw.vk.VK_VERTEX_INPUT_RATE_VERTEX,
     }
-    grip_at: rawptr = 0 as rawptr
+    grip_at: Option<*raw.vk.VkVertexInputBindingDescription> = None
     grip_count: u32 = 0
     if rows > 0 {
-        grip_at = &grip as rawptr
+        grip_at = Some(&grip)
         grip_count = 1
     }
     vertex_state := raw.vk.VkPipelineVertexInputStateCreateInfo {
@@ -226,7 +226,7 @@ private fn birth(mind: *Builder, wish: *Recipe, key: u64) -> Result<Rite, error.
         vertexBindingDescriptionCount: grip_count,
         pVertexBindingDescriptions: grip_at,
         vertexAttributeDescriptionCount: rows as u32,
-        pVertexAttributeDescriptions: attrs.data() as rawptr,
+        pVertexAttributeDescriptions: attrs.data() as *raw.vk.VkVertexInputAttributeDescription,
     }
     topology: c_uint = raw.vk.VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST
     if (*wish).lines {
@@ -250,8 +250,8 @@ private fn birth(mind: *Builder, wish: *Recipe, key: u64) -> Result<Rite, error.
     }
     viewport_state := raw.vk.VkPipelineViewportStateCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
-        viewportCount: 1, pViewports: Some(viewports.data() as rawptr),
-        scissorCount: 1, pScissors: Some(scopes.data() as rawptr),
+        viewportCount: 1, pViewports: Some(viewports.data() as *raw.vk.VkViewport),
+        scissorCount: 1, pScissors: Some(scopes.data() as *raw.vk.VkRect2D),
         pNext: 0 as rawptr,
         flags: 0,
     }
@@ -309,7 +309,7 @@ private fn birth(mind: *Builder, wish: *Recipe, key: u64) -> Result<Rite, error.
     blended := raw.vk.VkPipelineColorBlendStateCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
         logicOp: raw.vk.VK_LOGIC_OP_COPY,
-        attachmentCount: 1, pAttachments: Some(gates.data() as rawptr),
+        attachmentCount: 1, pAttachments: Some(gates.data() as *raw.vk.VkPipelineColorBlendAttachmentState),
         pNext: 0 as rawptr,
         flags: 0,
         logicOpEnable: 0,
@@ -320,7 +320,7 @@ private fn birth(mind: *Builder, wish: *Recipe, key: u64) -> Result<Rite, error.
     dynamics[1] = raw.vk.VK_DYNAMIC_STATE_SCISSOR as uint
     dynamic_state := raw.vk.VkPipelineDynamicStateCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
-        dynamicStateCount: 2, pDynamicStates: Some(dynamics.data() as rawptr),
+        dynamicStateCount: 2, pDynamicStates: Some(dynamics.data() as *c_uint),
         pNext: 0 as rawptr,
         flags: 0,
     }
@@ -338,7 +338,7 @@ private fn birth(mind: *Builder, wish: *Recipe, key: u64) -> Result<Rite, error.
         pColorAttachmentFormats: None,
     }
     if (*wish).colours.len() > 0 {
-        rendering.pColorAttachmentFormats = Some(boards.data() as rawptr)
+        rendering.pColorAttachmentFormats = Some(boards.data() as *c_uint)
     }
     tests: c_uint = 0
     writes: c_uint = 0
@@ -366,19 +366,19 @@ private fn birth(mind: *Builder, wish: *Recipe, key: u64) -> Result<Rite, error.
         sType: raw.vk.VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
         pNext: &rendering as rawptr,
         stageCount: 2,
-        pStages: Some(stages.data() as rawptr),
-        pVertexInputState: Some(&vertex_state as rawptr),
-        pInputAssemblyState: Some(&assembly as rawptr),
-        pViewportState: Some(&viewport_state as rawptr),
-        pRasterizationState: Some(&raster as rawptr),
-        pMultisampleState: Some(&multisample as rawptr),
-        pColorBlendState: Some(&blended as rawptr),
-        pDynamicState: Some(&dynamic_state as rawptr),
+        pStages: Some(stages.data() as *raw.vk.VkPipelineShaderStageCreateInfo),
+        pVertexInputState: Some(&vertex_state),
+        pInputAssemblyState: Some(&assembly),
+        pViewportState: Some(&viewport_state),
+        pRasterizationState: Some(&raster),
+        pMultisampleState: Some(&multisample),
+        pColorBlendState: Some(&blended),
+        pDynamicState: Some(&dynamic_state),
         layout: layout,
         basePipelineIndex: -1,
         flags: 0,
         pTessellationState: None,
-        pDepthStencilState: Some(&depth_state as rawptr),
+        pDepthStencilState: Some(&depth_state),
         renderPass: 0 as rawptr,
         subpass: 0,
         basePipelineHandle: 0 as rawptr,
@@ -432,7 +432,7 @@ fn bake_compute(mind: *Builder, name: string, sets: []rawptr) -> Result<Rite, er
         pNext: 0 as rawptr,
         flags: 0,
         setLayoutCount: sets.len() as u32,
-        pSetLayouts: Some(desks.data() as rawptr),
+        pSetLayouts: Some(desks.data() as *rawptr),
         pushConstantRangeCount: 0,
         pPushConstantRanges: None,
     }

@@ -221,7 +221,7 @@ fn upload(gfx: *core.Gfx, kit: *Kit, turn: usize, worker: rawptr) {
         pBufferMemoryBarriers: None,
         imageMemoryBarrierCount: 0,
         pImageMemoryBarriers: None,
-        memoryBarrierCount: 1, pMemoryBarriers: Some(&to_vertex as rawptr),
+        memoryBarrierCount: 1, pMemoryBarriers: Some(&to_vertex),
     }
     fns.cmd_pipeline_barrier2(worker, Some(&dependence as rawptr))
 }
@@ -542,7 +542,7 @@ fn upload_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr) {
         pBufferMemoryBarriers: None,
         imageMemoryBarrierCount: 0,
         pImageMemoryBarriers: None,
-        memoryBarrierCount: 1, pMemoryBarriers: Some(&to_vertex as rawptr),
+        memoryBarrierCount: 1, pMemoryBarriers: Some(&to_vertex),
     }
     fns.cmd_pipeline_barrier2(worker, Some(&dependence as rawptr))
 }

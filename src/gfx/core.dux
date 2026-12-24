@@ -136,7 +136,7 @@ fn rite(gfx: *Gfx, format_wanted: c_uint, lines: bool, samples: c_uint) -> Resul
     layout_info := raw.vk.VkPipelineLayoutCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
         pushConstantRangeCount: 1,
-        pPushConstantRanges: Some(&range as rawptr),
+        pPushConstantRanges: Some(&range),
         pNext: 0 as rawptr,
         flags: 0,
         setLayoutCount: 0,
@@ -182,9 +182,9 @@ fn rite(gfx: *Gfx, format_wanted: c_uint, lines: bool, samples: c_uint) -> Resul
     vertex_state := raw.vk.VkPipelineVertexInputStateCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
         vertexBindingDescriptionCount: 1,
-        pVertexBindingDescriptions: &binding as rawptr,
+        pVertexBindingDescriptions: &binding,
         vertexAttributeDescriptionCount: 2,
-        pVertexAttributeDescriptions: &attrs[0] as rawptr,
+        pVertexAttributeDescriptions: &attrs[0],
         pNext: 0 as rawptr,
         flags: 0,
     }
@@ -210,8 +210,8 @@ fn rite(gfx: *Gfx, format_wanted: c_uint, lines: bool, samples: c_uint) -> Resul
     }]
     viewport_state := raw.vk.VkPipelineViewportStateCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
-        viewportCount: 1, pViewports: &viewports[0] as rawptr,
-        scissorCount: 1, pScissors: &scissors[0] as rawptr,
+        viewportCount: 1, pViewports: &viewports[0],
+        scissorCount: 1, pScissors: &scissors[0],
         pNext: 0 as rawptr,
         flags: 0,
     }
@@ -254,7 +254,7 @@ fn rite(gfx: *Gfx, format_wanted: c_uint, lines: bool, samples: c_uint) -> Resul
     blended := raw.vk.VkPipelineColorBlendStateCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
         logicOp: raw.vk.VK_LOGIC_OP_COPY,
-        attachmentCount: 1, pAttachments: &blend as rawptr,
+        attachmentCount: 1, pAttachments: &blend,
         pNext: 0 as rawptr,
         flags: 0,
         logicOpEnable: 0,
@@ -266,7 +266,7 @@ fn rite(gfx: *Gfx, format_wanted: c_uint, lines: bool, samples: c_uint) -> Resul
     ]
     dynamic_state := raw.vk.VkPipelineDynamicStateCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
-        dynamicStateCount: 2, pDynamicStates: &dynamics[0] as rawptr,
+        dynamicStateCount: 2, pDynamicStates: &dynamics[0],
         pNext: 0 as rawptr,
         flags: 0,
     }
@@ -279,7 +279,7 @@ fn rite(gfx: *Gfx, format_wanted: c_uint, lines: bool, samples: c_uint) -> Resul
         viewMask: 0,
         pColorAttachmentFormats: None,
     }
-    rendering.pColorAttachmentFormats = Some(&format_wanted as rawptr)
+    rendering.pColorAttachmentFormats = Some(&format_wanted)
     chain := &rendering as rawptr
     depth_state := raw.vk.VkPipelineDepthStencilStateCreateInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
@@ -299,19 +299,19 @@ fn rite(gfx: *Gfx, format_wanted: c_uint, lines: bool, samples: c_uint) -> Resul
         sType: raw.vk.VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
         pNext: chain as rawptr,
         stageCount: 2,
-        pStages: &stages[0] as rawptr,
-        pVertexInputState: Some(&vertex_state as rawptr),
-        pInputAssemblyState: Some(&assembly as rawptr),
-        pViewportState: &viewport_state as rawptr,
-        pRasterizationState: &raster as rawptr,
-        pMultisampleState: &multisample as rawptr,
-        pColorBlendState: Some(&blended as rawptr),
-        pDynamicState: Some(&dynamic_state as rawptr),
+        pStages: &stages[0],
+        pVertexInputState: Some(&vertex_state),
+        pInputAssemblyState: Some(&assembly),
+        pViewportState: &viewport_state,
+        pRasterizationState: &raster,
+        pMultisampleState: &multisample,
+        pColorBlendState: Some(&blended),
+        pDynamicState: Some(&dynamic_state),
         layout: layout,
         basePipelineIndex: -1,
         flags: 0,
         pTessellationState: None,
-        pDepthStencilState: Some(&depth_state as rawptr),
+        pDepthStencilState: Some(&depth_state),
         renderPass: 0 as rawptr,
         subpass: 0,
         basePipelineHandle: 0 as rawptr,
@@ -379,7 +379,7 @@ fn tri_at(gfx: *Gfx, width: u32, height: u32, format_wanted: c_uint, samples: c_
         pBufferMemoryBarriers: None,
         imageMemoryBarrierCount: 0,
         pImageMemoryBarriers: None,
-        memoryBarrierCount: 1, pMemoryBarriers: Some(&to_vertex as rawptr),
+        memoryBarrierCount: 1, pMemoryBarriers: Some(&to_vertex),
     }
     fns.cmd_pipeline_barrier2(worker, Some(&dependence as rawptr))
     cmd.finish(&gfx.device, &pool)?
@@ -452,7 +452,7 @@ fn open_scene(gfx: *Gfx, ms_image: rawptr, ms_view: rawptr, image: rawptr, view:
         pMemoryBarriers: None,
         bufferMemoryBarrierCount: 0,
         pBufferMemoryBarriers: None,
-        imageMemoryBarrierCount: 1, pImageMemoryBarriers: Some(&let_colour as rawptr),
+        imageMemoryBarrierCount: 1, pImageMemoryBarriers: Some(&let_colour),
     }
     fns.cmd_pipeline_barrier2(worker, Some(&let_dependence as rawptr))
 
@@ -484,7 +484,7 @@ fn open_scene(gfx: *Gfx, ms_image: rawptr, ms_view: rawptr, image: rawptr, view:
         pMemoryBarriers: None,
         bufferMemoryBarrierCount: 0,
         pBufferMemoryBarriers: None,
-        imageMemoryBarrierCount: 1, pImageMemoryBarriers: Some(&let_multisample as rawptr),
+        imageMemoryBarrierCount: 1, pImageMemoryBarriers: Some(&let_multisample),
     }
     if ms_view != 0 as rawptr {
         fns.cmd_pipeline_barrier2(worker, Some(&let_sampled as rawptr))
@@ -518,7 +518,7 @@ fn open_scene(gfx: *Gfx, ms_image: rawptr, ms_view: rawptr, image: rawptr, view:
         pMemoryBarriers: None,
         bufferMemoryBarrierCount: 0,
         pBufferMemoryBarriers: None,
-        imageMemoryBarrierCount: 1, pImageMemoryBarriers: Some(&let_depth as rawptr),
+        imageMemoryBarrierCount: 1, pImageMemoryBarriers: Some(&let_depth),
     }
     fns.cmd_pipeline_barrier2(worker, Some(&let_depths as rawptr))
 
@@ -574,8 +574,8 @@ fn open_scene(gfx: *Gfx, ms_image: rawptr, ms_view: rawptr, image: rawptr, view:
         layerCount: 1,
         viewMask: 0,
         colorAttachmentCount: 1,
-        pColorAttachments: &attachment as rawptr,
-        pDepthAttachment: Some(&depth_attachment as rawptr),
+        pColorAttachments: &attachment,
+        pDepthAttachment: Some(&depth_attachment),
         pStencilAttachment: None,
     }
     fns.cmd_begin_rendering(worker, Some(&scene as rawptr))
@@ -626,7 +626,7 @@ fn close_scene(gfx: *Gfx, image: rawptr, width: u32, height: u32, worker: rawptr
             pMemoryBarriers: None,
             bufferMemoryBarrierCount: 0,
             pBufferMemoryBarriers: None,
-            imageMemoryBarrierCount: 1, pImageMemoryBarriers: Some(&shown_image as rawptr),
+            imageMemoryBarrierCount: 1, pImageMemoryBarriers: Some(&shown_image),
         }
         fns.cmd_pipeline_barrier2(worker, Some(&shown_dependence as rawptr))
     }
@@ -711,7 +711,7 @@ fn read(gfx: *Gfx, made: *Target) -> Result<[]u8, error.Error> {
         pMemoryBarriers: None,
         bufferMemoryBarrierCount: 0,
         pBufferMemoryBarriers: None,
-        imageMemoryBarrierCount: 1, pImageMemoryBarriers: Some(&settled as rawptr),
+        imageMemoryBarrierCount: 1, pImageMemoryBarriers: Some(&settled),
     }
     fns.cmd_pipeline_barrier2(worker, Some(&dependence))
 
