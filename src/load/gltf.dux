@@ -1,7 +1,9 @@
 package xud.load.gltf
 
+import xud.load.fs as files
 import xud.load.gltf_raw
 import xud.vk.error
+import std.c
 
 const VERT_BYTES: usize = 32
 
@@ -162,6 +164,233 @@ fn indices(doc: *Doc, mesh: u64, prim: u64) -> Result<[]u32, error.Error> {
             return Ok(marks)
         }
         return Ok(makes(u32, 0))
+    }
+    return Err(error.Error::NotFound((*doc).path))
+}
+
+fn materials(doc: *Doc) -> u64 {
+    if Some(held) := (*doc).held {
+        return (*held).materials_count as u64
+    }
+    return 0
+}
+
+fn images(doc: *Doc) -> u64 {
+    if Some(held) := (*doc).held {
+        return (*held).images_count as u64
+    }
+    return 0
+}
+
+fn one_material(doc: *Doc, at: u64) -> Option<*gltf_raw.gl.cgltf_material> {
+    if Some(held) := (*doc).held {
+        if at < (*held).materials_count as u64 {
+            if Some(rows) := (*held).materials {
+                return rows + at as isize
+            }
+        }
+    }
+    return None
+}
+
+fn one_image(doc: *Doc, at: u64) -> Option<*gltf_raw.gl.cgltf_image> {
+    if Some(held) := (*doc).held {
+        if at < (*held).images_count as u64 {
+            if Some(rows) := (*held).images {
+                return rows + at as isize
+            }
+        }
+    }
+    return None
+}
+
+fn mark_texture(doc: *Doc, seen: Option<*gltf_raw.gl.cgltf_texture>) -> i64 {
+    if Some(needle) := seen {
+        if Some(held) := (*doc).held {
+            if Some(rows) := (*held).textures {
+                at: u64 = 0
+                for at < (*held).textures_count as u64 {
+                    if (rows + at as isize) == needle {
+                        return at as i64
+                    }
+                    at = at + (1 as u64)
+                }
+            }
+        }
+    }
+    return -1
+}
+
+fn mark_material(doc: *Doc, seen: Option<*gltf_raw.gl.cgltf_material>) -> i64 {
+    if Some(needle) := seen {
+        if Some(held) := (*doc).held {
+            if Some(rows) := (*held).materials {
+                at: u64 = 0
+                for at < (*held).materials_count as u64 {
+                    if (rows + at as isize) == needle {
+                        return at as i64
+                    }
+                    at = at + (1 as u64)
+                }
+            }
+        }
+    }
+    return -1
+}
+
+fn mark_mesh(doc: *Doc, seen: Option<*gltf_raw.gl.cgltf_mesh>) -> i64 {
+    if Some(needle) := seen {
+        if Some(held) := (*doc).held {
+            if Some(rows) := (*held).meshes {
+                at: u64 = 0
+                for at < (*held).meshes_count as u64 {
+                    if (rows + at as isize) == needle {
+                        return at as i64
+                    }
+                    at = at + (1 as u64)
+                }
+            }
+        }
+    }
+    return -1
+}
+
+fn mark_node(doc: *Doc, seen: Option<*gltf_raw.gl.cgltf_node>) -> i64 {
+    if Some(needle) := seen {
+        if Some(held) := (*doc).held {
+            if Some(rows) := (*held).nodes {
+                at: u64 = 0
+                for at < (*held).nodes_count as u64 {
+                    if (rows + at as isize) == needle {
+                        return at as i64
+                    }
+                    at = at + (1 as u64)
+                }
+            }
+        }
+    }
+    return -1
+}
+
+fn material_of(doc: *Doc, mesh: u64, prim: u64) -> i64 {
+    if Some(face) := one(doc, mesh, prim) {
+        return mark_material(doc, (*face).material)
+    }
+    return -1
+}
+
+struct Look {
+    colour: [f32, 4],
+    emissive: [f32, 3],
+    metallic: f32,
+    roughness: f32,
+    cutoff: f32,
+    mask: bool,
+    blend: bool,
+    both_sides: bool,
+    bare: bool,
+    base: i64,
+    metal: i64,
+    bend: i64,
+    glow: i64,
+    shade: i64,
+}
+
+struct Node {
+    mesh: i64,
+    above: i64,
+    world: [f32, 16],
+}
+
+fn plain() -> Look {
+    return Look {
+        colour: [1.0, 1.0, 1.0, 1.0],
+        emissive: [0.0, 0.0, 0.0],
+        metallic: 0.0,
+        roughness: 1.0,
+        cutoff: 0.5,
+        mask: false,
+        blend: false,
+        both_sides: false,
+        bare: false,
+        base: -1,
+        metal: -1,
+        bend: -1,
+        glow: -1,
+        shade: -1,
+    }
+}
+
+fn material(doc: *Doc, at: u64) -> Result<Look, error.Error> {
+    if Some(face) := one_material(doc, at) {
+        look := plain()
+        if (*face).has_pbr_metallic_roughness != 0 {
+            rough := (*face).pbr_metallic_roughness
+            look.colour = rough.base_color_factor
+            look.metallic = rough.metallic_factor as f32
+            look.roughness = rough.roughness_factor as f32
+            look.base = mark_texture(doc, rough.base_color_texture.texture)
+            look.metal = mark_texture(doc, rough.metallic_roughness_texture.texture)
+        }
+        look.bend = mark_texture(doc, (*face).normal_texture.texture)
+        look.glow = mark_texture(doc, (*face).emissive_texture.texture)
+        look.shade = mark_texture(doc, (*face).occlusion_texture.texture)
+        look.emissive = (*face).emissive_factor
+        look.cutoff = (*face).alpha_cutoff as f32
+        look.mask = (*face).alpha_mode == gltf_raw.gl.cgltf_alpha_mode_mask
+        look.blend = (*face).alpha_mode == gltf_raw.gl.cgltf_alpha_mode_blend
+        look.both_sides = (*face).double_sided != 0
+        look.bare = (*face).unlit != 0
+        return Ok(look)
+    }
+    return Err(error.Error::NotFound((*doc).path))
+}
+
+fn zero() -> [f32, 16] {
+    room: [f32, 16] = [0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]
+    return room
+}
+
+fn node(doc: *Doc, at: u64) -> Result<Node, error.Error> {
+    if Some(held) := (*doc).held {
+        if at < (*held).nodes_count as u64 {
+            if Some(rows) := (*held).nodes {
+                leaf := rows + at as isize
+                made := Node {
+                    mesh: mark_mesh(doc, (*leaf).mesh),
+                    above: mark_node(doc, (*leaf).parent),
+                    world: zero(),
+                }
+                gltf_raw.gl.cgltf_node_transform_world(Some(leaf), &made.world[0])
+                return Ok(made)
+            }
+        }
+    }
+    return Err(error.Error::NotFound((*doc).path))
+}
+
+fn image(doc: *Doc, at: u64) -> Result<[]u8, error.Error> {
+    if Some(one) := one_image(doc, at) {
+        if Some(view) := (*one).buffer_view {
+            if Some(head) := gltf_raw.gl.cgltf_buffer_view_data(Some(view)) {
+                bytes := makes(u8, (*view).size as usize)
+                tail := head as *u8
+                for step in 0..(*view).size as usize {
+                    bytes[step] = *(tail + step as isize)
+                }
+                return Ok(bytes)
+            }
+        }
+        text := c.to_string((*one).uri)
+        if Some(where) := text {
+            in_front := files.dir((*doc).path)
+            built := files.join(in_front, where)
+            face := files.read_file(built)
+            free(built)
+            free(in_front)
+            return face
+        }
+        return Err(error.Error::Malformed((*doc).path))
     }
     return Err(error.Error::NotFound((*doc).path))
 }

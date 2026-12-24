@@ -21,3 +21,7 @@ fn exists(path: string) -> bool {
 fn join(one: string, two: string) -> string {
     return disk.join(one, two)
 }
+
+fn dir(path: string) -> string {
+    return disk.dir(path)
+}

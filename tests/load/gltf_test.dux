@@ -1,7 +1,9 @@
 package gltf_test
 
 import xud.load.gltf
-import xud.load.fs
+import xud.load.fs as files
+import xud.load.image
+import xud.load.png
 import std.strings
 
 const SIDE: usize = 140
@@ -47,10 +49,11 @@ fn numbers() -> []u8 {
 }
 
 const HEAD: string = "{\n  \"asset\": {\"version\": \"2.0\"},\n  \"scene\": 0,\n"
-const TREE: string = "  \"scenes\": [{\"nodes\": [0, 1]}],\n  \"nodes\": [{\"mesh\": 0}, {\"mesh\": 1}],\n"
+const TREE: string = "  \"scenes\": [{\"nodes\": [0]}],\n  \"nodes\": [{\"mesh\": 0, \"children\": [1]},\n"
+const TREE_MORE: string = "   {\"mesh\": 1, \"translation\": [1.0, 0.0, 0.0]}],\n"
 const MESHES: string = "  \"meshes\": [\n"
 const FACE: string = "    {\"primitives\": [{\"attributes\": {\"POSITION\": 0, \"NORMAL\": 1,"
-const FACE_MORE: string = " \"TEXCOORD_0\": 2}, \"indices\": 3}]},\n"
+const FACE_MORE: string = " \"TEXCOORD_0\": 2}, \"indices\": 3, \"material\": 0}]},\n"
 const BARE: string = "    {\"primitives\": [{\"attributes\": {\"POSITION\": 4}}]}\n  ],\n"
 const BUFFER: string = "  \"buffers\": [{\"uri\": \"gltf_tri.bin\", \"byteLength\": 140}],\n"
 const LOST: string = "  \"buffers\": [{\"uri\": \"gltf_nowhere.bin\", \"byteLength\": 140}],\n"
@@ -66,12 +69,20 @@ const PLAIN: string = "    {\"bufferView\": 1, \"componentType\": 5126, \"count\
 const WRAP: string = "    {\"bufferView\": 2, \"componentType\": 5126, \"count\": 3, \"type\": \"VEC2\"},\n"
 const MARKS: string = "    {\"bufferView\": 3, \"componentType\": 5123, \"count\": 3, \"type\": \"SCALAR\"},\n"
 const LAST: string = "    {\"bufferView\": 4, \"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\",\n"
-const LAST_RANGE: string = "     \"min\": [0.0, 0.0, 0.0], \"max\": [1.0, 1.0, 0.0]}\n  ]\n}\n"
+const LAST_RANGE: string = "     \"min\": [0.0, 0.0, 0.0], \"max\": [1.0, 1.0, 0.0]}\n  ],\n"
+const LOOKS: string = "  \"materials\": [{\"pbrMetallicRoughness\": {\"baseColorFactor\": [0.8, 0.2, 0.1, 1.0],"
+const LOOKS_MORE: string = "    \"metallicFactor\": 0.25, \"roughnessFactor\": 0.5,"
+const LOOKS_TEXTURE: string = "    \"baseColorTexture\": {\"index\": 0}}, \"emissiveFactor\": [0.0, 0.1, 0.0],"
+const LOOKS_ALPHA: string = "    \"alphaMode\": \"MASK\", \"alphaCutoff\": 0.4, \"doubleSided\": true}],\n"
+const WRAPS: string = "  \"textures\": [{\"source\": 0, \"sampler\": 0}],\n"
+const SAMPLERS: string = "  \"samplers\": [{\"magFilter\": 9729, \"minFilter\": 9987}],\n"
+const PICTURES: string = "  \"images\": [{\"uri\": \"gltf_tex.png\"}]\n}\n"
 
 fn written(buffer: string) -> strings.Buffer {
     book := strings.Buffer.new()
     book.push(HEAD)
     book.push(TREE)
+    book.push(TREE_MORE)
     book.push(MESHES)
     book.push(FACE)
     book.push(FACE_MORE)
@@ -90,6 +101,13 @@ fn written(buffer: string) -> strings.Buffer {
     book.push(MARKS)
     book.push(LAST)
     book.push(LAST_RANGE)
+    book.push(LOOKS)
+    book.push(LOOKS_MORE)
+    book.push(LOOKS_TEXTURE)
+    book.push(LOOKS_ALPHA)
+    book.push(WRAPS)
+    book.push(SAMPLERS)
+    book.push(PICTURES)
     return book
 }
 
@@ -101,17 +119,31 @@ fn orphan() -> strings.Buffer {
     return written(LOST)
 }
 
+fn cloth() -> []u8 {
+    pixels := makes(u8, 5 * 3 * 4)
+    at: usize = 0
+    for at < 15 {
+        pixels[at * (4 as usize)] = ((at * 5) % 256) as u8
+        pixels[at * (4 as usize) + (3 as usize)] = 255
+        at = at + (1 as usize)
+    }
+    return pixels
+}
+
 fn lay_the_files() {
+    cloth := cloth()
+    assert(png.write_file("out/gltf_tex.png", 5, 3, cloth))
+    free(cloth)
     raw := numbers()
-    assert(fs.write_file("out/gltf_tri.bin", raw))
+    assert(files.write_file("out/gltf_tri.bin", raw))
     free(raw)
     book := document()
-    assert(fs.write_file("out/gltf_tri.gltf", book.bytes()))
+    assert(files.write_file("out/gltf_tri.gltf", book.bytes()))
     book.destroy()
 }
 
 fn read_out(path: string) -> []u8 {
-    face := fs.read_file(path)
+    face := files.read_file(path)
     assert(match face { Ok(bytes) => true, Err(why) => false })
     if Ok(bytes) := face {
         return bytes
@@ -172,7 +204,7 @@ fn bytes_that_are_not_a_document_are_refused() {
 #[test]
 fn a_side_car_that_is_missing_says_so() {
     book := orphan()
-    assert(fs.write_file("out/gltf_lost.gltf", book.bytes()))
+    assert(files.write_file("out/gltf_lost.gltf", book.bytes()))
     text := read_out("out/gltf_lost.gltf")
     face := gltf.open("out/gltf_lost.gltf", text)
     assert(match face { Ok(doc) => false, Err(why) => true })
@@ -233,4 +265,67 @@ fn a_pack_of_bytes_that_is_a_glb_needs_no_second_file() {
     free(held)
     free(raw)
     book.destroy()
+}
+
+#[test]
+fn a_material_and_a_picture_arrive_with_the_mesh() {
+    lay_the_files()
+    text := read_out("out/gltf_tri.gltf")
+    face := gltf.open("out/gltf_tri.gltf", text)
+    assert(match face { Ok(doc) => true, Err(why) => false })
+    if Ok(doc) := face {
+        assert(gltf.materials(&doc) == 1)
+        assert(gltf.material_of(&doc, 0, 0) == 0)
+        assert(gltf.material_of(&doc, 1, 0) == -1)
+        assert(gltf.images(&doc) == 1)
+        dressed := gltf.material(&doc, 0)
+        assert(match dressed { Ok(look) => true, Err(why) => false })
+        if Ok(look) := dressed {
+            assert(look.colour[0] == 0.8)
+            assert(look.colour[1] == 0.2)
+            assert(look.metallic == 0.25)
+            assert(look.roughness == 0.5)
+            assert(look.emissive[1] == 0.1)
+            assert(look.cutoff == 0.4)
+            assert(look.mask)
+            assert(!look.blend)
+            assert(look.both_sides)
+            assert(!look.bare)
+            assert(look.base == 0)
+            assert(look.metal == -1)
+            assert(look.bend == -1)
+        }
+        plate := gltf.image(&doc, 0)
+        assert(match plate { Ok(bytes) => bytes.len() > 8, Err(why) => false })
+        if Ok(bytes) := plate {
+            seen := image.stb_from("out/gltf_tex.png", bytes)
+            assert(match seen { Ok(plate) => true, Err(why) => false })
+            if Ok(plate) := seen {
+                assert(plate.width == 5)
+                assert(plate.height == 3)
+                assert(plate.pixels[(14 as usize) * (4 as usize) + (3 as usize)] == 255)
+                free(plate.pixels)
+            }
+            free(bytes)
+        }
+        first := gltf.node(&doc, 0)
+        assert(match first { Ok(leaf) => true, Err(why) => false })
+        if Ok(leaf) := first {
+            assert(leaf.mesh == 0)
+            assert(leaf.above == -1)
+            assert(leaf.world[0] == 1.0)
+            assert(leaf.world[5] == 1.0)
+        }
+        second := gltf.node(&doc, 1)
+        assert(match second { Ok(leaf) => true, Err(why) => false })
+        if Ok(leaf) := second {
+            assert(leaf.mesh == 1)
+            assert(leaf.above == 0)
+            assert(leaf.world[12] == 1.0)
+        }
+        lost := gltf.material(&doc, 9)
+        assert(match lost { Ok(look) => false, Err(why) => true })
+        gltf.close(&doc)
+    }
+    free(text)
 }
