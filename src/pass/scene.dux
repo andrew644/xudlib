@@ -630,3 +630,11 @@ fn frame_words() -> usize {
 fn bounds_words() -> usize {
     return BOUNDS_WORDS
 }
+
+fn grid_words() -> usize {
+    return CLUSTERS * PER_CLUSTER
+}
+
+fn lights_per_cluster() -> usize {
+    return PER_CLUSTER - 1
+}

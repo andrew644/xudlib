@@ -1,0 +1,128 @@
+package case_light_cull
+
+// Ring 3, the cull's own case: two point lights in front of a headless
+// frame — one inside the view, one behind the camera. The compute pass
+// fills the cluster grid from the boxes the engine packed; read back, the
+// grid must list the visible light and never the one behind the eye.
+
+import xud.gfx.core
+import xud.pass.scene
+import xud.pass.pipeline
+import xud.vk.raw
+import xud.vk.cmd
+import xud.vk.alloc
+import xud.vk.error
+import xud.vk.instance
+import xud.light
+import xud.math
+
+fn word_at(rows: *u32, at: usize) -> u32 {
+    return *(rows.offset(at as i64))
+}
+
+fn main() {
+    woken := match core.headless(true) {
+        Ok(inner) => inner,
+        Err(why) => panic("the renderer stayed asleep"),
+    }
+    slot := make(core.Gfx)
+    *slot = woken
+    mind := pipeline.open_builder(slot)
+    stage := match scene.born(slot, 128, 128, raw.vk.VK_SAMPLE_COUNT_1_BIT as u32, light.BUFFER_WORDS) {
+        Ok(rig) => rig,
+        Err(why) => panic("the frame graph would not form"),
+    }
+
+    eye := math.vec3(0.0, 5.0, 10.0)
+    view := math.Mat4.look_at(eye, math.vec3(0.0, 0.0, 0.0), math.vec3(0.0, 1.0, 0.0))
+    proj := math.Mat4.perspective(1.0472, 1.0, 0.1, 100.0)
+    view_proj := proj.mul(view)
+
+    light.reset()
+    light.ambient(math.Color { r: 0.1, g: 0.1, b: 0.12, a: 1.0 }, 1.0)
+    light.point(math.Color { r: 1.0, g: 0.5, b: 0.2, a: 1.0 }, 4.0, math.vec3(0.0, 0.0, 5.0), 10.0)
+    light.point(math.Color { r: 0.2, g: 0.4, b: 1.0, a: 1.0 }, 4.0, math.vec3(0.0, 5.0, 25.0), 10.0)
+    assert(light.point_count() == 2)
+
+    row := makes(f32, scene.frame_words())
+    row[12] = eye.x
+    row[13] = eye.y
+    row[14] = eye.z
+    row[48] = 30.0
+    row[49] = 60.0
+    row[50] = 128.0
+    row[51] = 128.0
+    rig := light.packed()
+    boxes := scene.pack_boxes(&view_proj, 0.1, 100.0)
+    marks := makes(scene.Push, 3)
+    marks[0] = scene.write_frame(&stage, 0, row)
+    marks[1] = scene.write_rig(&stage, 0, rig)
+    marks[2] = scene.write_bounds(&stage, 0, boxes)
+
+    sets := makes(rawptr, 1)
+    sets[0] = stage.layout_cull
+    pull := match pipeline.bake_compute(&mind, "cs/light_cull", sets) {
+        Ok(rite) => rite,
+        Err(why) => panic("the cull would not bake"),
+    }
+    free(sets)
+
+    pool := cmd.Pool { handle: 0 as rawptr, buffer: 0 as rawptr }
+    worker := match cmd.begin_once(&slot.device, &pool) {
+        Ok(one) => one,
+        Err(why) => panic("no hand to record with"),
+    }
+    scene.land(slot, &stage, worker, 0, marks)
+    scene.cull(slot, &stage, worker, pull.pipeline, pull.layout)
+
+    words := scene.grid_words()
+    proof := match alloc.create_buffer(&slot.device, (words * 4) as u64, raw.vk.VK_BUFFER_USAGE_TRANSFER_DST_BIT as c_uint, 6) {
+        Ok(one) => one,
+        Err(why) => panic("no proof buffer"),
+    }
+    copy := raw.vk.VkBufferCopy { srcOffset: 0, dstOffset: 0, size: (words * 4) as c_ulong }
+    slot.device.fns.cmd_copy_buffer(worker, stage.grid.handle, proof.handle, 1, &copy as rawptr)
+    match cmd.finish(&slot.device, &pool) {
+        Ok(_) => {},
+        Err(why) => panic("the cull frame would not finish"),
+    }
+    match cmd.submit_and_wait(&slot.device, worker) {
+        Ok(_) => {},
+        Err(why) => panic("the cull frame would not wait"),
+    }
+    where: rawptr = 0 as rawptr
+    slot.device.fns.map_memory(slot.device.handle, proof.chunk.memory, 0, (words * 4) as c_ulong, 0, &where)
+
+    seen_ahead := 0
+    seen_behind := 0
+    for cluster in 0..(scene.CLUSTERS as usize) {
+        base := (cluster * (1 + scene.lights_per_cluster())) as usize
+        held := word_at(where as *u32, base)
+        assert((held as usize) <= scene.lights_per_cluster())
+        for at in 0..(held as usize) {
+            which := word_at(where as *u32, base + 1 + (at as usize))
+            if which == 0 {
+                seen_ahead = seen_ahead + 1
+            }
+            if which == 1 {
+                seen_behind = seen_behind + 1
+            }
+        }
+    }
+    println("case_light_cull: ahead={} behind={}", seen_ahead, seen_behind)
+    assert(seen_ahead > 0)
+    assert(seen_behind == 0)
+
+    slot.device.fns.unmap_memory(slot.device.handle, proof.chunk.memory)
+    alloc.destroy_buffer(&slot.device, &proof)
+    cmd.end(&slot.device, &pool)
+    free(row)
+    free(boxes)
+    free(marks)
+    scene.bury(slot, &stage)
+    pipeline.close_builder(&mind)
+    assert(instance.validation_count() == 0)
+    core.close(slot)
+    free(slot)
+    println("case_light_cull: green")
+}

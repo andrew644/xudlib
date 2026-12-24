@@ -69,6 +69,9 @@ duxc run tests/render/case_shapes.dux
 step "the shadow case"
 duxc run tests/render/case_shadow.dux
 
+step "the light cull"
+duxc run tests/render/case_light_cull.dux
+
 step "the headless wheel"
 duxc run tests/render/case_wheel.dux
 
