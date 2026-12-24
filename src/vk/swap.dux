@@ -244,6 +244,12 @@ fn acquire(born: *device.Device, swap: *Swap, signal: rawptr) -> Result<u32, err
     if code == raw.vk.VK_TIMEOUT {
         return Err(error.Error::SurfaceUnavailable)
     }
+    // Suboptimal is a note, not a refusal: the image is good to draw on.
+    // Under a reparenting compositor it stays this way forever, so the
+    // chain rebuilds only when the extent actually moves.
+    if code == raw.vk.VK_SUBOPTIMAL_KHR {
+        return Ok(index)
+    }
     if error.stale(code) {
         return Err(error.Error::OutOfDate)
     }
@@ -271,6 +277,9 @@ fn present(born: *device.Device, swap: *Swap, index: u32, done: rawptr) -> Resul
     }
     pin := &info
     code := show(born.queue, Some(pin))
+    if code == raw.vk.VK_SUBOPTIMAL_KHR {
+        return Ok(())
+    }
     if error.stale(code) {
         return Err(error.Error::OutOfDate)
     }
