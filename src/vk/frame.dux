@@ -114,7 +114,19 @@ fn begin(born: *device.Device, wheel: *Wheel, slot: *Cell) -> Result<(rawptr, ra
     return Ok((scene, spare))
 }
 
-fn end(born: *device.Device, slot: *Cell, buffer: rawptr, extra: rawptr, before: Option<rawptr>) -> Result<(), error.Error> {
+// The semaphore the frame that presents image `index` will signal. It
+// belongs to the image rather than to the cell that recorded the frame: a
+// present is what consumes it, and an image is only handed out again once its
+// own present has run, so it is safe to signal it again exactly when it is
+// safe to draw that image again.
+fn shown_at(wheel: *Wheel, index: u32) -> rawptr {
+    if (index as usize) >= (*wheel).cells.len() {
+        return 0 as rawptr
+    }
+    return (*wheel).cells[index as usize].shown
+}
+
+fn end(born: *device.Device, slot: *Cell, buffer: rawptr, extra: rawptr, before: Option<rawptr>, signal: rawptr) -> Result<(), error.Error> {
     error.check(born.fns.end_command_buffer(buffer), "vkEndCommandBuffer")?
     buffers: [rawptr, 2] = [buffer, extra]
     count: u32 = 1
@@ -126,7 +138,7 @@ fn end(born: *device.Device, slot: *Cell, buffer: rawptr, extra: rawptr, before:
     }
     stages: [c_uint, 1] = [raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT as c_uint]
     waits: [rawptr, 1] = [(*slot).got]
-    signals: [rawptr, 1] = [(*slot).shown]
+    signals: [rawptr, 1] = [signal]
     submit := raw.vk.VkSubmitInfo {
         sType: raw.vk.VK_STRUCTURE_TYPE_SUBMIT_INFO,
         pNext: 0 as rawptr,

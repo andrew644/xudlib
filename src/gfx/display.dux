@@ -114,7 +114,7 @@ fn grab(gfx: *core.Gfx, made: *Display, shown: *Shown) -> Result<(), error.Error
 }
 
 fn skip(gfx: *core.Gfx, made: *Display, shown: *Shown) -> Result<(), error.Error> {
-    frame.end(&gfx.device, (*shown).slot, (*shown).buffer, (*shown).upload, None)?
+    frame.end(&gfx.device, (*shown).slot, (*shown).buffer, (*shown).upload, None, 0 as rawptr)?
     frame.turn(&made.wheel)
     return Ok(())
 }
@@ -128,8 +128,9 @@ fn paint(gfx: *core.Gfx, parts: *core.Tri, shown: *Shown) -> Result<(), error.Er
 }
 
 fn present(gfx: *core.Gfx, made: *Display, shown: *Shown) -> Result<(), error.Error> {
-    frame.end(&gfx.device, (*shown).slot, (*shown).buffer, (*shown).upload, Some(((*shown).slot).got))?
-    swap.present(&gfx.device, &made.chain, (*shown).index, (*shown).slot.shown)?
+    held := frame.shown_at(&made.wheel, (*shown).index)
+    frame.end(&gfx.device, (*shown).slot, (*shown).buffer, (*shown).upload, Some(((*shown).slot).got), held)?
+    swap.present(&gfx.device, &made.chain, (*shown).index, held)?
     frame.turn(&made.wheel)
     return Ok(())
 }

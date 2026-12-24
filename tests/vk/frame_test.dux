@@ -17,7 +17,7 @@ fn the_wheel_turns_three_frames_round_and_round() -> Result<(), error.Error> {
     for round in 0..7 {
         slot := frame.hand(&wheel)
         buffer := frame.begin(&born, &wheel, slot)?.0
-        frame.end(&born, slot, buffer, 0 as rawptr, None)?
+        frame.end(&born, slot, buffer, 0 as rawptr, None, 0 as rawptr)?
         frame.turn(&wheel)
     }
     assert(frame.hand(&wheel) == frame.at(&wheel, 1))

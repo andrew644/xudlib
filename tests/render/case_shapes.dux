@@ -53,7 +53,7 @@ fn main() {
     kit.upload(renderer.inner, &shapes, frame.lane(slot) as usize, pair.1)
     kit.paint(renderer.inner, &shapes, frame.lane(slot) as usize, pair.0, cam.view_proj, &cam.frustum)
     core.close_scene(renderer.inner, scene.target.image.handle, 64, 64, pair.0, false)
-    closed := frame.end(&renderer.inner.device, slot, pair.0, pair.1, None)
+    closed := frame.end(&renderer.inner.device, slot, pair.0, pair.1, None, 0 as rawptr)
     match closed {
         Ok(_) => {},
         Err(why) => panic("the round would not close"),

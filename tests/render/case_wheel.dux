@@ -36,7 +36,7 @@ fn main() {
             Ok(_) => {},
             Err(why) => panic("the round was refused"),
         }
-        closed := frame.end(&renderer.inner.device, slot, buffer, 0 as rawptr, None)
+        closed := frame.end(&renderer.inner.device, slot, buffer, 0 as rawptr, None, 0 as rawptr)
         match closed {
             Ok(_) => {},
             Err(why) => panic("the round would not close"),
