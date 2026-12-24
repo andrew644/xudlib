@@ -1,0 +1,7 @@
+package xud.load.stb_raw
+
+c_import stb {
+    include: "stb/stb_image.h",
+    flag: "-DSTB_IMAGE_IMPLEMENTATION",
+    link: "m",
+}

@@ -1,0 +1,98 @@
+package image_test
+
+import xud.load.image
+import xud.load.png
+import std.fs as disk
+
+fn shade(at: usize) -> [u8, 4] {
+    return [((at * 7) % 256) as u8, ((at * 11) % 256) as u8, ((at * 13) % 256) as u8, 255]
+}
+
+fn paint(width: u32, height: u32) -> []u8 {
+    pixels := makes(u8, (width as u64) * (height as u64) * 4)
+    at: usize = 0
+    for at < pixels.len() / (4 as usize) {
+        tone := shade(at)
+        pixels[at * 4] = tone[0]
+        pixels[at * 4 + 1] = tone[1]
+        pixels[at * 4 + 2] = tone[2]
+        pixels[at * 4 + 3] = tone[3]
+        at = at + (1 as usize)
+    }
+    return pixels
+}
+
+#[test]
+fn a_png_the_engine_wrote_is_a_png_the_engine_reads() {
+    pixels := paint(5, 3)
+    assert(png.write_file("out/gltf_round.png", 5, 3, pixels))
+    free(pixels)
+    face := image.load("out/gltf_round.png")
+    assert(match face { Ok(seen) => true, Err(why) => false })
+    if Ok(seen) := face {
+        assert(seen.width == 5)
+        assert(seen.height == 3)
+        assert(seen.pixels.len() == 60)
+        one := shade(1)
+        assert(seen.pixels[4] == one[0])
+        assert(seen.pixels[5] == one[1])
+        assert(seen.pixels[7] == one[3])
+        last := shade(14)
+        assert(seen.pixels[58] == last[2])
+        free(seen.pixels)
+    }
+}
+
+#[test]
+fn bytes_that_are_no_image_are_refused() {
+    raw := makes(u8, 9)
+    assert(disk.write_bytes("out/gltf_not.png", raw))
+    free(raw)
+    face := image.load("out/gltf_not.png")
+    assert(match face { Ok(seen) => false, Err(why) => true })
+}
+
+#[test]
+fn the_mip_chain_halves_to_one() {
+    assert(image.levels(8, 8) == 4)
+    assert(image.levels(8, 1) == 4)
+    assert(image.levels(1, 1) == 1)
+    assert(image.levels(6, 4) == 3)
+    assert(image.room(4, 2, 3) == 44)
+    assert(image.room(2, 2, 2) == 20)
+}
+
+#[test]
+fn a_level_is_the_average_of_the_one_below() {
+    pixels := makes(u8, 16)
+    pixels[4] = 2
+    pixels[12] = 2
+    pixels[9] = 4
+    pixels[13] = 4
+    pixels[3] = 255
+    pixels[7] = 255
+    pixels[11] = 255
+    pixels[15] = 255
+    deep := image.chain(pixels, 2, 2)
+    assert(deep.len() == 20)
+    assert(deep[16] == 1)
+    assert(deep[17] == 2)
+    assert(deep[18] == 0)
+    assert(deep[19] == 255)
+    for at in 0..16 {
+        assert(deep[at] == pixels[at])
+    }
+    free(pixels)
+    free(deep)
+}
+
+#[test]
+fn a_painted_picture_descends_to_one_pixel() {
+    pixels := paint(8, 4)
+    deep := image.chain(pixels, 8, 4)
+    assert(deep.len() == image.room(8, 4, 4) as usize)
+    last := deep.len() - 4
+    assert(deep[last + 3] > 0)
+    free(pixels)
+    free(deep)
+}

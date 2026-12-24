@@ -1,0 +1,106 @@
+package xud.load.image
+
+import xud.load.fs as files
+import xud.load.stb_raw
+import xud.vk.error
+
+struct Face {
+    width: u32,
+    height: u32,
+    pixels: []u8,
+}
+
+fn load(path: string) -> Result<Face, error.Error> {
+    bytes := files.read_file(path)?
+    face := stb_from(path, bytes)
+    free(bytes)
+    return face
+}
+
+fn stb_from(path: string, bytes: []u8) -> Result<Face, error.Error> {
+    across: c_int = 0
+    down: c_int = 0
+    found: c_int = 0
+    head := stb_raw.stb.stbi_load_from_memory(
+        bytes.data() as *stb_raw.stb.stbi_uc, bytes.len() as c_int,
+        &across, &down, &found, 4)
+    if Some(first) := head {
+        room := (across as u64) * (down as u64) * (4 as u64)
+        pixels := makes(u8, room as usize)
+        tail := first as *u8
+        for at in 0..room as usize {
+            pixels[at] = *(tail + at as isize)
+        }
+        stb_raw.stb.stbi_image_free(first as rawptr)
+        return Ok(Face { width: across as u32, height: down as u32, pixels: pixels })
+    }
+    return Err(error.Error::Malformed(path))
+}
+
+fn levels(width: u32, height: u32) -> u32 {
+    edge: u32 = if width > height { width } else { height }
+    seen: u32 = 1
+    for edge > 1 {
+        edge = edge / (2 as u32)
+        seen = seen + (1 as u32)
+    }
+    return seen
+}
+
+fn room(width: u32, height: u32, deep: u32) -> u64 {
+    total: u64 = 0
+    across := width
+    down := height
+    for level in 0..deep as usize {
+        total = total + (across as u64) * (down as u64) * (4 as u64)
+        across = if across > 1 { across / (2 as u32) } else { 1 as u32 }
+        down = if down > 1 { down / (2 as u32) } else { 1 as u32 }
+    }
+    return total
+}
+
+fn mean(pixels: []u8, width: u32, height: u32, out: []u8, at: usize, low: u32, tall: u32) {
+    for y in 0..tall as usize {
+        for x in 0..low as usize {
+            for mark in 0..4 {
+                total: u32 = 0
+                seen: u32 = 0
+                for dy in 0..2 {
+                    above := (y * (2 as usize)) + (dy as usize)
+                    if (above as u32) < height {
+                        for dx in 0..2 {
+                            ahead := (x * (2 as usize)) + (dx as usize)
+                            if (ahead as u32) < width {
+                                total = total + (pixels[((above * (width as usize)) + x * (2 as usize) + (dx as usize)) * 4 + (mark as usize)] as u32)
+                                seen = seen + (1 as u32)
+                            }
+                        }
+                    }
+                }
+                where := at + ((y * (low as usize)) + x) * (4 as usize) + (mark as usize)
+                out[where] = if seen > 0 { ((total + (seen / (2 as u32))) / seen) as u8 } else { 0 as u8 }
+            }
+        }
+    }
+}
+
+fn chain(pixels: []u8, width: u32, height: u32) -> []u8 {
+    deep := levels(width, height)
+    out := makes(u8, room(width, height, deep) as usize)
+    first := (width as u64) * (height as u64) * (4 as u64)
+    for at in 0..first as usize {
+        out[at] = pixels[at]
+    }
+    at: usize = first as usize
+    across := width
+    down := height
+    for level in 1..deep as usize {
+        low: u32 = if across > 1 { across / (2 as u32) } else { 1 as u32 }
+        tall: u32 = if down > 1 { down / (2 as u32) } else { 1 as u32 }
+        mean(out[0..at], across, down, out, at, low, tall)
+        at = at + ((low as u64) * (tall as u64) * (4 as u64)) as usize
+        across = low
+        down = tall
+    }
+    return out
+}
