@@ -63,6 +63,9 @@ step "the headless frame"
 mkdir -p out
 duxc run tests/render/case_triangle.dux
 
+step "the shape kit"
+duxc run tests/render/case_shapes.dux
+
 step "the headless wheel"
 duxc run tests/render/case_wheel.dux
 

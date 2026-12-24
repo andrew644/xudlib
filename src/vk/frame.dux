@@ -98,6 +98,8 @@ fn end(born: *device.Device, slot: *Cell, buffer: rawptr, extra: rawptr, before:
     count: u32 = 1
     if extra != 0 as rawptr {
         error.check(born.fns.end_command_buffer(extra), "vkEndCommandBuffer")?
+        buffers[0] = extra
+        buffers[1] = buffer
         count = 2
     }
     stages: [c_uint, 1] = [raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT as c_uint]

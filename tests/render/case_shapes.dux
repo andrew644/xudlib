@@ -1,0 +1,85 @@
+package case_shapes
+
+// The kit through the wheel, headless: a gold cube dead centre, a grid under
+// it, a far cube behind the camera dropped by the cull, and bytes to prove it.
+
+import xud.gfx
+import xud.vk.raw
+import xud.gfx.core
+import xud.gfx.shapes.kit
+import xud.vk.frame
+import xud.math
+import xud.camera
+
+fn byte_at(pixels: []u8, index: usize) -> i64 {
+    return pixels[index] as i64
+}
+
+fn main() {
+    made := gfx.headless(true)
+    renderer := match made {
+        Ok(inner) => inner,
+        Err(why) => panic("the renderer stayed asleep"),
+    }
+    picture := gfx.frame(&renderer, 64, 64)
+    scene := match picture {
+        Ok(one) => one,
+        Err(why) => panic("no frame to draw into"),
+    }
+    built := kit.make_kit(renderer.inner, raw.vk.VK_FORMAT_B8G8R8A8_UNORM)
+    shapes := match built {
+        Ok(kit_home) => kit_home,
+        Err(why) => panic("no kit"),
+    }
+    cam := camera.orbit(math.vec3(0.0, 1.0, 0.0), 6.0)
+    cam.fit(64.0, 64.0)
+    wheel := frame.spin(&renderer.inner.device)
+    spun := match wheel {
+        Ok(turns) => turns,
+        Err(why) => panic("no wheel"),
+    }
+    slot := frame.hand(&spun)
+    opened := frame.begin(&renderer.inner.device, slot)
+    pair := match opened {
+        Ok(both) => both,
+        Err(why) => panic("the slot never opened"),
+    }
+    kit.open_frame(&shapes, frame.lane(slot) as usize)
+    night := math.Color { r: 0.055, g: 0.09, b: 0.13, a: 1.0 }
+    core.open_scene(renderer.inner, scene.target.image.handle, scene.target.view, scene.target.depth.handle, scene.target.depth_view, 64, 64, pair.0, night)
+    kit.cube(renderer.inner, &shapes, frame.lane(slot) as usize, math.vec3(0.0, 1.0, 0.0), 2.0, 2.0, 2.0, math.GOLD)
+    kit.cube(renderer.inner, &shapes, frame.lane(slot) as usize, math.vec3(0.0, 1.0, 400.0), 200.0, 200.0, 200.0, math.CRIMSON)
+    kit.grid(renderer.inner, &shapes, frame.lane(slot) as usize, 100.0, 10.0, math.SILVER)
+    kit.upload(renderer.inner, &shapes, frame.lane(slot) as usize, pair.1)
+    kit.paint(renderer.inner, &shapes, frame.lane(slot) as usize, pair.0, cam.view_proj, &cam.frustum)
+    core.close_scene(renderer.inner, scene.target.image.handle, 64, 64, pair.0, false)
+    closed := frame.end(&renderer.inner.device, slot, pair.0, pair.1, None)
+    match closed {
+        Ok(_) => {},
+        Err(why) => panic("the round would not close"),
+    }
+    frame.turn(&spun)
+    taken := gfx.pixels(&renderer, &scene)
+    shot := match taken {
+        Ok(bits) => bits,
+        Err(why) => panic("the frame could not be read back"),
+    }
+    middle := ((32 * 64 + 32) * 4) as usize
+    assert(byte_at(shot, middle) > 200)
+    assert(byte_at(shot, middle + 1) > 140)
+    assert(byte_at(shot, middle + 2) < 90)
+    corner := 0
+    assert(byte_at(shot, corner) < 40)
+    assert(byte_at(shot, corner + 2) > 20)
+    assert(byte_at(shot, corner + 2) < 60)
+    assert(byte_at(shot, corner + 3) > 200)
+    saved := gfx.save_png(&scene, "out/shapes.png", shot)
+    assert(saved)
+    assert(gfx.validation_messages(&renderer) == 0)
+    free(shot)
+    frame.sleep(&renderer.inner.device, &spun)
+    kit.put_kit(renderer.inner, &shapes)
+    gfx.destroy_frame(&renderer, &scene)
+    gfx.destroy(&renderer)
+    println("case_shapes: cube=gold corner=night culled=1")
+}
