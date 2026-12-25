@@ -81,8 +81,8 @@ fn main() {
     }
     tone := bake_tone(&mind, &stage)
 
-    sheet := match faces.open(slot, raw.vk.VK_FORMAT_B10G11R11_UFLOAT_PACK32 as u32,
-        raw.vk.VK_FORMAT_D32_SFLOAT as u32, raw.vk.VK_SAMPLE_COUNT_1_BIT as u32) {
+    sheet := match faces.open(slot, raw.vk.VK_FORMAT_B8G8R8A8_UNORM as u32,
+        raw.vk.VK_FORMAT_UNDEFINED as u32, raw.vk.VK_SAMPLE_COUNT_1_BIT as u32) {
         Ok(built) => built,
         Err(why) => panic("the letters would not open"),
     }
@@ -108,18 +108,20 @@ fn main() {
         Err(why) => panic("no command buffer"),
     }
     night := math.Color { r: 0.02, g: 0.03, b: 0.05, a: 1.0 }
-    faces.begin(sheet, WIDE as f32, TALL as f32)
-    faces.draw(sheet, plain, 6.0, 6.0, "HI 42", math.SILVER)
-    faces.draw(sheet, face, 6.0, 40.0, "Hello", math.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 })
-    faces.upload(sheet, worker)
     scene.begin_main(slot, &stage, worker, night)
-    faces.paint(sheet, worker)
     scene.end_main(slot, &stage, worker)
     grade := makes(f32, 4)
     grade[0] = 0.85
     grade[1] = 0.0
     grade[2] = 0.0
     post.run(slot, &stage, &chain, worker, &tone, (*slot_shown).image.handle, (*slot_shown).view, grade, false)
+    faces.begin(sheet, WIDE as f32, TALL as f32)
+    faces.draw(sheet, plain, 6.0, 6.0, "HI 42", math.SILVER)
+    faces.draw(sheet, face, 6.0, 40.0, "Hello", math.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 })
+    faces.upload(sheet, worker)
+    scene.begin_overlay(slot, &stage, worker, (*slot_shown).image.handle, (*slot_shown).view)
+    faces.paint(sheet, worker)
+    scene.end_overlay(slot, &stage, worker, (*slot_shown).image.handle, false)
     match cmd.finish(&slot.device, &bench) {
         Ok(_) => {},
         Err(why) => panic("the frame would not finish"),

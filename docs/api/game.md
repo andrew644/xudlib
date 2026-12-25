@@ -106,8 +106,15 @@ A stale-swapchain `OUT_OF_DATE`/`SUBOPTIMAL` here skips the frame quietly; the n
 `begin_frame` remakes. Settles the input states and updates the frame clock as it goes, so
 `frame_time` reads this interval on the next lap.
 
+## The overlay line
+
+Since M8 the loop hangs its own stat line: two lines of the plain face at the top-left —
+`NN FPS` and the window extent — batched by `xud/text`, uploaded on the spare, and painted
+after the shapes. A game draws its own words between `begin_frame` and `end_frame` with
+`overlay.text` or `xud/text` directly.
+
 ## Not yet
 
-The overlay (§11) will hang its stat line on this loop, `g.clear(color)` will name the clear
-tone, and `g.pick(px, py)` will arrive with the first gesture that needs it. The window is
-fixed at start for M4; `g.set_title`, sizing policy, and icon data are M5 door polish.
+`g.clear(color)` will name the clear tone, and `g.pick(px, py)` will arrive with the first
+gesture that needs it. The window is fixed at start for M4; `g.set_title`, sizing policy,
+and icon data are M5 door polish.
