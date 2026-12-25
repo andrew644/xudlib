@@ -1,7 +1,9 @@
 package xud.load.gltf
 
+import xud.load.anim
 import xud.load.fs as files
 import xud.load.gltf_raw
+import xud.math
 import xud.vk.error
 import std.c
 
@@ -114,6 +116,12 @@ fn one(doc: *Doc, mesh: u64, prim: u64) -> Option<*gltf_raw.gl.cgltf_primitive> 
         }
     }
     return None
+}
+
+fn sixteen(where: *gltf_raw.gl.cgltf_accessor, at: u64) -> [f32, 16] {
+    room: [f32, 16] = [0.0 # 16]
+    gltf_raw.gl.cgltf_accessor_read_float(Some(where), at as gltf_raw.gl.cgltf_size, &room[0], 16 as gltf_raw.gl.cgltf_size)
+    return room
 }
 
 fn floats(where: *gltf_raw.gl.cgltf_accessor, at: u64, want: usize) -> [f32, 4] {
@@ -411,3 +419,257 @@ fn image(doc: *Doc, at: u64) -> Result<[]u8, error.Error> {
     }
     return Err(error.Error::NotFound((*doc).path))
 }
+
+// ——— the skeleton and its clips (M7, §9.2) ——————————————————————————————
+
+struct Skin {
+    joints: []i64,
+    ibms: []f32,
+}
+
+struct Clip {
+    tracks: []anim.Track,
+}
+
+fn skins(doc: *Doc) -> u64 {
+    if Some(held) := (*doc).held {
+        return (*held).skins_count as u64
+    }
+    return 0
+}
+
+fn animations(doc: *Doc) -> u64 {
+    if Some(held) := (*doc).held {
+        return (*held).animations_count as u64
+    }
+    return 0
+}
+
+fn mark_sampler(doc: *Doc, leaf: *gltf_raw.gl.cgltf_animation, needle: Option<*gltf_raw.gl.cgltf_animation_sampler>) -> i64 {
+    if Some(wanted) := needle {
+        if Some(rows) := (*leaf).samplers {
+            at: u64 = 0
+            for at < (*leaf).samplers_count as u64 {
+                if (rows + at as isize) == wanted {
+                    return at as i64
+                }
+                at = at + (1 as u64)
+            }
+        }
+    }
+    return -1
+}
+
+// A skin's joints, named by the nodes they hang from, and the inverse bind
+// matrix each joint wore at rest. A document that gave no matrices left every
+// joint at rest identity — the bind pose is the mesh's own space.
+fn skin(doc: *Doc, at: u64) -> Result<Skin, error.Error> {
+    if Some(held) := (*doc).held {
+        if at < (*held).skins_count as u64 {
+            if Some(rows) := (*held).skins {
+                leaf := rows + at as isize
+                count := (*leaf).joints_count as usize
+                joints := makes(i64, count)
+                if Some(list) := (*leaf).joints {
+                    for seen in 0..count {
+                        joints[seen] = mark_node(doc, *(list + seen as isize))
+                    }
+                }
+                ibms := makes(f32, count * 16)
+                if Some(worn) := (*leaf).inverse_bind_matrices {
+                    for seen in 0..count {
+                        words := sixteen(worn, seen as u64)
+                        for word in 0..16 {
+                            ibms[seen * 16 + word] = words[word]
+                        }
+                    }
+                } else {
+                    for seen in 0..count {
+                        ibms[seen * 16] = 1.0
+                        ibms[seen * 16 + 5] = 1.0
+                        ibms[seen * 16 + 10] = 1.0
+                        ibms[seen * 16 + 15] = 1.0
+                    }
+                }
+                return Ok(Skin { joints: joints, ibms: ibms })
+            }
+        }
+    }
+    return Err(error.Error::NotFound((*doc).path))
+}
+
+fn drop_skin(worn: *Skin) {
+    free((*worn).joints)
+    free((*worn).ibms)
+}
+
+fn mark_path(seen: c_uint) -> anim.Path {
+    if seen == gltf_raw.gl.cgltf_animation_path_type_translation {
+        return anim.Path::Shifted
+    }
+    if seen == gltf_raw.gl.cgltf_animation_path_type_rotation {
+        return anim.Path::Turned
+    }
+    if seen == gltf_raw.gl.cgltf_animation_path_type_scale {
+        return anim.Path::Sized
+    }
+    return anim.Path::Weighted
+}
+
+fn mark_way(seen: c_uint) -> anim.Way {
+    if seen == gltf_raw.gl.cgltf_interpolation_type_step {
+        return anim.Way::Stepped
+    }
+    if seen == gltf_raw.gl.cgltf_interpolation_type_cubic_spline {
+        return anim.Way::Cubic
+    }
+    return anim.Way::Linear
+}
+
+// One animation of the document, walked into owned arrays: every channel
+// became a track, and every track carries its sampler's times and values.
+// A cubic sampler's output holds three groups per key — the evaluator in
+// xud/load/anim knows that shape.
+fn clip(doc: *Doc, at: u64) -> Result<Clip, error.Error> {
+    if Some(held) := (*doc).held {
+        if at < (*held).animations_count as u64 {
+            if Some(rows) := (*held).animations {
+                leaf := rows + at as isize
+                tracks := makes(anim.Track, (*leaf).channels_count as usize)
+                if Some(list) := (*leaf).channels {
+                    for seen in 0..(*leaf).channels_count as usize {
+                        row := list + seen as isize
+                        made := anim.Track {
+                            node: mark_node(doc, (*row).target_node),
+                            path: mark_path((*row).target_path as c_uint),
+                            way: anim.Way::Linear,
+                            times: makes(f32, 0),
+                            values: makes(f32, 0),
+                        }
+                        if Some(where) := (*row).sampler {
+                            made.way = mark_way((*where).interpolation as c_uint)
+                            if Some(keys) := (*where).input {
+                                if Some(values) := (*where).output {
+                                    count := (*keys).count as usize
+                                    parts := ((*values).stride as usize) / 4
+                                    spare_times := made.times
+                                    spare_values := made.values
+                                    made.times = makes(f32, count)
+                                    for key in 0..count {
+                                        made.times[key] = floats(keys, key as u64, 1)[0]
+                                    }
+                                    made.values = makes(f32, (*values).count as usize * parts)
+                                    for word in 0..(*values).count as usize {
+                                        seen_words := floats(values, word as u64, parts)
+                                        for part in 0..parts {
+                                            made.values[word * parts + part] = seen_words[part]
+                                        }
+                                    }
+                                    free(spare_times)
+                                    free(spare_values)
+                                }
+                            }
+                        }
+                        tracks[seen] = made
+                    }
+                }
+                return Ok(Clip { tracks: tracks })
+            }
+        }
+    }
+    return Err(error.Error::NotFound((*doc).path))
+}
+
+fn drop_clip(made: *Clip) {
+    for at in 0..(*made).tracks.len() {
+        free((*made).tracks[at].times)
+        free((*made).tracks[at].values)
+    }
+    free((*made).tracks)
+}
+
+// A node as the clip evaluator wants it: the TRS the author left (identity
+// under a matrix node, whose world the loader already reads elsewhere) and
+// its parent's number.
+fn standing(doc: *Doc, at: u64) -> Result<anim.Pose, error.Error> {
+    if Some(held) := (*doc).held {
+        if at < (*held).nodes_count as u64 {
+            if Some(rows) := (*held).nodes {
+                leaf := rows + at as isize
+                return Ok(anim.Pose {
+                    place: math.vec3((*leaf).translation[0], (*leaf).translation[1], (*leaf).translation[2]),
+                    turn: math.Quat { x: (*leaf).rotation[0], y: (*leaf).rotation[1], z: (*leaf).rotation[2], w: (*leaf).rotation[3] },
+                    size: math.vec3((*leaf).scale[0], (*leaf).scale[1], (*leaf).scale[2]),
+                    above: mark_node(doc, (*leaf).parent),
+                })
+            }
+        }
+    }
+    return Err(error.Error::NotFound((*doc).path))
+}
+
+// The vertices' skinning attributes: four joint numbers and four weights.
+// A primitive with no JOINTS_0 is not skinned and this is never asked.
+fn skin_rows(doc: *Doc, mesh: u64, prim: u64) -> Result<([]u8, []f32), error.Error> {
+    if Some(face) := one(doc, mesh, prim) {
+        if Some(bones) := gltf_raw.gl.cgltf_find_accessor(face, gltf_raw.gl.cgltf_attribute_type_joints, 0) {
+            if Some(weight) := gltf_raw.gl.cgltf_find_accessor(face, gltf_raw.gl.cgltf_attribute_type_weights, 0) {
+                rows := (*bones).count
+                held_joints := makes(u8, rows as usize * 4)
+                held_weights := makes(f32, rows as usize * 4)
+                for at in 0..rows as usize {
+                    four := floats(bones, at as u64, 4)
+                    bent := floats(weight, at as u64, 4)
+                    for part in 0..4 {
+                        held_joints[at * 4 + part] = four[part] as u8
+                        held_weights[at * 4 + part] = bent[part]
+                    }
+                }
+                return Ok((held_joints, held_weights))
+            }
+        }
+        return Err(error.Error::Malformed((*doc).path))
+    }
+    return Err(error.Error::NotFound((*doc).path))
+}
+
+fn skinned(doc: *Doc, mesh: u64, prim: u64) -> bool {
+    if Some(face) := one(doc, mesh, prim) {
+        if Some(seen) := gltf_raw.gl.cgltf_find_accessor(face, gltf_raw.gl.cgltf_attribute_type_joints, 0) {
+            return true
+        }
+    }
+    return false
+}
+
+// The node a primitive's mesh hangs from does not answer here — the cache
+// walks nodes and their meshes — but the skin a node wears does: a node with
+// a skin number on it drew its mesh bound to that skeleton.
+fn node_skin(doc: *Doc, at: u64) -> i64 {
+    if Some(held) := (*doc).held {
+        if at < (*held).nodes_count as u64 {
+            if Some(rows) := (*held).nodes {
+                return mark_skin(doc, (*(rows + at as isize)).skin)
+            }
+        }
+    }
+    return -1
+}
+
+fn mark_skin(doc: *Doc, seen: Option<*gltf_raw.gl.cgltf_skin>) -> i64 {
+    if Some(needle) := seen {
+        if Some(held) := (*doc).held {
+            if Some(rows) := (*held).skins {
+                at: u64 = 0
+                for at < (*held).skins_count as u64 {
+                    if (rows + at as isize) == needle {
+                        return at as i64
+                    }
+                    at = at + (1 as u64)
+                }
+            }
+        }
+    }
+    return -1
+}
+

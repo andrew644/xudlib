@@ -1,5 +1,6 @@
 package gltf_test
 
+import xud.load.anim
 import xud.load.gltf
 import xud.load.fs as files
 import xud.load.image
@@ -325,6 +326,181 @@ fn a_material_and_a_picture_arrive_with_the_mesh() {
         }
         lost := gltf.material(&doc, 9)
         assert(match lost { Ok(look) => false, Err(why) => true })
+        gltf.close(&doc)
+    }
+    free(text)
+}
+
+fn single(out: []u8, at: usize, value: f32) {
+    head := out.data() as *f32
+    *(head + ((at / 4) as isize)) = value
+}
+
+fn word4(out: []u8, at: usize, x: f32, y: f32, z: f32, w: f32) {
+    single(out, at, x)
+    single(out, at + 4, y)
+    single(out, at + 8, z)
+    single(out, at + 12, w)
+}
+
+fn mat4_at(out: []u8, at: usize, tilt: f32) {
+    word4(out, at, 1.0, 0.0, 0.0, 0.0)
+    word4(out, at + 16, 0.0, 1.0, 0.0, 0.0)
+    word4(out, at + 32, 0.0, 0.0, 1.0, 0.0)
+    word4(out, at + 48, 0.0, tilt, 0.0, 1.0)
+}
+
+fn skin_bytes() -> []u8 {
+    raw := makes(u8, 364)
+    mat4_at(raw, 0, 0.0)
+    mat4_at(raw, 64, 1.0)
+    three(raw, 128, 0.0, 0.0, 0.0)
+    three(raw, 140, 1.0, 0.0, 0.0)
+    three(raw, 152, 0.0, 1.0, 0.0)
+    single(raw, 164, 0.5)
+    single(raw, 168, 1.5)
+    three(raw, 172, 7.0, 8.0, 9.0)
+    three(raw, 184, 10.0, 11.0, 12.0)
+    short(raw, 196, 0)
+    short(raw, 198, 1)
+    short(raw, 200, 0)
+    short(raw, 202, 0)
+    short(raw, 204, 1)
+    short(raw, 206, 1)
+    short(raw, 208, 1)
+    short(raw, 210, 1)
+    short(raw, 212, 0)
+    short(raw, 214, 0)
+    short(raw, 216, 0)
+    short(raw, 218, 0)
+    word4(raw, 220, 0.25, 0.75, 0.0, 0.0)
+    word4(raw, 236, 0.0, 1.0, 0.0, 0.0)
+    word4(raw, 252, 1.0, 0.0, 0.0, 0.0)
+    word4(raw, 268, 0.0, 0.0, 0.0, 0.0)
+    word4(raw, 284, 0.0, 0.0, 0.0, 1.0)
+    word4(raw, 300, 0.0, 0.0, 0.0, 0.0)
+    word4(raw, 316, 0.0, 0.0, 0.0, 0.0)
+    word4(raw, 332, 0.0, 0.0, 0.0, 1.0)
+    word4(raw, 348, 0.0, 0.0, 0.0, 0.0)
+    return raw
+}
+
+fn skin_text() -> strings.Buffer {
+    book := strings.Buffer.new()
+    book.push("{\n  \"asset\": {\"version\": \"2.0\"}, \"scene\": 0,\n")
+    book.push("  \"scenes\": [{\"nodes\": [0]}],\n")
+    book.push("  \"nodes\": [{\"mesh\": 0, \"children\": [1], \"skin\": 0, \"translation\": [1.0, 2.0, 3.0]},\n")
+    book.push("             {\"translation\": [0.0, 5.0, 0.0]}],\n")
+    book.push("  \"meshes\": [{\"primitives\": [{\"attributes\": {\"POSITION\": 0, \"JOINTS_0\": 3, \"WEIGHTS_0\": 4}}]}],\n")
+    book.push("  \"skins\": [{\"joints\": [0, 1], \"inverseBindMatrices\": 1}, {\"joints\": [1]}],\n")
+    book.push("  \"animations\": [{\"samplers\": [\n")
+    book.push("      {\"input\": 2, \"output\": 5, \"interpolation\": \"STEP\"},\n")
+    book.push("      {\"input\": 2, \"output\": 6, \"interpolation\": \"CUBICSPLINE\"}],\n")
+    book.push("    \"channels\": [\n")
+    book.push("      {\"sampler\": 0, \"target\": {\"node\": 1, \"path\": \"translation\"}},\n")
+    book.push("      {\"sampler\": 1, \"target\": {\"node\": 1, \"path\": \"rotation\"}}]}],\n")
+    book.push("  \"buffers\": [{\"uri\": \"gltf_skin.bin\", \"byteLength\": 364}],\n")
+    book.push("  \"bufferViews\": [\n")
+    book.push("    {\"buffer\": 0, \"byteOffset\": 0, \"byteLength\": 128},\n")
+    book.push("    {\"buffer\": 0, \"byteOffset\": 128, \"byteLength\": 36},\n")
+    book.push("    {\"buffer\": 0, \"byteOffset\": 164, \"byteLength\": 8},\n")
+    book.push("    {\"buffer\": 0, \"byteOffset\": 172, \"byteLength\": 24},\n")
+    book.push("    {\"buffer\": 0, \"byteOffset\": 196, \"byteLength\": 24},\n")
+    book.push("    {\"buffer\": 0, \"byteOffset\": 220, \"byteLength\": 48},\n")
+    book.push("    {\"buffer\": 0, \"byteOffset\": 268, \"byteLength\": 96}\n  ],\n")
+    book.push("  \"accessors\": [\n")
+    book.push("    {\"bufferView\": 1, \"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\"},\n")
+    book.push("    {\"bufferView\": 0, \"componentType\": 5126, \"count\": 2, \"type\": \"MAT4\"},\n")
+    book.push("    {\"bufferView\": 2, \"componentType\": 5126, \"count\": 2, \"type\": \"SCALAR\"},\n")
+    book.push("    {\"bufferView\": 4, \"componentType\": 5123, \"count\": 3, \"type\": \"VEC4\"},\n")
+    book.push("    {\"bufferView\": 5, \"componentType\": 5126, \"count\": 3, \"type\": \"VEC4\"},\n")
+    book.push("    {\"bufferView\": 3, \"componentType\": 5126, \"count\": 2, \"type\": \"VEC3\"},\n")
+    book.push("    {\"bufferView\": 6, \"componentType\": 5126, \"count\": 6, \"type\": \"VEC4\"}\n  ]\n}\n")
+    return book
+}
+
+#[test]
+fn a_skin_and_its_clips_come_up_from_the_page() {
+    raw := skin_bytes()
+    assert(files.write_file("out/gltf_skin.bin", raw))
+    free(raw)
+    book := skin_text()
+    assert(files.write_file("out/gltf_skin.gltf", book.bytes()))
+    book.destroy()
+    text := read_out("out/gltf_skin.gltf")
+    face := gltf.open("out/gltf_skin.gltf", text)
+    assert(match face { Ok(doc) => true, Err(why) => false })
+    if Ok(doc) := face {
+        assert(gltf.skins(&doc) == 2)
+        assert(gltf.animations(&doc) == 1)
+        assert(gltf.node_skin(&doc, 0) == 0)
+        assert(gltf.node_skin(&doc, 1) == -1)
+        assert(gltf.skinned(&doc, 0, 0))
+        worn := gltf.skin(&doc, 0)
+        assert(match worn { Ok(skin) => true, Err(why) => false })
+        if Ok(skin) := worn {
+            assert(skin.joints.len() == 2)
+            assert(skin.joints[0] == 0)
+            assert(skin.joints[1] == 1)
+            assert(skin.ibms[13] == 0.0)
+            assert(skin.ibms[29] == 1.0)
+            gltf.drop_skin(&skin)
+        }
+        bare := gltf.skin(&doc, 1)
+        assert(match bare { Ok(skin) => true, Err(why) => false })
+        if Ok(skin) := bare {
+            assert(skin.joints.len() == 1)
+            assert(skin.ibms[0] == 1.0)
+            assert(skin.ibms[5] == 1.0)
+            assert(skin.ibms[15] == 1.0)
+            gltf.drop_skin(&skin)
+        }
+        stood := gltf.standing(&doc, 0)
+        assert(match stood { Ok(leaf) => true, Err(why) => false })
+        if Ok(leaf) := stood {
+            assert(leaf.place.x == 1.0 && leaf.place.y == 2.0 && leaf.place.z == 3.0)
+            assert(leaf.turn.w == 1.0)
+            assert(leaf.size.x == 1.0)
+            assert(leaf.above == -1)
+        }
+        child := gltf.standing(&doc, 1)
+        assert(match child { Ok(leaf) => true, Err(why) => false })
+        if Ok(leaf) := child {
+            assert(leaf.place.y == 5.0)
+            assert(leaf.above == 0)
+        }
+        moved := gltf.clip(&doc, 0)
+        assert(match moved { Ok(made) => true, Err(why) => false })
+        if Ok(made) := moved {
+            assert(made.tracks.len() == 2)
+            assert(made.tracks[0].node == 1)
+            assert(made.tracks[0].path == anim.Path::Shifted)
+            assert(made.tracks[0].way == anim.Way::Stepped)
+            assert(made.tracks[0].times.len() == 2)
+            assert(made.tracks[0].times[1] == 1.5)
+            assert(made.tracks[0].values.len() == 6)
+            assert(made.tracks[0].values[0] == 7.0)
+            assert(made.tracks[0].values[5] == 12.0)
+            assert(made.tracks[1].path == anim.Path::Turned)
+            assert(made.tracks[1].way == anim.Way::Cubic)
+            assert(made.tracks[1].values.len() == 24)
+            assert(made.tracks[1].values[7] == 1.0)
+            gltf.drop_clip(&made)
+        }
+        pairs := gltf.skin_rows(&doc, 0, 0)
+        assert(match pairs { Ok(rows) => true, Err(why) => false })
+        if Ok(rows) := pairs {
+            assert(rows.0[1] == 1)
+            assert(rows.1[0] == 0.25)
+            assert(rows.1[1] == 0.75)
+            assert(rows.0[4] == 1)
+            assert(rows.1[5] == 1.0)
+            assert(rows.1[8] == 1.0)
+            free(rows.0)
+            free(rows.1)
+        }
+        lost := gltf.clip(&doc, 7)
+        assert(match lost { Ok(made) => false, Err(why) => true })
         gltf.close(&doc)
     }
     free(text)
