@@ -104,12 +104,13 @@ duxc build examples/hello_window.dux -o out/hello_window
 duxc build examples/models_lighting.dux -o out/models_lighting
 duxc build examples/hello_model.dux -o out/hello_model
 duxc build examples/hello_textured_model.dux -o out/hello_textured_model
+duxc build examples/hello_animated_model.dux -o out/hello_animated_model
 
 step "the lighting example runs"
 XUD_HIDDEN=1 XUD_FRAMES=8 ./out/models_lighting
 
 step "the model examples run"
-for made in hello_model hello_textured_model; do
+for made in hello_model hello_textured_model hello_animated_model; do
     XUD_HIDDEN=1 XUD_FRAMES=8 ./out/$made > out/$made.log 2>&1 || { cat out/$made.log; exit 1; }
     grep -q "leaked" out/$made.log && { echo "$made leaked"; cat out/$made.log; exit 1; }
     grep -qi "validation" out/$made.log && { echo "$made drew complaints"; cat out/$made.log; exit 1; }
