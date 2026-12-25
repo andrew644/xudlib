@@ -5,10 +5,12 @@
 // what the shader samples.
 //
 // What a loaded model carries is what the file said: the vertices in the
-// author's world (M6 has rigid nodes, no skinning, no scene transform tree
-// yet — §10.1), the material from the document's `pbrMetallicRoughness` with
-// alpha mode and the unlit flag, and the base colour's picture in the rig's
-// table, with its mip chain built at upload (§8.9).
+// author's world (rigid nodes) or the author's bind space (skinned ones,
+// bent by the bones each frame uploads — §10.2), the material from the
+// document's `pbrMetallicRoughness` with alpha mode and the unlit flag, and
+// the base colour's picture in the rig's table, with its mip chain built at
+// upload (§8.9). `model.clips`, `model.play` and `model.animate` are the
+// game's hand on the file's animations.
 package xud.model
 
 import xud.vk.error
@@ -73,8 +75,37 @@ fn draw(carried: *kit.Kit5, turn: usize, at: MeshHandle) {
     for piece in 0..rows.len() {
         held := &rows[piece].held
         tone := kit.toned(rig, &rows[piece].look)
-        kit.draw_lit(gfx, carried, turn, held, tone, rows[piece].box)
+        kit.draw_lit(gfx, carried, turn, held, tone, rows[piece].box, rows[piece].bone, rows[piece].bones)
     }
+}
+
+// How many animations the model's file left behind.
+fn clips(at: MeshHandle) -> usize {
+    if !standing() {
+        return 0
+    }
+    return cache.clips(hold[2] as *cache.Cache, at)
+}
+
+// Pose the model at one moment of one clip, in seconds from the clip's
+// start. The sampled bones go into the CPU copy the next `model.draw`
+// uploads, so play before you draw (§10.2). A model with no skeletons and
+// a file with no channels both answer with an error only when the clip
+// number is not there.
+fn play(at: MeshHandle, clip: usize, seconds: f32) -> Result<(), error.Error> {
+    if !standing() {
+        return Err(error.Error::Internal("no rig to play on"))
+    }
+    return cache.play(hold[2] as *cache.Cache, at, clip, seconds)
+}
+
+// Walk the clip that is already playing forward by this many seconds,
+// wrapping at its end. This is the `hero.animate(dt)` of §4a.
+fn animate(at: MeshHandle, delta: f32) -> Result<(), error.Error> {
+    if !standing() {
+        return Err(error.Error::Internal("no rig to play on"))
+    }
+    return cache.step(hold[2] as *cache.Cache, at, delta)
 }
 
 // The material the game wants instead of the one the file named, across every

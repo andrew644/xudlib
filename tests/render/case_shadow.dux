@@ -61,7 +61,7 @@ fn tone_pipe(mind: *pipeline.Builder, stage: *scene.Scene) -> pipeline.Rite {
         samples: raw.vk.VK_SAMPLE_COUNT_1_BIT as u32,
         colours: shown, depth: raw.vk.VK_FORMAT_UNDEFINED as u32,
         test: false, write: false, biased: false, blend: false, back_cull: false,
-        lines: false, push: 16, sets: sets,
+        lines: false, skinned: false, push: 16, sets: sets,
     }
     made := match pipeline.bake(mind, &wish) {
         Ok(rite) => rite,
@@ -118,6 +118,8 @@ fn shot_of(slot: *core.Gfx, stage: *scene.Scene, spun: *kit.Kit5, mind: *pipelin
     row[49] = 60.0
     row[50] = (SIDE as f32)
     row[51] = (SIDE as f32)
+    row[52] = 0.1
+    row[53] = 100.0
     rig := light.packed()
     boxes := makes(f32, scene.bounds_words())
     marks := makes(scene.Push, 3)
@@ -140,7 +142,7 @@ fn shot_of(slot: *core.Gfx, stage: *scene.Scene, spun: *kit.Kit5, mind: *pipelin
     night := math.Color { r: 0.05, g: 0.07, b: 0.09, a: 1.0 }
     scene.begin_main(slot, stage, worker, night)
     wide := math.Frustum.open_all()
-    kit.paint_lit(slot, spun, 0, worker, view_proj, 0.1, 100.0, &wide)
+    kit.paint_lit(slot, spun, 0, worker, view_proj, &wide)
     scene.end_main(slot, stage, worker)
     scene.begin_tone(slot, stage, worker, (*target).image.handle, (*target).view)
     flat := tone_pipe(mind, stage)

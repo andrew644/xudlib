@@ -1,6 +1,6 @@
 # `xud/model` — the asset cache's face
 
-**Door 1's assets as of M6.** A model is a path. `model.load("assets/hero.glb")` reads the file,
+**Door 1's assets as of M7.** A model is a path. `model.load("assets/hero.glb")` reads the file,
 decodes it, uploads it and hands back a `MeshHandle`; asking for the same path again asks for
 nothing. The cache behind this module owns what it created and frees it at `model.unbind`, newest
 first, so a material that sampled a texture is finished with it before the texture goes (§9.3).
@@ -126,15 +126,53 @@ fn bound(at: MeshHandle) -> math.AABB
 The box around the whole model, in the world the author left it in. Useful for a minimap, a
 selection test, or a debug box; the per-piece boxes the cull reads stay inside the cache.
 
+## Animation
+
+A file's `animations` arrive with the model: each clip is a list of channels, each channel a
+keyframe track over one node — `STEP`, `LINEAR` or `CUBICSPLINE`, positions lerp, rotations
+slerp, cubics walk the glTF Hermite. Sampling is the CPU's work (§10.2): the sampled bones
+land in a buffer the vertex stage reads, and the vertices bend on the card.
+
+### `clips`
+
+```dux
+fn clips(at: MeshHandle) -> usize
+```
+
+How many animations the model's file left behind. Zero is a normal answer for a static prop.
+
+### `play`
+
+```dux
+fn play(at: MeshHandle, clip: usize, seconds: f32) -> Result<(), error.Error>
+```
+
+Pose the model at one moment of one clip, seconds from the clip's start — call it before
+`model.draw` and the frame's bones are the ones the shader reads. A clip number the file does
+not have answers `Malformed`. Playing costs one sampler walk of the channels whose node moves;
+nothing on the card is touched until the next draw uploads the bone buffer.
+
+### `animate`
+
+```dux
+fn animate(at: MeshHandle, delta: f32) -> Result<(), error.Error>
+```
+
+The `hero.animate(dt)` of §4a: walks the clip already playing (the last one `play` named, or
+clip 0) forward by `delta` seconds, wrapping at the clip's end. A model with no clips answers
+without cost; the pose it had stands until one plays.
+
 ## What arrives from the file
 
 | glTF | what the game gets |
 |---|---|
-| `POSITION`, `NORMAL`, `TEXCOORD_0`, `indices` | the §8.10 vertex: position, normal, uv, padded to 32 bytes; indices resolved at upload because the batch is a triangle soup |
-| `nodes[].translation/rotation/scale/matrix` | baked into the vertices by the node the mesh hangs from, via `cgltf_node_transform_world` |
+| `POSITION`, `NORMAL`, `TEXCOORD_0`, `indices` | the §8.10 vertex: position, normal, uv, joint indices and weights, 56 bytes interleaved; indices resolved at upload because the batch is a triangle soup |
+| `nodes[].translation/rotation/scale/matrix` | baked into the vertices by the node the mesh hangs from, via `cgltf_node_transform_world`; a skinned piece stays in bind space — its node is the skeleton's, and the bones carry the world |
 | `pbrMetallicRoughness` (factors and `baseColorTexture`) | `material.pbr` with `looked(path)`; the base colour multiplies the picture, as the spec says |
 | `emissiveFactor`, `doubleSided`, `unlit`, `alphaMode`, `alphaCutoff` | emissive with a glow of 1, the pipeline's cull choice, the unlit variant, `cut(Mask/Blend, cutoff)` |
 | `images[].uri`, GLB image chunks | a slot in the rig's texture table (§8.9), sRGB, mip chain built at upload, keyed by its path or by `<document>#<n>` when it came inside the file |
+| `skins[]` | joint nodes and inverse bind matrices; the bind-pose bones upload with the model, so an un-animated skeleton still stands where the author posed it |
+| `animations[].samplers/channels` | the clip list `clips`, `play` and `animate` walk |
 
 ## Seeing it run
 
@@ -150,9 +188,10 @@ itself, not kept as opaque blobs in it.
 
 ## Not yet
 
-Skinning and morph targets are M7, and the scene transform tree (§10.1) that would let a game
-move a loaded model after it is uploaded arrives with it — today a node's world transform is
-baked into the vertices at load, so a model sits where its author left it. Metallic-roughness,
+Morph targets are still M7 work waiting behind the samplers, and the scene transform tree
+(§10.1) that would let a game move a loaded *rigid* model after it is uploaded — today a
+rigid node's world transform is baked into the vertices at load, so a model sits where its
+author left it (a skinned one moves through its bones). Metallic-roughness,
 occlusion and normal *textures* are read out of the document and reported by the loader but only
 the base colour is sampled yet; so are lights and sound. `model.load` of a `.glb` whose chunked
 images need a KTX2 transcoder is refused until that codec is vendored (§9.1).

@@ -278,7 +278,7 @@ fn at_slot(kit: *Kit, turn: usize) -> *Slot {
 // uvs so the PBR fragment can light them, each draw carries a material, and
 // the kit can record the depth-only passes the shadow cascades want.
 
-const LIT_BYTES: u64 = 32
+const LIT_BYTES: u64 = 56
 const LIT_PUSH: u32 = 128
 
 struct Look {
@@ -295,6 +295,8 @@ struct Draw5 {
     look: Look,
     box: math.AABB,
     held: Option<*mesh.Mesh>,
+    bone: i64,
+    bones: []f32,
 }
 
 struct Slot5 {
@@ -311,6 +313,7 @@ struct Slot5 {
 struct Kit5 {
     mind: pipeline.Builder,
     pbr: pipeline.Rite,
+    pbr_skin: pipeline.Rite,
     ruled: pipeline.Rite,
     shade: pipeline.Rite,
     shaded: pipeline.Rite,
@@ -356,10 +359,12 @@ private fn open_slot5(born: *device.Device, capacity: u64, room: usize) -> Resul
 
 fn make_lit(gfx: *core.Gfx, rig: *scene.Scene) -> Result<Kit5, error.Error> {
     mind := pipeline.open_builder(gfx)
-    rows := makes(pipeline.Attribute, 3)
+    rows := makes(pipeline.Attribute, 5)
     rows[0] = pipeline.Attribute { location: 0, format: raw.vk.VK_FORMAT_R32G32B32_SFLOAT as u32, offset: 0 }
     rows[1] = pipeline.Attribute { location: 1, format: raw.vk.VK_FORMAT_R32G32B32_SFLOAT as u32, offset: 12 }
     rows[2] = pipeline.Attribute { location: 2, format: raw.vk.VK_FORMAT_R32G32_SFLOAT as u32, offset: 24 }
+    rows[3] = pipeline.Attribute { location: 3, format: raw.vk.VK_FORMAT_R8G8B8A8_UINT as u32, offset: 32 }
+    rows[4] = pipeline.Attribute { location: 4, format: raw.vk.VK_FORMAT_R32G32B32A32_SFLOAT as u32, offset: 36 }
     hdr := makes(u32, 1)
     hdr[0] = raw.vk.VK_FORMAT_B10G11R11_UFLOAT_PACK32 as u32
     plain := makes(u32, 0)
@@ -370,9 +375,14 @@ fn make_lit(gfx: *core.Gfx, rig: *scene.Scene) -> Result<Kit5, error.Error> {
         vs: "vs/model_lit", fs: "fs/model_pbr", stride: LIT_BYTES as u32, rows: rows,
         samples: (*rig).samples, colours: hdr, depth: raw.vk.VK_FORMAT_D32_SFLOAT as u32,
         test: true, write: true, biased: false, blend: false, back_cull: false, lines: false,
-        push: LIT_PUSH, sets: lit_sets,
+        skinned: false, push: LIT_PUSH, sets: lit_sets,
     }
     pbr := pipeline.bake(&mind, &wish)?
+    wish.skinned = true
+    wish.vs = "vs/model_skin"
+    pbr_skin := pipeline.bake(&mind, &wish)?
+    wish.skinned = false
+    wish.vs = "vs/model_lit"
     wish.lines = true
     ruled := pipeline.bake(&mind, &wish)?
     wish.lines = false
@@ -399,7 +409,7 @@ fn make_lit(gfx: *core.Gfx, rig: *scene.Scene) -> Result<Kit5, error.Error> {
         slots[turn] = open_slot5(&gfx.device, FIRST_CAPACITY, FIRST_RECORDS)?
     }
     return Ok(Kit5 {
-        mind: mind, pbr: pbr, ruled: ruled, shade: shade, shaded: shaded,
+        mind: mind, pbr: pbr, pbr_skin: pbr_skin, ruled: ruled, shade: shade, shaded: shaded,
         slots: slots, rig: rig,
     })
 }
@@ -459,6 +469,9 @@ fn emit5(slot: *Slot5, x: f32, y: f32, z: f32, nx: f32, ny: f32, nz: f32, u: f32
     poke((*slot).mapped, at + 5, nz)
     poke((*slot).mapped, at + 6, u)
     poke((*slot).mapped, at + 7, v)
+    for tail in 8..14 {
+        poke((*slot).mapped, at + tail, 0.0)
+    }
     (*slot).cursor = (*slot).cursor + LIT_BYTES
 }
 
@@ -466,15 +479,19 @@ fn note_lit(slot: *Slot5, first: u32, lines: bool, look: Look, box: math.AABB) {
     (*slot).records[(*slot).drawn] = Draw5 {
         first: first,
         count: (slot.cursor / LIT_BYTES) as u32 - first,
-        lines: lines, look: look, box: box, held: None,
+        lines: lines, look: look, box: box, held: None, bone: -1, bones: makes(f32, 0),
     }
     (*slot).drawn = (*slot).drawn + 1
 }
 
 // A mesh the rig already holds (§8.10): the vertices stayed on the card, so
 // the frame only adds a record that points at them. The record is culled and
-// pushed like any shape's; only the vertex buffer it reads is its own.
-fn draw_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, held: *mesh.Mesh, look: Look, box: math.AABB) {
+// pushed like any shape's; only the vertex buffer it reads is its own. A
+// skinned piece names its first bone slot in the scene's bone buffer and
+// carries its skeleton's matrices along: the paint uploads them each frame
+// and bends the vertices in the vertex stage.
+fn draw_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, held: *mesh.Mesh, look: Look, box: math.AABB,
+    bone: i64, bones: []f32) {
     slot := &(*kit).slots[turn]
     if !room_for5(slot, 0, 1) {
         grow_lit(gfx, kit, turn, 0, 1)
@@ -482,7 +499,7 @@ fn draw_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, held: *mesh.Mesh, look: Loo
     (*slot).records[(*slot).drawn] = Draw5 {
         first: 0,
         count: (*held).marks,
-        lines: false, look: look, box: box, held: Some(held),
+        lines: false, look: look, box: box, held: Some(held), bone: bone, bones: bones,
     }
     (*slot).drawn = (*slot).drawn + 1
 }
@@ -578,7 +595,7 @@ fn upload_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr) {
     fns.cmd_pipeline_barrier2(worker, Some(&dependence as rawptr))
 }
 
-fn paint_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, view_proj: math.Mat4, near: f32, far: f32, frustum: *math.Frustum) {
+fn paint_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, view_proj: math.Mat4, frustum: *math.Frustum) {
     fns := &gfx.device.fns
     slot := &(*kit).slots[turn]
     if slot.cursor == 0 && slot.drawn == 0 {
@@ -591,8 +608,9 @@ fn paint_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, view_proj:
     for word in 0..16 {
         push[word] = view_proj.m[word]
     }
-    push[28] = near
-    push[29] = far
+    push[28] = 0.0
+    push[29] = 0.0
+    lane := turn as i64
     bound: rawptr = 0 as rawptr
     for at in 0..slot.drawn {
         record := slot.records[at]
@@ -602,6 +620,13 @@ fn paint_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, view_proj:
         rite := &(*kit).pbr
         if record.lines {
             rite = &(*kit).ruled
+        }
+        if record.bone >= 0 && !record.lines {
+            rite = &(*kit).pbr_skin
+            scene.paint_bones(gfx, (*kit).rig, worker, lane, record.bone as usize, record.bones)
+            push[28] = (record.bone / 16) as f32
+        } else {
+            push[28] = 0.0
         }
         sheet := slot.vertex.handle
         if Some(carried) := record.held {
@@ -647,6 +672,9 @@ fn cast_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, light_view_
     bound: rawptr = 0 as rawptr
     for at in 0..slot.drawn {
         record := slot.records[at]
+        if Some(_) := record.held {
+            continue
+        }
         rite := &(*kit).shade
         if record.lines {
             rite = &(*kit).shaded

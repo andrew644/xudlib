@@ -57,7 +57,7 @@ fn the_frame_graph_records_shadow_cull_main_and_tone() -> Result<(), error.Error
         samples: raw.vk.VK_SAMPLE_COUNT_1_BIT as u32,
         colours: none_boards, depth: raw.vk.VK_FORMAT_D32_SFLOAT as u32,
         test: false, write: true, biased: true, blend: false, back_cull: true,
-        lines: false, push: 64, sets: bare,
+        lines: false, skinned: false, push: 64, sets: bare,
     }
     shade := pipeline.bake(&mind, &sheet)?
     lit := pipeline.Recipe {
@@ -65,7 +65,7 @@ fn the_frame_graph_records_shadow_cull_main_and_tone() -> Result<(), error.Error
         samples: raw.vk.VK_SAMPLE_COUNT_1_BIT as u32,
         colours: hdr, depth: raw.vk.VK_FORMAT_D32_SFLOAT as u32,
         test: true, write: true, biased: false, blend: false, back_cull: false,
-        lines: false, push: 128, sets: lit_sets,
+        lines: false, skinned: false, push: 128, sets: lit_sets,
     }
     lit_rite := pipeline.bake(&mind, &lit)?
     tone_sets := makes(rawptr, 1)
@@ -78,7 +78,7 @@ fn the_frame_graph_records_shadow_cull_main_and_tone() -> Result<(), error.Error
         samples: raw.vk.VK_SAMPLE_COUNT_1_BIT as u32,
         colours: shown, depth: raw.vk.VK_FORMAT_UNDEFINED as u32,
         test: false, write: false, biased: false, blend: false, back_cull: false,
-        lines: false, push: 16, sets: tone_sets,
+        lines: false, skinned: false, push: 16, sets: tone_sets,
     }
     tone_rite := pipeline.bake(&mind, &tone)?
     cull_set := makes(rawptr, 1)

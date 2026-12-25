@@ -15,7 +15,7 @@ import xud.vk.alloc
 
 const HOST_CACHED: u32 = 0x6
 const WHOLE: c_ulong = 18446744073709551615
-const WORDS: usize = 8
+const WORDS: usize = 14
 
 struct Mesh {
     sheet: alloc.Buffer,
@@ -26,9 +26,11 @@ fn bytes() -> u64 {
     return (WORDS * 4) as u64
 }
 
-// Upload one run of §8.10 vertices: eight words each — position, normal, uv,
-// and the pad the layout leaves at the end.
-fn carry(born: *device.Device, worker: rawptr, words: []f32) -> Result<Mesh, error.Error> {
+// Upload one run of §8.10 vertices: fourteen words each — position, normal,
+// uv, the four joint indices packed into one word of bytes, four weights and
+// the pad the layout leaves at the end. The joint indices ride as raw bytes,
+// four to a vertex, because the vertex stage reads them as a uvec4.
+fn carry(born: *device.Device, worker: rawptr, words: []f32, joints: []u8) -> Result<Mesh, error.Error> {
     marks := words.len() / WORDS
     if marks == 0 {
         return Err(error.Error::Malformed("no vertices to carry"))
@@ -39,6 +41,10 @@ fn carry(born: *device.Device, worker: rawptr, words: []f32) -> Result<Mesh, err
     error.check(born.fns.map_memory(born.handle, staging.chunk.memory, 0, WHOLE, 0, &mapped), "vkMapMemory")?
     for word in 0..words.len() {
         poke(mapped, word as usize, words[word])
+    }
+    span := mapped as *u8
+    for byte in 0..joints.len() {
+        span[(byte / 4) as usize * WORDS * 4 + 32 + byte % 4] = joints[byte]
     }
     born.fns.unmap_memory(born.handle, staging.chunk.memory)
 

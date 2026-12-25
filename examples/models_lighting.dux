@@ -84,7 +84,7 @@ fn tone_pipe(mind: *pipeline.Builder, rig: *scene.Scene, format: c_uint) -> pipe
         samples: raw.vk.VK_SAMPLE_COUNT_1_BIT as u32,
         colours: shown, depth: raw.vk.VK_FORMAT_UNDEFINED as u32,
         test: false, write: false, biased: false, blend: false, back_cull: false,
-        lines: false, push: 16, sets: sets,
+        lines: false, skinned: false, push: 16, sets: sets,
     }
     made := match pipeline.bake(mind, &wish) {
         Ok(rite) => rite,
@@ -194,6 +194,8 @@ fn paint(stage: *Stage, see: *display.Shown, yaw: f32, wide: f32, tall: f32) {
     row[49] = 60.0
     row[50] = wide
     row[51] = tall
+    row[52] = 0.1
+    row[53] = 100.0
     boxes := scene.pack_boxes(&view_proj, 0.1, 100.0)
     marks := makes(scene.Push, 3)
     marks[0] = scene.write_frame(rig, lane as i64, row)
@@ -212,7 +214,7 @@ fn paint(stage: *Stage, see: *display.Shown, yaw: f32, wide: f32, tall: f32) {
     scene.cull(engine, rig, worker, (*stage).cull.pipeline, (*stage).cull.layout)
     night := math.Color { r: 0.05, g: 0.07, b: 0.09, a: 1.0 }
     scene.begin_main(engine, rig, worker, night)
-    kit.paint_lit(engine, spun, lane, worker, view_proj, 0.1, 100.0, &sight)
+    kit.paint_lit(engine, spun, lane, worker, view_proj, &sight)
     scene.end_main(engine, rig, worker)
     scene.begin_tone(engine, rig, worker, (*see).image, (*see).view)
     fns := &engine.device.fns

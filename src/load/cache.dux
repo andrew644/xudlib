@@ -20,11 +20,12 @@ import xud.math
 import xud.material
 import xud.pass.scene
 import xud.load.gltf
+import xud.load.anim
 import xud.load.image
 import xud.load.fs as files
 
 const MODELS: usize = 64
-const WORDS: usize = 8
+const WORDS: usize = 14
 
 struct Handle {
     at: usize,
@@ -35,12 +36,33 @@ struct Piece {
     look: material.Material,
     asset: string,
     box: math.AABB,
+    bone: i64,
+    bones: []f32,
+}
+
+// One skeleton the document wears: its joint nodes and inverse bind
+// matrices, where its matrices sit in the row's own bone array, and how
+// many joints it has.
+struct Worn {
+    joints: []i64,
+    ibms: []f32,
+    at: usize,
+    count: usize,
 }
 
 struct Row {
     path: string,
     pieces: []Piece,
     kept: bool,
+    rest: []anim.Pose,
+    nodes: []anim.Pose,
+    clips: []gltf.Clip,
+    worn: []Worn,
+    skin_of: []i64,
+    bones: []f32,
+    seat: i64,
+    going: usize,
+    seconds: f32,
 }
 
 struct Cache {
@@ -80,6 +102,20 @@ fn close(home: *Cache) {
                     free((*home).rows[at].pieces[piece].asset)
                 }
             }
+            for clip in 0..(*home).rows[at].clips.len() {
+                gltf.drop_clip(&((*home).rows[at].clips[clip]))
+            }
+            free((*home).rows[at].clips)
+            for leaf in 0..(*home).rows[at].worn.len() {
+                dress := &(*home).rows[at].worn[leaf]
+                free((*dress).joints)
+                free((*dress).ibms)
+            }
+            free((*home).rows[at].worn)
+            free((*home).rows[at].rest)
+            free((*home).rows[at].nodes)
+            free((*home).rows[at].bones)
+            free((*home).rows[at].skin_of)
             free((*home).rows[at].pieces)
             free((*home).rows[at].path)
             (*home).rows[at].kept = false
@@ -153,6 +189,63 @@ fn bound(home: *Cache, at: Handle) -> math.AABB {
     return room
 }
 
+// How many clips the model's file left behind.
+fn clips(home: *Cache, at: Handle) -> usize {
+    return (*home).rows[at.at].clips.len()
+}
+
+// Pose the model at one moment of one clip: the channels are sampled onto
+// the node hierarchy, every skeleton is re-bound, and the CPU copy of the
+// bone matrices is ready for the next draw to upload (§10.2). Between
+// frames this is all animation costs; the vertices bend on the card.
+fn play(home: *Cache, at: Handle, clip: usize, seconds: f32) -> Result<(), error.Error> {
+    row := &(*home).rows[at.at]
+    if clip >= (*row).clips.len() {
+        return Err(error.Error::Malformed("no such clip"))
+    }
+    for leaf in 0..(*row).nodes.len() {
+        (*row).nodes[leaf] = (*row).rest[leaf]
+    }
+    anim.play((*row).clips[clip].tracks, seconds, (*row).nodes)
+    for leaf in 0..(*row).worn.len() {
+        dress := &(*row).worn[leaf]
+        anim.bind((*row).nodes, (*dress).joints, (*dress).ibms,
+            (*row).bones[(*dress).at .. (*dress).at + (*dress).count * 16])
+    }
+    (*row).going = clip
+    (*row).seconds = seconds
+    return Ok(())
+}
+
+// Walk the clip that is already playing forward, wrapping at its end.
+fn step(home: *Cache, at: Handle, delta: f32) -> Result<(), error.Error> {
+    row := &(*home).rows[at.at]
+    if (*row).clips.len() == 0 {
+        return Ok(())
+    }
+    going := (*row).going
+    length := watch((*row).clips[going])
+    until := (*row).seconds + delta
+    for length > 0.0 && until >= length {
+        until -= length
+    }
+    return play(home, at, going, until)
+}
+
+// How long a clip runs: the last key time across its channels.
+private fn watch(made: gltf.Clip) -> f32 {
+    last: f32 = 0.0
+    for track in 0..made.tracks.len() {
+        times := made.tracks[track].times
+        if times.len() > 0 {
+            if times[times.len() - 1] > last {
+                last = times[times.len() - 1]
+            }
+        }
+    }
+    return last
+}
+
 // read → decode → upload → insert (§9.3), and the handle of the row either
 // way. A hit costs one string compare; a miss costs one command buffer,
 // submitted and waited before the answer comes back.
@@ -178,7 +271,40 @@ fn load(home: *Cache, path: string) -> Result<Handle, error.Error> {
         return Err(found.unwrap_err())
     }
     doc := found.unwrap()
+    clip_count := gltf.animations(&doc) as usize
+    clips := makes(gltf.Clip, clip_count)
+    for leaf in 0..clip_count {
+        clips[leaf] = gltf.clip(&doc, leaf as u64)?
+    }
+    worn_count := gltf.skins(&doc) as usize
+    worn := makes(Worn, worn_count)
+    total := 0
+    for leaf in 0..worn_count {
+        dress := gltf.skin(&doc, leaf as u64)?
+        worn[leaf] = Worn {
+            joints: dress.joints, ibms: dress.ibms,
+            at: total, count: dress.joints.len(),
+        }
+        total += dress.joints.len() * 16
+    }
+    seat: i64 = -1
+    if total > 0 {
+        seat = scene.bones_room((*home).rig, total)
+        if seat < 0 {
+            gltf.close(&doc)
+            return Err(error.Error::OutOfMemory())
+        }
+    }
+    bones := makes(f32, total)
+    nodes_n := gltf.nodes(&doc) as usize
+    rest := makes(anim.Pose, nodes_n)
+    if worn_count > 0 {
+        for leaf in 0..nodes_n {
+            rest[leaf] = gltf.standing(&doc, leaf as u64)?
+        }
+    }
     pieces := makes(Piece, count(&doc)?)
+    skin_of := makes(i64, count(&doc)?)
     room := 0
     for leaf in 0..gltf.nodes(&doc) as usize {
         where := gltf.node(&doc, leaf as u64)?
@@ -189,15 +315,39 @@ fn load(home: *Cache, path: string) -> Result<Handle, error.Error> {
             tone := look_of(home, &doc, gltf.material_of(&doc, where.mesh as u64, prim as u64), worker)?
             skin := gltf.surface(&doc, where.mesh as u64, prim as u64)?
             marks := gltf.indices(&doc, where.mesh as u64, prim as u64)?
-            words := makes(f32, (if marks.len() > 0 { marks.len() } else { skin.len() }) * WORDS)
-            seat := bake(math.Mat4 { m: where.world }, skin, marks, words)
-            held := mesh.carry(&(*(*home).gfx).device, worker, words)?
-            pieces[room] = Piece { held: held, look: tone, asset: tone.map, box: seat }
+            seen := if marks.len() > 0 { marks.len() } else { skin.len() }
+            words := makes(f32, seen * WORDS)
+            worn_at := gltf.node_skin(&doc, leaf as u64)
+            bone: i64 = -1
+            carried: []f32 = bones[0..0]
+            marks_bytes := makes(u8, 0)
+            if worn_at >= 0 && gltf.skinned(&doc, where.mesh as u64, prim as u64) {
+                strip := gltf.skin_rows(&doc, where.mesh as u64, prim as u64)?
+                marks_bytes = makes(u8, seen * 4)
+                seat_box := bend(skin, marks, strip.0, strip.1, words, marks_bytes)
+                held := mesh.carry(&(*(*home).gfx).device, worker, words, marks_bytes)?
+                free(strip.0)
+                free(strip.1)
+                bone = seat + worn[worn_at as usize].at as i64
+                carried = bones[worn[worn_at as usize].at .. worn[worn_at as usize].at + worn[worn_at as usize].count * 16]
+                skin_of[room] = worn_at
+                pieces[room] = Piece { held: held, look: tone, asset: tone.map, box: seat_box, bone: bone, bones: carried }
+            } else {
+                seat_box := bake(math.Mat4 { m: where.world }, skin, marks, words)
+                held := mesh.carry(&(*(*home).gfx).device, worker, words, marks_bytes)?
+                skin_of[room] = -1
+                pieces[room] = Piece { held: held, look: tone, asset: tone.map, box: seat_box, bone: -1, bones: carried }
+            }
+            free(marks_bytes)
             free(words)
             free(skin)
             free(marks)
             room += 1
         }
+    }
+    for leaf in 0..worn_count {
+        anim.bind(rest, worn[leaf].joints, worn[leaf].ibms,
+            bones[worn[leaf].at .. worn[leaf].at + worn[leaf].count * 16])
     }
     gltf.close(&doc)
     settle(home, worker)?
@@ -206,7 +356,11 @@ fn load(home: *Cache, path: string) -> Result<Handle, error.Error> {
     for step in 0..path.len() {
         name[step] = path[step]
     }
-    (*home).rows[at] = Row { path: name as string, pieces: pieces, kept: true }
+    (*home).rows[at] = Row {
+        path: name as string, pieces: pieces, kept: true,
+        rest: rest, nodes: makes(anim.Pose, nodes_n), clips: clips, worn: worn,
+        skin_of: skin_of, bones: bones, seat: seat, going: 0, seconds: 0.0,
+    }
     (*home).used = at + 1
     return Ok(Handle { at: at })
 }
@@ -351,6 +505,37 @@ private fn named(path: string, at: i64) -> string {
         step += 1
     }
     return room[0..step] as string
+}
+
+// The vertices of a skinned piece as the vertex stage wants them: still in
+// the author's bind space (the bones carry the world), resolved through the
+// indices like every other piece, with the weights riding in the vertex and
+// the joint bytes resolved beside it. The box is the bind pose's; a skinned
+// piece is culled by the shape it was authored in.
+private fn bend(skin: []gltf.Vert, marks: []u32, joints: []u8, weights: []f32, words: []f32, marks_bytes: []u8) -> math.AABB {
+    room := math.AABB.empty()
+    seen := if marks.len() > 0 { marks.len() } else { skin.len() }
+    for at in 0..seen {
+        leaf: usize = at as usize
+        if marks.len() > 0 {
+            leaf = marks[at] as usize
+        }
+        where := math.vec3(skin[leaf].x, skin[leaf].y, skin[leaf].z)
+        words[at * WORDS] = skin[leaf].x
+        words[at * WORDS + 1] = skin[leaf].y
+        words[at * WORDS + 2] = skin[leaf].z
+        words[at * WORDS + 3] = skin[leaf].nx
+        words[at * WORDS + 4] = skin[leaf].ny
+        words[at * WORDS + 5] = skin[leaf].nz
+        words[at * WORDS + 6] = skin[leaf].u
+        words[at * WORDS + 7] = skin[leaf].v
+        for lean in 0..4 {
+            words[at * WORDS + 9 + lean] = weights[leaf * 4 + lean]
+            marks_bytes[at * 4 + lean] = joints[leaf * 4 + lean]
+        }
+        room.include(where)
+    }
+    return room
 }
 
 // The vertices as the kit wants them: baked into the world by the node they

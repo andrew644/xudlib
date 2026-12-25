@@ -29,7 +29,7 @@ layout(push_constant) uniform Push {
     vec4 base_colour;
     vec4 emissive;
     vec4 scalars;      // metallic, roughness, alpha mode, cutoff
-    vec4 extras;       // near, far, map slot (-1 for none), unlit
+    vec4 extras;       // bone slot, unused, map slot (-1 for none), unlit
 } push;
 
 layout(std430, binding = 2) readonly buffer ClusterGrid {
@@ -65,7 +65,7 @@ void main() {
     }
 
     vec2 tile_uv = gl_FragCoord.xy / vec2(frame.splits.z, frame.splits.w);
-    ivec3 cluster = xud_cluster_of(tile_uv, view_depth, push.extras.x, push.extras.y);
+    ivec3 cluster = xud_cluster_of(tile_uv, view_depth, frame.view_row.x, frame.view_row.y);
     int base = xud_cluster_index(cluster) * (1 + XUD_MAX_PER_CLUSTER);
     int held = int(clusters.grid[base]);
     for (int at = 0; at < held && at < XUD_MAX_PER_CLUSTER; at = at + 1) {

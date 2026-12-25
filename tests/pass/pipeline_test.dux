@@ -44,7 +44,7 @@ fn a_recipe_baked_twice_answers_with_the_same_pipeline() -> Result<(), error.Err
         blend: false,
         back_cull: false,
         lines: false,
-        push: 80,
+        skinned: false, push: 80,
         sets: unused_sets,
     }
     first := pipeline.bake(&mind, &wish)?
@@ -71,7 +71,7 @@ fn a_recipe_baked_twice_answers_with_the_same_pipeline() -> Result<(), error.Err
         blend: false,
         back_cull: false,
         lines: false,
-        push: 80,
+        skinned: false, push: 80,
         sets: unused_sets2,
     }
     stranger := pipeline.bake(&mind, &other)?
@@ -125,7 +125,7 @@ fn a_depth_only_recipe_bakes_without_a_fragment_stage() -> Result<(), error.Erro
         blend: false,
         back_cull: true,
         lines: false,
-        push: 64,
+        skinned: false, push: 64,
         sets: unused_sets3,
     }
     made_rite := pipeline.bake(&mind, &wish)?

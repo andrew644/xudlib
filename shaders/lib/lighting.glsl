@@ -22,6 +22,7 @@ layout(std140, binding = 0) uniform Frame {
     mat4 cascade_zero;
     mat4 cascade_one;
     vec4 splits;       // x: cascade zero's far, y: cascade one's far (view depth)
+    vec4 view_row;     // x: camera near, y: camera far (the cluster slices)
 } frame;
 
 layout(std430, binding = 1) readonly buffer Lights {
