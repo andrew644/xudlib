@@ -1,0 +1,182 @@
+package anim_test
+
+import xud.load.anim
+import xud.math
+
+fn near(a: f32, b: f32) -> bool {
+    return math.approx(a, b, 0.0001)
+}
+
+fn track(way: anim.Way, path: anim.Path, times: []f32, values: []f32) -> anim.Track {
+    return anim.Track {
+        node: 0, path: path, way: way, times: times, values: values,
+    }
+}
+
+#[test]
+fn a_stepped_channel_holds_its_last_key() {
+    times := makes(f32, 2)
+    times[0] = 1.0
+    times[1] = 2.0
+    values := makes(f32, 6)
+    values[0] = 10.0
+    values[3] = 20.0
+    stepped := track(anim.Way::Stepped, anim.Path::Shifted, times, values)
+    assert(near(anim.read(&stepped, 0.5).words[0], 10.0))
+    assert(near(anim.read(&stepped, 1.5).words[0], 10.0))
+    assert(near(anim.read(&stepped, 2.5).words[0], 20.0))
+    assert(anim.read(&stepped, 2.5).parts == 3)
+    free(times)
+    free(values)
+}
+
+#[test]
+fn a_linear_channel_blends_its_numbers() {
+    times := makes(f32, 2)
+    times[0] = 0.0
+    times[1] = 2.0
+    values := makes(f32, 6)
+    values[0] = 1.0
+    values[1] = 0.0
+    values[3] = 3.0
+    values[4] = 4.0
+    slid := track(anim.Way::Linear, anim.Path::Shifted, times, values)
+    seen := anim.read(&slid, 1.0)
+    assert(near(seen.words[0], 2.0))
+    assert(near(seen.words[1], 2.0))
+    free(times)
+    free(values)
+}
+
+#[test]
+fn a_linear_rotation_takes_the_round_way() {
+    times := makes(f32, 2)
+    times[1] = 1.0
+    values := makes(f32, 8)
+    values[3] = 1.0
+    half := math.Quat.from_yaw(math.pi() / 2.0)
+    values[4] = half.x
+    values[5] = half.y
+    values[6] = half.z
+    values[7] = half.w
+    spun := track(anim.Way::Linear, anim.Path::Turned, times, values)
+    seen := anim.read(&spun, 0.5)
+    assert(seen.parts == 4)
+    turn := math.Quat { x: seen.words[0], y: seen.words[1], z: seen.words[2], w: seen.words[3] }
+    moved := turn.rotated(math.vec3(1.0, 0.0, 0.0))
+    assert(near(moved.x, math.cos(math.pi() / 4.0)))
+    assert(near(moved.y, 0.0))
+    assert(near(moved.z, -math.sin(math.pi() / 4.0)))
+    free(times)
+    free(values)
+}
+
+#[test]
+fn a_cubic_channel_walks_its_tangents() {
+    times := makes(f32, 2)
+    times[1] = 1.0
+    values := makes(f32, 18)
+    values[6] = 3.0
+    values[12] = 1.0
+    bent := track(anim.Way::Cubic, anim.Path::Shifted, times, values)
+    start := anim.read(&bent, 0.0)
+    assert(near(start.words[0], 0.0))
+    end := anim.read(&bent, 1.0)
+    assert(near(end.words[0], 1.0))
+    middle := anim.read(&bent, 0.5)
+    assert(near(middle.words[0], 0.875))
+    free(times)
+    free(values)
+}
+
+#[test]
+fn a_cubic_channel_with_straight_tangents_is_straight() {
+    times := makes(f32, 2)
+    times[1] = 1.0
+    values := makes(f32, 18)
+    values[6] = 1.0
+    values[9] = 1.0
+    values[12] = 1.0
+    values[15] = 1.0
+    straight := track(anim.Way::Cubic, anim.Path::Shifted, times, values)
+    assert(near(anim.read(&straight, 0.25).words[0], 0.25))
+    assert(near(anim.read(&straight, 0.75).words[0], 0.75))
+    free(times)
+    free(values)
+}
+
+fn node(above: i64) -> anim.Pose {
+    return anim.Pose {
+        place: math.vec3(0.0, 0.0, 0.0),
+        turn: math.Quat.identity(),
+        size: math.vec3(1.0, 1.0, 1.0),
+        above: above,
+    }
+}
+
+#[test]
+fn a_channel_moves_the_node_it_names() {
+    times := makes(f32, 2)
+    times[1] = 1.0
+    values := makes(f32, 6)
+    values[4] = 2.0
+    nodes := makes(anim.Pose, 2)
+    nodes[0] = node(-1)
+    nodes[1] = node(0)
+    slid := track(anim.Way::Linear, anim.Path::Shifted, times, values)
+    slid.node = 1
+    anim.play([slid], 1.0, nodes)
+    assert(near(nodes[1].place.y, 2.0))
+    stood := anim.world(nodes, 1)
+    assert(near(stood.m[13], 2.0))
+    free(times)
+    free(values)
+    free(nodes)
+}
+
+#[test]
+fn a_world_carries_every_ancestor() {
+    root := node(-1)
+    root.place = math.vec3(1.0, 0.0, 0.0)
+    middle := node(0)
+    middle.turn = math.Quat.from_yaw(math.pi() / 2.0)
+    leaf := node(1)
+    leaf.place = math.vec3(0.0, 0.0, 2.0)
+    nodes := makes(anim.Pose, 3)
+    nodes[0] = root
+    nodes[1] = middle
+    nodes[2] = leaf
+    there := anim.world(nodes, 2)
+    hit := there.point(math.Vec3.zero())
+    assert(near(hit.x, 3.0))
+    assert(near(hit.z, 0.0))
+    free(nodes)
+}
+
+#[test]
+fn a_bone_is_the_joint_world_times_its_inverse_bind() {
+    root := node(-1)
+    root.place = math.vec3(4.0, 0.0, 0.0)
+    nodes := makes(anim.Pose, 1)
+    nodes[0] = root
+    joints := makes(i64, 1)
+    joints[0] = 0
+    ibms := makes(f32, 16)
+    ibms[0] = 1.0
+    ibms[5] = 1.0
+    ibms[10] = 1.0
+    ibms[15] = 1.0
+    ibms[12] = -4.0
+    bones := makes(f32, 16)
+    anim.bind(nodes, joints, ibms, bones)
+    assert(near(bones[0], 1.0))
+    assert(near(bones[5], 1.0))
+    assert(near(bones[10], 1.0))
+    assert(near(bones[15], 1.0))
+    assert(near(bones[12], 0.0))
+    assert(near(bones[1], 0.0))
+    free(nodes)
+    free(joints)
+    free(ibms)
+    free(bones)
+}

@@ -1,0 +1,224 @@
+// The clip evaluator (§9.2): what a channel says a node is doing at a
+// moment, reduced to numbers the skeleton can be bound with. Everything
+// here is pure — arrays of bytes that came out of a document go in, joint
+// matrices come out — so the samplers are pinned by unit tests (§13.2)
+// before a single frame draws.
+//
+// glTF spells a clip as channels (a node, a path, a sampler) and samplers
+// (input times, output values, an interpolation). The three interpolations
+// the format allows all land here: STEP holds the previous key, LINEAR
+// blends components (slerp for a rotation), and CUBICSPLINE walks the
+// Hermite the spec's in/out tangents describe.
+package xud.load.anim
+
+import xud.math
+
+enum Way {
+    Stepped,
+    Linear,
+    Cubic,
+}
+
+enum Path {
+    Shifted,
+    Turned,
+    Sized,
+    Weighted,
+}
+
+struct Track {
+    node: i64,
+    path: Path,
+    way: Way,
+    times: []f32,
+    values: []f32,
+}
+
+// One node of the document's hierarchy: the TRS the file left it at, its
+// parent, and nothing else. A clip's channels write into these; the bones
+// are bound from the worlds they compose.
+struct Pose {
+    place: math.Vec3,
+    turn: math.Quat,
+    size: math.Vec3,
+    above: i64,
+}
+
+struct Reading {
+    parts: usize,
+    words: [f32, 4],
+}
+
+fn parts(path: Path) -> usize {
+    if path == Path::Turned {
+        return 4
+    }
+    return 3
+}
+
+// The value half of key `at`. A LINEAR/STEP sampler packs `parts` floats
+// per key; a CUBICSPLINE one packs three groups — in tangent, value, out
+// tangent — and only the middle group is a position.
+private fn value(track: *Track, at: usize, part: usize) -> f32 {
+    c := parts((*track).path)
+    key := at
+    if (*track).way == Way::Cubic {
+        key = at * 3 + 1
+    }
+    return (*track).values[key * c + part]
+}
+
+private fn out_ramp(track: *Track, at: usize, part: usize) -> f32 {
+    c := parts((*track).path)
+    return (*track).values[(at * 3 + 2) * c + part]
+}
+
+private fn in_ramp(track: *Track, at: usize, part: usize) -> f32 {
+    c := parts((*track).path)
+    return (*track).values[(at * 3) * c + part]
+}
+
+private fn held(track: *Track, at: usize) -> Reading {
+    c := parts((*track).path)
+    words: [f32, 4] = [0.0, 0.0, 0.0, 0.0]
+    seat: usize = 0
+    for seat < c {
+        words[seat] = value(track, at, seat)
+        seat += 1
+    }
+    return Reading { parts: c, words: words }
+}
+
+// Where the key times put a moment: the index of the last key at or before
+// `at`, and whether `at` has run past the whole sampler.
+private fn between(track: *Track, at: f32) -> (usize, f32) {
+    count := (*track).times.len()
+    if at <= (*track).times[0] {
+        return (0, 0.0)
+    }
+    if at >= (*track).times[count - 1] {
+        return (count - 1, 1.0)
+    }
+    seek: usize = 0
+    for seek < count - 1 {
+        if at < (*track).times[seek + 1] {
+            span := (*track).times[seek + 1] - (*track).times[seek]
+            if span <= 0.0 {
+                return (seek, 0.0)
+            }
+            return (seek, (at - (*track).times[seek]) / span)
+        }
+        seek += 1
+    }
+    return (count - 1, 1.0)
+}
+
+fn read(track: *Track, at: f32) -> Reading {
+    count := (*track).times.len()
+    if count == 0 {
+        return Reading { parts: 0, words: [0.0, 0.0, 0.0, 0.0] }
+    }
+    pair := between(track, at)
+    here := pair.0
+    way := pair.1
+    if (*track).way == Way::Stepped || way <= 0.0 || way >= 1.0 {
+        return held(track, here)
+    }
+    if (*track).way == Way::Linear {
+        if (*track).path == Path::Turned {
+            a := held(track, here)
+            b := held(track, here + 1)
+            left := math.Quat { x: a.words[0], y: a.words[1], z: a.words[2], w: a.words[3] }
+            right := math.Quat { x: b.words[0], y: b.words[1], z: b.words[2], w: b.words[3] }
+            spun := left.slerp(right, way)
+            return Reading { parts: 4, words: [spun.x, spun.y, spun.z, spun.w] }
+        }
+        a := held(track, here)
+        words: [f32, 4] = [0.0, 0.0, 0.0, 0.0]
+        seat: usize = 0
+        for seat < a.parts {
+            words[seat] = math.lerp(value(track, here, seat), value(track, here + 1, seat), way)
+            seat += 1
+        }
+        return Reading { parts: a.parts, words: words }
+    }
+    words: [f32, 4] = [0.0, 0.0, 0.0, 0.0]
+    span := (*track).times[here + 1] - (*track).times[here]
+    s3 := way * way * way
+    s2 := way * way
+    h00 := 2.0 * s3 - 3.0 * s2 + 1.0
+    h10 := s3 - 2.0 * s2 + way
+    h01 := -2.0 * s3 + 3.0 * s2
+    h11 := s3 - s2
+    seat: usize = 0
+    for seat < parts((*track).path) {
+        words[seat] = h00 * value(track, here, seat) + h10 * span * out_ramp(track, here, seat) + h01 * value(track, here + 1, seat) + h11 * span * in_ramp(track, here + 1, seat)
+        seat += 1
+    }
+    if (*track).path == Path::Turned {
+        spun := math.Quat { x: words[0], y: words[1], z: words[2], w: words[3] }.normalized()
+        return Reading { parts: 4, words: [spun.x, spun.y, spun.z, spun.w] }
+    }
+    return Reading { parts: parts((*track).path), words: words }
+}
+
+// The clip's answer for one moment, written onto the nodes it moves. A
+// weights channel has nothing to write yet: morph targets are not this
+// milestone.
+fn play(tracks: []Track, at: f32, nodes: []Pose) {
+    for at_track in 0..tracks.len() {
+        track := &tracks[at_track]
+        if (*track).path == Path::Weighted {
+            continue
+        }
+        if (*track).node < 0 {
+            continue
+        }
+        seen := read(track, at)
+        seat := (*track).node as usize
+        leaf := &nodes[seat]
+        if (*track).path == Path::Shifted {
+            (*leaf).place = math.vec3(seen.words[0], seen.words[1], seen.words[2])
+        }
+        if (*track).path == Path::Sized {
+            (*leaf).size = math.vec3(seen.words[0], seen.words[1], seen.words[2])
+        }
+        if (*track).path == Path::Turned {
+            (*leaf).turn = math.Quat { x: seen.words[0], y: seen.words[1], z: seen.words[2], w: seen.words[3] }
+        }
+    }
+}
+
+fn stand(node: *Pose) -> math.Mat4 {
+    return math.Mat4.compose((*node).place, (*node).turn, (*node).size)
+}
+
+// A node's world matrix: its own TRS under every ancestor's. Document
+// trees are shallow and this walks the chain once per joint per frame, so
+// the recursion is the honest shape rather than a bookkeeping scheme.
+fn world(nodes: []Pose, at: i64) -> math.Mat4 {
+    seat := at as usize
+    local := stand(&nodes[seat])
+    above := nodes[seat].above
+    if above < 0 {
+        return local
+    }
+    return world(nodes, above).mul(local)
+}
+
+// The bind the vertex shader wants: for joint j, the animated world matrix
+// of the node the skin names, times that joint's inverse bind matrix. One
+// column-major mat4 per joint, straight into the bone buffer's words.
+fn bind(nodes: []Pose, joints: []i64, ibms: []f32, bones: []f32) {
+    for joint in 0..joints.len() {
+        made := world(nodes, joints[joint]).mul(math.Mat4 { m: [
+            ibms[joint * 16], ibms[joint * 16 + 1], ibms[joint * 16 + 2], ibms[joint * 16 + 3],
+            ibms[joint * 16 + 4], ibms[joint * 16 + 5], ibms[joint * 16 + 6], ibms[joint * 16 + 7],
+            ibms[joint * 16 + 8], ibms[joint * 16 + 9], ibms[joint * 16 + 10], ibms[joint * 16 + 11],
+            ibms[joint * 16 + 12], ibms[joint * 16 + 13], ibms[joint * 16 + 14], ibms[joint * 16 + 15],
+        ] })
+        for word in 0..16 {
+            bones[joint * 16 + word] = made.m[word]
+        }
+    }
+}
