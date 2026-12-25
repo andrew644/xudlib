@@ -1,0 +1,255 @@
+package xud.pass.graph
+
+// `src/pass.graph` — §8.12's escape hatch, door 2's own. A Target is an
+// offscreen image a game renders into and samples afterwards; a UserPass
+// is a render pass a game records between the fixed ones: it names where
+// it lands (after the main pass, or after the tonemap), what to draw with
+// (a baked pipeline, a descriptor set, a vertex buffer, an optional push),
+// and the graph opens and closes it — layout barriers included, so the
+// image arrives at the next reader in the layout the reader expects.
+//
+// The rule that keeps this honest holds: everything here is things door 1
+// could have done for itself; the graph only saves the barrier bookkeeping.
+
+import xud.gfx.core
+import xud.vk.raw
+import xud.vk.error
+import xud.vk.alloc
+import xud.vk.desc
+import xud.vk.device
+import xud.math
+
+const AFTER_MAIN: i64 = 0
+const AFTER_TONE: i64 = 1
+const WHOLE: c_ulong = 18446744073709551615
+
+struct Target {
+    image: alloc.Image,
+    view: rawptr,
+    width: u32,
+    height: u32,
+    format: c_uint,
+}
+
+struct UserPass {
+    place: i64,
+    name: string,
+    target: *Target,
+    holds: bool,
+    clear: bool,
+    tone: math.Color,
+    pipeline: rawptr,
+    layout: rawptr,
+    set: rawptr,
+    vertex: rawptr,
+    stride: u32,
+    drawn: u32,
+    push: []f32,
+    sampled: bool,
+}
+
+fn create_target(gfx: *core.Gfx, width: u32, height: u32, format: c_uint) -> Result<Target, error.Error> {
+    use_bits: c_uint = ((raw.vk.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT as u32) | (raw.vk.VK_IMAGE_USAGE_SAMPLED_BIT as u32) | (raw.vk.VK_IMAGE_USAGE_TRANSFER_SRC_BIT as u32)) as c_uint
+    image := alloc.create_image_sampled(&gfx.device, width, height, format,
+        raw.vk.VK_IMAGE_TILING_OPTIMAL, use_bits, raw.vk.VK_SAMPLE_COUNT_1_BIT)?
+    view := alloc.view_of(&gfx.device, image.handle, format, raw.vk.VK_IMAGE_ASPECT_COLOR_BIT)?
+    return Ok(Target { image: image, view: view, width: width, height: height, format: format })
+}
+
+fn drop_target(gfx: *core.Gfx, sheet: *Target) {
+    gfx.device.fns.destroy_image_view(gfx.device.handle, (*sheet).view, None)
+    alloc.destroy_image(&gfx.device, &(*sheet).image)
+}
+
+// A Target standing in for an image the graph doesn't own — the swapchain
+// image a user pass draws on. Never hand one to drop_target.
+fn borrow(image: rawptr, view: rawptr, width: u32, height: u32, format: c_uint) -> Target {
+    return Target {
+        image: alloc.Image { handle: image, chunk: alloc.Chunk { memory: 0 as rawptr, memory_type: 0 } },
+        view: view, width: width, height: height, format: format,
+    }
+}
+
+// A vertex buffer the game fills by hand: host-visible, bound as-is.
+fn carve(gfx: *core.Gfx, words: usize) -> Result<(alloc.Buffer, rawptr), error.Error> {
+    use_bits: c_uint = ((raw.vk.VK_BUFFER_USAGE_VERTEX_BUFFER_BIT as u32) | (raw.vk.VK_BUFFER_USAGE_TRANSFER_DST_BIT as u32)) as c_uint
+    block := alloc.create_buffer(&gfx.device, (words * 4) as u64, use_bits, 0x6)?
+    room: rawptr = 0 as rawptr
+    error.check(gfx.device.fns.map_memory(gfx.device.handle, block.chunk.memory, 0, WHOLE, 0, &room), "vkMapMemory")?
+    return Ok((block, room))
+}
+
+fn write_rows(mapped: rawptr, at: usize, row: []f32) {
+    room := mapped as *f32
+    for word in 0..row.len() {
+        *(room.offset((at + word) as i64)) = row[word]
+    }
+}
+
+private fn face(gfx: *core.Gfx, worker: rawptr, image: rawptr, from: c_uint, to: c_uint,
+                src_stage: c_ulong, src_access: c_ulong,
+                dst_stage: c_ulong, dst_access: c_ulong) {
+    barrier := raw.vk.VkImageMemoryBarrier2 {
+        sType: raw.vk.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+        pNext: 0 as rawptr,
+        srcStageMask: src_stage,
+        srcAccessMask: src_access,
+        dstStageMask: dst_stage,
+        dstAccessMask: dst_access,
+        oldLayout: from,
+        newLayout: to,
+        srcQueueFamilyIndex: 0xFFFFFFFF,
+        dstQueueFamilyIndex: 0xFFFFFFFF,
+        image: image,
+        subresourceRange: raw.vk.VkImageSubresourceRange {
+            aspectMask: raw.vk.VK_IMAGE_ASPECT_COLOR_BIT,
+            baseMipLevel: 0,
+            levelCount: 1,
+            baseArrayLayer: 0,
+            layerCount: 1,
+        },
+    }
+    dependence := raw.vk.VkDependencyInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        pNext: 0 as rawptr,
+        dependencyFlags: 0,
+        memoryBarrierCount: 0, pMemoryBarriers: None,
+        bufferMemoryBarrierCount: 0, pBufferMemoryBarriers: None,
+        imageMemoryBarrierCount: 1, pImageMemoryBarriers: Some(&barrier),
+    }
+    gfx.device.fns.cmd_pipeline_barrier2(worker, Some(&dependence as rawptr))
+}
+
+private fn clear_word(at: rawptr, index: usize, value: f32) {
+    room := at as *f32
+    *(room.offset(index)) = value
+}
+
+fn begin(gfx: *core.Gfx, worker: rawptr, pass: *UserPass) {
+    fns := &gfx.device.fns
+    sheet := (*pass).target
+    if !(*pass).holds {
+        face(gfx, worker, (*sheet).image.handle,
+            raw.vk.VK_IMAGE_LAYOUT_UNDEFINED, raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            raw.vk.VK_PIPELINE_STAGE_2_NONE, raw.vk.VK_ACCESS_2_NONE,
+            raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            raw.vk.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT)
+    } else {
+        hold := raw.vk.VkMemoryBarrier2 {
+            sType: raw.vk.VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+            pNext: 0 as rawptr,
+            srcStageMask: raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            srcAccessMask: raw.vk.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+            dstStageMask: raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            dstAccessMask: raw.vk.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+        }
+        dependence := raw.vk.VkDependencyInfo {
+            sType: raw.vk.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+            pNext: 0 as rawptr,
+            dependencyFlags: 0,
+            memoryBarrierCount: 1, pMemoryBarriers: Some(&hold),
+            bufferMemoryBarrierCount: 0, pBufferMemoryBarriers: None,
+            imageMemoryBarrierCount: 0, pImageMemoryBarriers: None,
+        }
+        fns.cmd_pipeline_barrier2(worker, Some(&dependence as rawptr))
+    }
+    wipe := raw.vk.VkClearValue { __dux_bytes: [0, 0, 0, 0] }
+    if (*pass).clear {
+        clear_word(&wipe as rawptr, 0, (*pass).tone.r)
+        clear_word(&wipe as rawptr, 1, (*pass).tone.g)
+        clear_word(&wipe as rawptr, 2, (*pass).tone.b)
+        clear_word(&wipe as rawptr, 3, (*pass).tone.a)
+    }
+    load: c_uint = raw.vk.VK_ATTACHMENT_LOAD_OP_LOAD
+    if (*pass).clear {
+        load = raw.vk.VK_ATTACHMENT_LOAD_OP_CLEAR
+    }
+    attachment := raw.vk.VkRenderingAttachmentInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+        pNext: 0 as rawptr,
+        imageView: (*sheet).view,
+        imageLayout: raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        resolveMode: raw.vk.VK_RESOLVE_MODE_NONE,
+        resolveImageView: 0 as rawptr,
+        resolveImageLayout: raw.vk.VK_IMAGE_LAYOUT_GENERAL,
+        loadOp: load,
+        storeOp: raw.vk.VK_ATTACHMENT_STORE_OP_STORE,
+        clearValue: wipe,
+    }
+    scene_box := raw.vk.VkRenderingInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_RENDERING_INFO,
+        pNext: 0 as rawptr,
+        flags: 0,
+        renderArea: raw.vk.VkRect2D {
+            offset: raw.vk.VkOffset2D { x: 0, y: 0 },
+            extent: raw.vk.VkExtent2D { width: (*sheet).width, height: (*sheet).height },
+        },
+        layerCount: 1,
+        viewMask: 0,
+        colorAttachmentCount: 1,
+        pColorAttachments: Some(&attachment),
+        pDepthAttachment: None,
+        pStencilAttachment: None,
+    }
+    fns.cmd_begin_rendering(worker, Some(&scene_box as rawptr))
+    viewport := raw.vk.VkViewport {
+        x: 0.0, y: 0.0,
+        width: (*sheet).width as f32, height: (*sheet).height as f32,
+        minDepth: 0.0, maxDepth: 1.0,
+    }
+    scissor := raw.vk.VkRect2D {
+        offset: raw.vk.VkOffset2D { x: 0, y: 0 },
+        extent: raw.vk.VkExtent2D { width: (*sheet).width, height: (*sheet).height },
+    }
+    fns.cmd_set_viewport(worker, 0, 1, Some(&viewport as rawptr))
+    fns.cmd_set_scissor(worker, 0, 1, Some(&scissor as rawptr))
+    fns.cmd_bind_pipeline(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS, (*pass).pipeline)
+    if (*pass).set != 0 as rawptr {
+        fns.cmd_bind_descriptor_sets(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS,
+            (*pass).layout, 0, 1, Some(&(*pass).set as rawptr), 0, None)
+    }
+    if (*pass).push.len() > 0 {
+        fns.cmd_push_constants(worker, (*pass).layout, raw.vk.VK_SHADER_STAGE_ALL, 0,
+            (16 as u32), &(*pass).push[0] as rawptr)
+    }
+    bind := (*pass).vertex
+    offset: c_ulong = 0
+    fns.cmd_bind_vertex_buffers(worker, 0, 1, &bind as rawptr, &offset)
+}
+
+fn end(gfx: *core.Gfx, worker: rawptr, pass: *UserPass) {
+    gfx.device.fns.cmd_draw(worker, (*pass).drawn, 1, 0, 0)
+    gfx.device.fns.cmd_end_rendering(worker)
+    if (*pass).sampled {
+        face(gfx, worker, (*(*pass).target).image.handle,
+            raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            raw.vk.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+            raw.vk.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+            raw.vk.VK_ACCESS_2_SHADER_READ_BIT)
+    }
+}
+
+// The graph's word on a game's passes: run everything planted at one
+// place, in the order they were listed.
+fn run_after(gfx: *core.Gfx, worker: rawptr, users: []UserPass, place: i64) {
+    for at in 0..users.len() {
+        if users[at].place == place {
+            pass := &users[at]
+            begin(gfx, worker, pass)
+            end(gfx, worker, pass)
+        }
+    }
+}
+
+// The last word a windowed frame needs after a user pass has drawn on
+// the image shown: it leaves attachment layout for the present engine.
+fn present(gfx: *core.Gfx, worker: rawptr, image: rawptr) {
+    face(gfx, worker, image,
+        raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        raw.vk.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+        raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        raw.vk.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+        raw.vk.VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, raw.vk.VK_ACCESS_2_NONE)
+}

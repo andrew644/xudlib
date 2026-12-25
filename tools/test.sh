@@ -84,6 +84,9 @@ duxc run tests/render/case_skin.dux
 step "the post chain"
 duxc run tests/render/case_post.dux
 
+step "the escape hatch"
+duxc run tests/render/case_rendertarget.dux
+
 step "the pipeline cache blob"
 duxc run tests/render/case_pipeline_cache.dux
 
@@ -108,6 +111,7 @@ duxc build examples/models_lighting.dux -o out/models_lighting
 duxc build examples/hello_model.dux -o out/hello_model
 duxc build examples/hello_textured_model.dux -o out/hello_textured_model
 duxc build examples/hello_animated_model.dux -o out/hello_animated_model
+duxc build examples/own_pass.dux -o out/own_pass
 
 step "the lighting example runs"
 XUD_HIDDEN=1 XUD_FRAMES=8 ./out/models_lighting
@@ -122,6 +126,10 @@ duxc build examples/showcase.dux -o out/showcase
 
 step "the showcase runs"
 XUD_HIDDEN=1 XUD_FRAMES=8 ./out/showcase
+
+step "the escape hatch example runs"
+XUD_HIDDEN=1 XUD_FRAMES=8 ./out/own_pass > out/own_pass.log 2>&1 || { cat out/own_pass.log; exit 1; }
+grep -q "leaked" out/own_pass.log && { echo "own_pass leaked"; cat out/own_pass.log; exit 1; }
 
 echo
 echo "gate: green"

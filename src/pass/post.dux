@@ -218,6 +218,27 @@ fn open(gfx: *core.Gfx, rig: *scene.Scene, mind: *pipeline.Builder, wish: Wish) 
     ldr_view := alloc.view_of(&gfx.device, ldr.handle, ldr_format(), raw.vk.VK_IMAGE_ASPECT_COLOR_BIT)?
 
     sight := desc.make_sampler(&gfx.device, false, true, None)?
+    bench: cmd.Pool = cmd.Pool { handle: 0 as rawptr, buffer: 0 as rawptr }
+    opener := cmd.begin_once(&gfx.device, &bench)?
+    for rung in 0..MIPS {
+        ladder_face(gfx, opener, down[rung].handle,
+            raw.vk.VK_IMAGE_LAYOUT_UNDEFINED, raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            raw.vk.VK_PIPELINE_STAGE_2_NONE, raw.vk.VK_ACCESS_2_NONE,
+            raw.vk.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, raw.vk.VK_ACCESS_2_SHADER_READ_BIT)
+    }
+    for rung in 0..(MIPS - 1) {
+        ladder_face(gfx, opener, up[rung].handle,
+            raw.vk.VK_IMAGE_LAYOUT_UNDEFINED, raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            raw.vk.VK_PIPELINE_STAGE_2_NONE, raw.vk.VK_ACCESS_2_NONE,
+            raw.vk.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, raw.vk.VK_ACCESS_2_SHADER_READ_BIT)
+    }
+    ladder_face(gfx, opener, ldr.handle,
+        raw.vk.VK_IMAGE_LAYOUT_UNDEFINED, raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        raw.vk.VK_PIPELINE_STAGE_2_NONE, raw.vk.VK_ACCESS_2_NONE,
+        raw.vk.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, raw.vk.VK_ACCESS_2_SHADER_READ_BIT)
+    cmd.finish(&gfx.device, &bench)?
+    cmd.submit_and_wait(&gfx.device, opener)?
+    cmd.end(&gfx.device, &bench)
     rows := makes(desc.Binding, 2)
     rows[0] = desc.Binding { slot: 0, kind: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT, count: 1 }
     rows[1] = desc.Binding { slot: 1, kind: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT, count: 1 }
@@ -255,9 +276,7 @@ fn open(gfx: *core.Gfx, rig: *scene.Scene, mind: *pipeline.Builder, wish: Wish) 
         desc.give_face(&gfx.device, set_up[rung], 1, sampler_kind, down_view[rung], sight, readonly)
     }
     desc.give_face(&gfx.device, set_fxaa, 0, sampler_kind, ldr_view, sight, readonly)
-    if wish.bloom {
-        desc.give_face(&gfx.device, (*rig).set_tone, 1, sampler_kind, up_view[0], sight, readonly)
-    }
+    desc.give_face(&gfx.device, (*rig).set_tone, 1, sampler_kind, up_view[0], sight, readonly)
 
     return Ok(Post {
         wish: wish, width: width, height: height,
@@ -333,12 +352,6 @@ fn run(gfx: *core.Gfx, rig: *scene.Scene, post: *Post, worker: rawptr,
     }
 
     onto_ldr := (*post).wish.fxaa
-    face := (*rig).hdr_view
-    if (*post).wish.bloom {
-        face = (*post).up_view[0]
-    }
-    desc.give_face(&gfx.device, (*rig).set_tone, 1, raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-        face, (*rig).hdr_sampler, raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
     target_view := swap_view
     target_image := swap_image
     if onto_ldr {

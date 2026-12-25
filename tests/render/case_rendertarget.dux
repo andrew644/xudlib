@@ -1,0 +1,275 @@
+package case_rendertarget
+
+// core_rendertarget, ported headless (§8.12's escape hatch). Half the
+// frame is drawn into an offscreen 128² target by a pass the program
+// wrote itself — planted after the main pass, recorded by the graph; the
+// finished image comes back as an ordinary picture in the SAME frame: a
+// second user pass, planted after the tonemap, samples the target onto a
+// quarter of the screen. The readback proves both halves: the maroon the
+// first pass painted lands in the lower half of the sampled quad, the
+// target's own clear colour in the upper half, and the rest of the screen
+// never saw either.
+
+import xud.gfx.core
+import xud.pass.scene
+import xud.pass.pipeline
+import xud.pass.graph
+import xud.pass.post
+import xud.vk.raw
+import xud.vk.cmd
+import xud.vk.error
+import xud.vk.desc
+import xud.vk.alloc
+import xud.vk.instance
+import xud.light
+import xud.math
+import xud.load.png
+
+const SIDE: u32 = 160
+const QUARTER: u32 = 128
+
+fn bake_sprite(mind: *pipeline.Builder, source: string, format: c_uint, sets: []rawptr, push: u32) -> pipeline.Rite {
+    rows := makes(pipeline.Attribute, 2)
+    rows[0] = pipeline.Attribute { location: 0, format: raw.vk.VK_FORMAT_R32G32_SFLOAT as u32, offset: 0 }
+    rows[1] = pipeline.Attribute { location: 1, format: raw.vk.VK_FORMAT_R32G32_SFLOAT as u32, offset: 8 }
+    colours := makes(u32, 1)
+    colours[0] = format as u32
+    wish := pipeline.Recipe {
+        vs: "vs/sprite", fs: source, stride: 16, rows: rows,
+        samples: raw.vk.VK_SAMPLE_COUNT_1_BIT as u32,
+        colours: colours, depth: raw.vk.VK_FORMAT_UNDEFINED as u32,
+        test: false, write: false, biased: false, blend: false, back_cull: false,
+        lines: false, skinned: false, push: push, sets: sets,
+    }
+    made := match pipeline.bake(mind, &wish) {
+        Ok(rite) => rite,
+        Err(why) => panic("the sprite pipeline would not bake"),
+    }
+    free(rows)
+    free(colours)
+    return made
+}
+
+// Two triangles, non-indexed, in the sprite's pos-uv rows.
+fn write_quad(mapped: rawptr, x0: f32, y0: f32, x1: f32, y1: f32) {
+    room := mapped as *f32
+    corner := 0
+    for corner < 6 {
+        u: f32 = 0.0
+        v: f32 = 0.0
+        if corner == 1 || corner == 2 || corner == 4 {
+            u = 1.0
+        }
+        if corner == 2 || corner == 4 || corner == 5 {
+            v = 1.0
+        }
+        x := x0
+        if u > 0.5 {
+            x = x1
+        }
+        y := y0
+        if v > 0.5 {
+            y = y1
+        }
+        *(room.offset((corner * 4) as i64)) = x
+        *(room.offset((corner * 4 + 1) as i64)) = y
+        *(room.offset((corner * 4 + 2) as i64)) = u
+        *(room.offset((corner * 4 + 3) as i64)) = v
+        corner = corner + 1
+    }
+}
+
+fn at_pixel(pixels: []u8, col: i64, row: i64) -> (i64, i64, i64) {
+    at := ((row * (SIDE as i64) + col) * 4) as usize
+    return (pixels[at] as i64, pixels[at + 1] as i64, pixels[at + 2] as i64)
+}
+
+fn main() {
+    woken := match core.headless(true) {
+        Ok(inner) => inner,
+        Err(why) => panic("the renderer stayed asleep"),
+    }
+    slot := make(core.Gfx)
+    *slot = woken
+    shown := match core.target(slot, SIDE, SIDE) {
+        Ok(one) => one,
+        Err(why) => panic("no frame to draw into"),
+    }
+    slot_shown := make(core.Target)
+    *slot_shown = shown
+    mind := pipeline.open_builder(slot)
+    stage := match scene.born(slot, SIDE, SIDE, raw.vk.VK_SAMPLE_COUNT_1_BIT as u32, light.BUFFER_WORDS) {
+        Ok(rig) => rig,
+        Err(why) => panic("the frame graph would not form"),
+    }
+    chain := match post.open(slot, &stage, &mind, post.Wish { bloom: false, fxaa: false }) {
+        Ok(ladder) => ladder,
+        Err(why) => panic("the post chain would not open"),
+    }
+
+    bgra := raw.vk.VK_FORMAT_B8G8R8A8_UNORM
+    rgba := bgra
+    sheet := make(graph.Target)
+    *sheet = match graph.create_target(slot, QUARTER, QUARTER, rgba) {
+        Ok(made) => made,
+        Err(why) => panic("the offscreen target would not open"),
+    }
+    screen := make(graph.Target)
+    *screen = graph.borrow((*slot_shown).image.handle, (*slot_shown).view, SIDE, SIDE,
+        raw.vk.VK_FORMAT_B8G8R8A8_UNORM)
+
+    field_pair := match graph.carve(slot, 24) {
+        Ok(pair) => pair,
+        Err(why) => panic("the field vertices would not carve"),
+    }
+    field := make(alloc.Buffer)
+    *field = field_pair.0
+    write_quad(field_pair.1, 0.0, 0.0, 1.0, 1.0)
+    quad_pair := match graph.carve(slot, 24) {
+        Ok(pair) => pair,
+        Err(why) => panic("the quad vertices would not carve"),
+    }
+    quad := make(alloc.Buffer)
+    *quad = quad_pair.0
+    write_quad(quad_pair.1, -0.75, -0.75, -0.25, -0.25)
+
+    sight := match desc.make_sampler(&slot.device, false, true, None) {
+        Ok(sampler) => sampler,
+        Err(why) => panic("no sampler for the picture"),
+    }
+    rows := makes(desc.Binding, 1)
+    rows[0] = desc.Binding { slot: 0, kind: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT, count: 1 }
+    layout_sample := match desc.make_layout(&slot.device, rows) {
+        Ok(face) => face,
+        Err(why) => panic("the sample layout would not form"),
+    }
+    free(rows)
+    sizes := makes(raw.vk.VkDescriptorPoolSize, 1)
+    sizes[0] = raw.vk.VkDescriptorPoolSize { type_: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, descriptorCount: 1 }
+    pool_sets := match desc.make_pool(&slot.device, sizes, 1) {
+        Ok(pool) => pool,
+        Err(why) => panic("no pool for the picture set"),
+    }
+    free(sizes)
+    set_sample := match desc.take(&slot.device, &pool_sets, layout_sample) {
+        Ok(face) => face,
+        Err(why) => panic("no set for the picture"),
+    }
+    desc.give_face(&slot.device, set_sample, 0, raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        (*sheet).view, sight, raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+
+    paint := makes(f32, 4)
+    paint[0] = 190.0 / 255.0
+    paint[1] = 33.0 / 255.0
+    paint[2] = 55.0 / 255.0
+    paint[3] = 1.0
+    bare := makes(f32, 0)
+    empty_sets := makes(rawptr, 0)
+    one_set := makes(rawptr, 1)
+    one_set[0] = layout_sample
+    rite_paint := bake_sprite(&mind, "fs/solid", rgba, empty_sets, 16)
+    rite_sample := bake_sprite(&mind, "fs/sample_tex", bgra, one_set, 0)
+    free(empty_sets)
+    free(one_set)
+    flat_sets := makes(rawptr, 1)
+    flat_sets[0] = stage.layout_tone
+    flat_rows := makes(pipeline.Attribute, 0)
+    flat_colour := makes(u32, 1)
+    flat_colour[0] = raw.vk.VK_FORMAT_B8G8R8A8_UNORM as u32
+    flat_wish := pipeline.Recipe {
+        vs: "vs/fullscreen", fs: "fs/tonemap", stride: 0, rows: flat_rows,
+        samples: raw.vk.VK_SAMPLE_COUNT_1_BIT as u32,
+        colours: flat_colour, depth: raw.vk.VK_FORMAT_UNDEFINED as u32,
+        test: false, write: false, biased: false, blend: false, back_cull: false,
+        lines: false, skinned: false, push: 16, sets: flat_sets,
+    }
+    tone := match pipeline.bake(&mind, &flat_wish) {
+        Ok(rite) => rite,
+        Err(why) => panic("the tonemap would not bake"),
+    }
+    free(flat_sets)
+    free(flat_rows)
+    free(flat_colour)
+
+    users := makes(graph.UserPass, 2)
+    users[0] = graph.UserPass {
+        place: graph.AFTER_MAIN, name: "field", target: sheet,
+        holds: false, clear: true, tone: math.Color { r: 245.0 / 255.0, g: 245.0 / 255.0, b: 245.0 / 255.0, a: 1.0 },
+        pipeline: rite_paint.pipeline, layout: rite_paint.layout, set: 0 as rawptr,
+        vertex: (*field).handle, stride: 16, drawn: 6, push: paint, sampled: true,
+    }
+    users[1] = graph.UserPass {
+        place: graph.AFTER_TONE, name: "sampled", target: screen,
+        holds: true, clear: false, tone: math.Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 },
+        pipeline: rite_sample.pipeline, layout: rite_sample.layout, set: set_sample,
+        vertex: (*quad).handle, stride: 16, drawn: 6, push: bare, sampled: false,
+    }
+
+    bench := cmd.Pool { handle: 0 as rawptr, buffer: 0 as rawptr }
+    worker := match cmd.begin_once(&slot.device, &bench) {
+        Ok(record) => record,
+        Err(why) => panic("no command buffer"),
+    }
+    night := math.Color { r: 0.04, g: 0.05, b: 0.08, a: 1.0 }
+    scene.begin_main(slot, &stage, worker, night)
+    scene.end_main(slot, &stage, worker)
+    graph.run_after(slot, worker, users, graph.AFTER_MAIN)
+    grade := makes(f32, 4)
+    grade[0] = 0.85
+    grade[1] = 0.0
+    grade[2] = 0.0
+    post.run(slot, &stage, &chain, worker, &tone, (*slot_shown).image.handle, (*slot_shown).view, grade, false)
+    graph.run_after(slot, worker, users, graph.AFTER_TONE)
+    match cmd.finish(&slot.device, &bench) {
+        Ok(_) => {},
+        Err(why) => panic("the frame would not finish"),
+    }
+    match cmd.submit_and_wait(&slot.device, worker) {
+        Ok(_) => {},
+        Err(why) => panic("the frame would not submit"),
+    }
+    cmd.end(&slot.device, &bench)
+    free(grade)
+    free(paint)
+    free(bare)
+
+    pixels := match core.read(slot, slot_shown) {
+        Ok(bits) => bits,
+        Err(why) => panic("the frame would not come back"),
+    }
+    png.write_file("out/rendertarget.png", SIDE, SIDE, pixels)
+    // The sampled quad spans rows 20..60, columns 20..60; the target's
+    // lower half is maroon, its upper half the target's own clear.
+    warm := at_pixel(pixels, 40, 50)
+    cool := at_pixel(pixels, 40, 30)
+    away := at_pixel(pixels, 40, 100)
+    println("case_rendertarget: maroon {} {} {} | clear {} {} {} | away {} {} {}",
+        warm.0, warm.1, warm.2, cool.0, cool.1, cool.2, away.0, away.1, away.2)
+    assert(warm.0 > 150 && warm.1 < 90 && warm.2 > 30 && warm.2 < 110)
+    assert(cool.0 > 200 && cool.1 > 200 && cool.2 > 200)
+    assert(away.0 < 60)
+    free(pixels)
+
+    free(users)
+    graph.drop_target(slot, sheet)
+    free(sheet)
+    free(screen)
+    slot.device.fns.unmap_memory(slot.device.handle, (*field).chunk.memory)
+    alloc.destroy_buffer(&slot.device, field)
+    slot.device.fns.unmap_memory(slot.device.handle, (*quad).chunk.memory)
+    alloc.destroy_buffer(&slot.device, quad)
+    free(field)
+    free(quad)
+    desc.destroy_pool(&slot.device, &pool_sets)
+    desc.destroy_sampler(&slot.device, &sight)
+    slot.device.fns.destroy_descriptor_set_layout(slot.device.handle, layout_sample, None)
+    post.close(slot, &chain)
+    scene.bury(slot, &stage)
+    pipeline.close_builder(&mind)
+    core.destroy_target(slot, slot_shown)
+    free(slot_shown)
+    assert(instance.validation_count() == 0)
+    core.close(slot)
+    free(slot)
+    println("case_rendertarget: green")
+}

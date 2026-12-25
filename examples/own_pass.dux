@@ -1,0 +1,442 @@
+package own_pass
+
+// The door-2 escape hatch, taken for a walk in a real window (§8.12).
+// Nothing here goes through door 1's kit: the frame clears the main
+// pass, a user pass the program wrote itself draws a triangle into an
+// offscreen 256² target after the main pass, and a second user pass
+// plants that target on the window as a sampled picture after the
+// tonemap — the same frame wrote the image it shows. The graph owns the
+// layout barriers between the fixed passes and these two; the pipelines,
+// the descriptor set and the vertex buffer belong to the program.
+
+import xud.gfx
+import xud.gfx.core
+import xud.gfx.display
+import xud.input
+import xud.platform.glfw
+import xud.vk.error
+import xud.vk.instance
+import xud.vk.raw
+import xud.vk.cmd
+import xud.vk.desc
+import xud.vk.alloc
+import xud.pass.scene
+import xud.pass.pipeline
+import xud.pass.graph
+import xud.pass.post
+import xud.light
+import xud.math
+import std.strings
+
+const SIDE: u32 = 160
+const BOARD: u32 = 256
+
+extern "C" {
+    fn getenv(name: *c_char) -> *c_char
+}
+
+fn wants_hidden() -> bool {
+    return getenv(c"XUD_HIDDEN") != 0 as *c_char
+}
+
+fn frame_limit() -> u64 {
+    got := getenv(c"XUD_FRAMES")
+    if got == 0 as *c_char {
+        return 0
+    }
+    return match strings.parse_u64(got as string) {
+        Some(n) => n,
+        None => 0,
+    }
+}
+
+fn worth_another_go(why: error.Error) -> bool {
+    return match why {
+        error.Error::OutOfDate => true,
+        error.Error::Suboptimal => true,
+        error.Error::SurfaceUnavailable => true,
+        _ => false,
+    }
+}
+
+struct Stage {
+    renderer: gfx.Renderer,
+    board: gfx.Screen,
+    engine: *core.Gfx,
+    rig: *scene.Scene,
+    chain: *post.Post,
+    tone: pipeline.Rite,
+    mind: pipeline.Builder,
+    sheet: graph.Target,
+    screen: graph.Target,
+    paint_rite: pipeline.Rite,
+    sample_rite: pipeline.Rite,
+    layout_sample: rawptr,
+    pool: desc.Pool,
+    set_sample: rawptr,
+    sight: rawptr,
+    triangle: alloc.Buffer,
+    triangle_mapped: rawptr,
+    quad: alloc.Buffer,
+    quad_mapped: rawptr,
+    users: []graph.UserPass,
+    paint: []f32,
+    bare: []f32,
+}
+
+fn bake_sprite(mind: *pipeline.Builder, source: string, format: c_uint, sets: []rawptr, push: u32) -> pipeline.Rite {
+    rows := makes(pipeline.Attribute, 2)
+    rows[0] = pipeline.Attribute { location: 0, format: raw.vk.VK_FORMAT_R32G32_SFLOAT as u32, offset: 0 }
+    rows[1] = pipeline.Attribute { location: 1, format: raw.vk.VK_FORMAT_R32G32_SFLOAT as u32, offset: 8 }
+    colours := makes(u32, 1)
+    colours[0] = format as u32
+    wish := pipeline.Recipe {
+        vs: "vs/sprite", fs: source, stride: 16, rows: rows,
+        samples: raw.vk.VK_SAMPLE_COUNT_1_BIT as u32,
+        colours: colours, depth: raw.vk.VK_FORMAT_UNDEFINED as u32,
+        test: false, write: false, biased: false, blend: false, back_cull: false,
+        lines: false, skinned: false, push: push, sets: sets,
+    }
+    made := match pipeline.bake(mind, &wish) {
+        Ok(rite) => rite,
+        Err(why) => panic("the sprite pipeline would not bake"),
+    }
+    free(rows)
+    free(colours)
+    return made
+}
+
+fn write_rows(mapped: rawptr, rows: []f32) {
+    room := mapped as *f32
+    for at in 0..rows.len() {
+        *(room.offset(at as i64)) = rows[at]
+    }
+}
+
+fn forge(stage: *Stage, width: u32, height: u32) {
+    rig_cell := make(scene.Scene)
+    *rig_cell = match scene.born((*stage).engine, width, height, gfx.screen_samples(&(*stage).board) as u32, light.BUFFER_WORDS) {
+        Ok(rig) => rig,
+        Err(why) => panic("the frame graph would not form"),
+    }
+    (*stage).rig = rig_cell
+    chain_cell := make(post.Post)
+    *chain_cell = match post.open((*stage).engine, rig_cell, &(*stage).mind, post.Wish { bloom: false, fxaa: false }) {
+        Ok(ladder) => ladder,
+        Err(why) => panic("the post chain would not open"),
+    }
+    (*stage).chain = chain_cell
+
+    tone_sets := makes(rawptr, 1)
+    tone_sets[0] = (*rig_cell).layout_tone
+    tone_rows := makes(pipeline.Attribute, 0)
+    tone_colour := makes(u32, 1)
+    tone_colour[0] = gfx.screen_format(&(*stage).board) as u32
+    tone_wish := pipeline.Recipe {
+        vs: "vs/fullscreen", fs: "fs/tonemap", stride: 0, rows: tone_rows,
+        samples: raw.vk.VK_SAMPLE_COUNT_1_BIT as u32,
+        colours: tone_colour, depth: raw.vk.VK_FORMAT_UNDEFINED as u32,
+        test: false, write: false, biased: false, blend: false, back_cull: false,
+        lines: false, skinned: false, push: 16, sets: tone_sets,
+    }
+    (*stage).tone = match pipeline.bake(&(*stage).mind, &tone_wish) {
+        Ok(rite) => rite,
+        Err(why) => panic("the tonemap would not bake"),
+    }
+    free(tone_sets)
+    free(tone_rows)
+    free(tone_colour)
+
+    bgra := raw.vk.VK_FORMAT_B8G8R8A8_UNORM
+    sheet_cell := match graph.create_target((*stage).engine, BOARD, BOARD, bgra) {
+        Ok(made) => made,
+        Err(why) => panic("the offscreen target would not open"),
+    }
+    (*stage).sheet = sheet_cell
+    sight := match desc.make_sampler(&(*stage).engine.device, false, true, None) {
+        Ok(sampler) => sampler,
+        Err(why) => panic("no sampler for the picture"),
+    }
+    (*stage).sight = sight
+    rows := makes(desc.Binding, 1)
+    rows[0] = desc.Binding { slot: 0, kind: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT, count: 1 }
+    (*stage).layout_sample = match desc.make_layout(&(*stage).engine.device, rows) {
+        Ok(face) => face,
+        Err(why) => panic("the sample layout would not form"),
+    }
+    free(rows)
+    sizes := makes(raw.vk.VkDescriptorPoolSize, 1)
+    sizes[0] = raw.vk.VkDescriptorPoolSize { type_: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, descriptorCount: 1 }
+    (*stage).pool = match desc.make_pool(&(*stage).engine.device, sizes, 1) {
+        Ok(pool) => pool,
+        Err(why) => panic("no pool for the picture set"),
+    }
+    free(sizes)
+    (*stage).set_sample = match desc.take(&(*stage).engine.device, &(*stage).pool, (*stage).layout_sample) {
+        Ok(face) => face,
+        Err(why) => panic("no set for the picture"),
+    }
+    desc.give_face(&(*stage).engine.device, (*stage).set_sample, 0, raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        sheet_cell.view, sight, raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+
+    empty_sets := makes(rawptr, 0)
+    one_set := makes(rawptr, 1)
+    one_set[0] = (*stage).layout_sample
+    (*stage).paint_rite = bake_sprite(&(*stage).mind, "fs/solid", bgra, empty_sets, 16)
+    (*stage).sample_rite = bake_sprite(&(*stage).mind, "fs/sample_tex", gfx.screen_format(&(*stage).board), one_set, 0)
+    free(empty_sets)
+    free(one_set)
+
+    triangle_pair := match graph.carve((*stage).engine, 12) {
+        Ok(pair) => pair,
+        Err(why) => panic("the triangle would not carve"),
+    }
+    (*stage).triangle = triangle_pair.0
+    (*stage).triangle_mapped = triangle_pair.1
+    quad_pair := match graph.carve((*stage).engine, 24) {
+        Ok(pair) => pair,
+        Err(why) => panic("the quad would not carve"),
+    }
+    (*stage).quad = quad_pair.0
+    (*stage).quad_mapped = quad_pair.1
+    paint := makes(f32, 4)
+    paint[0] = 0.9
+    paint[1] = 0.25
+    paint[2] = 0.15
+    paint[3] = 1.0
+    (*stage).paint = paint
+    (*stage).bare = makes(f32, 0)
+
+    screen_borrow := graph.borrow(0 as rawptr, 0 as rawptr, width, height, gfx.screen_format(&(*stage).board))
+    screen_cell := make(graph.Target)
+    *screen_cell = screen_borrow
+    (*stage).screen = screen_borrow
+    users := makes(graph.UserPass, 2)
+    users[0] = graph.UserPass {
+        place: graph.AFTER_MAIN, name: "triangle", target: &(*stage).sheet,
+        holds: false, clear: true, tone: math.Color { r: 0.06, g: 0.07, b: 0.1, a: 1.0 },
+        pipeline: (*stage).paint_rite.pipeline, layout: (*stage).paint_rite.layout, set: 0 as rawptr,
+        vertex: triangle_pair.0.handle, stride: 16, drawn: 3, push: paint, sampled: true,
+    }
+    users[1] = graph.UserPass {
+        place: graph.AFTER_TONE, name: "picture", target: &(*stage).screen,
+        holds: true, clear: false, tone: math.Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 },
+        pipeline: (*stage).sample_rite.pipeline, layout: (*stage).sample_rite.layout, set: (*stage).set_sample,
+        vertex: quad_pair.0.handle, stride: 16, drawn: 6, push: (*stage).bare, sampled: false,
+    }
+    (*stage).users = users
+    free(screen_cell)
+    quad := makes(f32, 24)
+    corners := makes(f32, 8)
+    corners[0] = -0.85
+    corners[1] = -0.85
+    corners[2] = -0.45
+    corners[3] = -0.85
+    corners[4] = -0.85
+    corners[5] = -0.45
+    corners[6] = -0.45
+    corners[7] = -0.45
+    at := 0
+    for at < 6 {
+        u: f32 = 0.0
+        v: f32 = 0.0
+        if at == 1 || at == 2 || at == 4 {
+            u = 1.0
+        }
+        if at == 2 || at == 4 || at == 5 {
+            v = 1.0
+        }
+        x := corners[0]
+        if u > 0.5 {
+            x = corners[2]
+        }
+        y := corners[1]
+        if v > 0.5 {
+            y = corners[5]
+        }
+        quad[at * 4] = x
+        quad[at * 4 + 1] = y
+        quad[at * 4 + 2] = u
+        quad[at * 4 + 3] = v
+        at = at + 1
+    }
+    write_rows((*stage).quad_mapped, quad)
+    free(quad)
+    free(corners)
+}
+
+fn melt(stage: *Stage) {
+    free((*stage).users)
+    free((*stage).paint)
+    free((*stage).bare)
+    fns := &(*stage).engine.device.fns
+    fns.unmap_memory((*stage).engine.device.handle, (*stage).triangle.chunk.memory)
+    alloc.destroy_buffer(&(*stage).engine.device, &(*stage).triangle)
+    fns.unmap_memory((*stage).engine.device.handle, (*stage).quad.chunk.memory)
+    alloc.destroy_buffer(&(*stage).engine.device, &(*stage).quad)
+    desc.destroy_pool(&(*stage).engine.device, &(*stage).pool)
+    desc.destroy_sampler(&(*stage).engine.device, &(*stage).sight)
+    fns.destroy_descriptor_set_layout((*stage).engine.device.handle, (*stage).layout_sample, None)
+    graph.drop_target((*stage).engine, &(*stage).sheet)
+    post.close((*stage).engine, (*stage).chain)
+    free((*stage).chain)
+    scene.bury((*stage).engine, (*stage).rig)
+    free((*stage).rig)
+}
+
+// One frame: the triangle turns inside the target, and the window shows
+// the target. Both halves belong to the program; the order between the
+// fixed passes belongs to the graph.
+fn paint(stage: *Stage, see: *display.Shown, seconds: f64) {
+    engine := (*stage).engine
+    rig := (*stage).rig
+    turn := seconds as f32
+    rows := makes(f32, 12)
+    spoke: f32 = 0.0
+    for point in 0..3 {
+        x := 0.75 * math.cos(turn + (spoke as f32))
+        y := 0.75 * math.sin(turn + (spoke as f32))
+        rows[point * 4] = x
+        rows[point * 4 + 1] = y
+        rows[point * 4 + 2] = 0.5
+        rows[point * 4 + 3] = 0.5
+        spoke = spoke + 2.094
+    }
+    write_rows((*stage).triangle_mapped, rows)
+    free(rows)
+
+    (*stage).screen = graph.borrow((*see).image, (*see).view, (*see).width, (*see).height,
+        gfx.screen_format(&(*stage).board))
+
+    worker := (*see).buffer
+    night := math.Color { r: 0.02, g: 0.03, b: 0.05, a: 1.0 }
+    scene.begin_main(engine, rig, worker, night)
+    scene.end_main(engine, rig, worker)
+    graph.run_after(engine, worker, (*stage).users, graph.AFTER_MAIN)
+    grade := makes(f32, 4)
+    grade[0] = 1.6
+    grade[1] = 0.004
+    grade[2] = 0.0
+    post.run(engine, rig, (*stage).chain, worker, &(*stage).tone,
+        (*see).image, (*see).view, grade, false)
+    graph.run_after(engine, worker, (*stage).users, graph.AFTER_TONE)
+    graph.present(engine, worker, (*see).image)
+    free(grade)
+}
+
+fn main() {
+    win := glfw.blank()
+    reached := glfw.reach(c"xudlib: own pass", 960, 540, !wants_hidden(), &win)
+    if !reached {
+        println("own_pass wants a display, and this box has none")
+        return
+    }
+    asked := glfw.extensions()
+    requests := match asked {
+        Ok(list) => list,
+        Err(why) => panic("glfw named no instance extensions"),
+    }
+    woken := gfx.wake(true, &requests, Some((&glfw.presents) as instance.Presents))
+    renderer := match woken {
+        Ok(made) => made,
+        Err(why) => panic("no device shows this window"),
+    }
+    made_surface := glfw.surface(gfx.instance_handle(&renderer), &win)
+    surf := match made_surface {
+        Ok(at) => at,
+        Err(why) => panic("the window offers no surface"),
+    }
+    glfw.refresh(&win)
+    opened := gfx.screen(&renderer, surf, win.width, win.height, !wants_hidden())
+    board := match opened {
+        Ok(made) => made,
+        Err(why) => panic("no swapchain for this window"),
+    }
+    stage := Stage {
+        renderer: renderer, board: board, engine: gfx.engine(&renderer),
+        rig: 0 as *scene.Scene, chain: 0 as *post.Post,
+        tone: pipeline.Rite { layout: 0 as rawptr, pipeline: 0 as rawptr },
+        mind: pipeline.open_builder(gfx.engine(&renderer)),
+        sheet: graph.Target { image: alloc.Image { handle: 0 as rawptr, chunk: alloc.Chunk { memory: 0 as rawptr, memory_type: 0 } }, view: 0 as rawptr, width: 0, height: 0, format: 0 },
+        screen: graph.Target { image: alloc.Image { handle: 0 as rawptr, chunk: alloc.Chunk { memory: 0 as rawptr, memory_type: 0 } }, view: 0 as rawptr, width: 0, height: 0, format: 0 },
+        paint_rite: pipeline.Rite { layout: 0 as rawptr, pipeline: 0 as rawptr },
+        sample_rite: pipeline.Rite { layout: 0 as rawptr, pipeline: 0 as rawptr },
+        layout_sample: 0 as rawptr,
+        pool: desc.Pool { handle: 0 as rawptr },
+        set_sample: 0 as rawptr, sight: 0 as rawptr,
+        triangle: alloc.Buffer { handle: 0 as rawptr, chunk: alloc.Chunk { memory: 0 as rawptr, memory_type: 0 }, size: 0 },
+        triangle_mapped: 0 as rawptr,
+        quad: alloc.Buffer { handle: 0 as rawptr, chunk: alloc.Chunk { memory: 0 as rawptr, memory_type: 0 }, size: 0 },
+        quad_mapped: 0 as rawptr,
+        users: [], paint: [], bare: [],
+    }
+    forge(&stage, win.width, win.height)
+    limit := frame_limit()
+    counted: u64 = 0
+    started := glfw.now()
+    seen_at := make(display.Shown)
+
+    for !glfw.closing(&win) {
+        glfw.pump()
+        if input.tapped(input.ESCAPE) {
+            glfw.ask_to_close(&win)
+        }
+        glfw.refresh(&win)
+        if win.width == 0 || win.height == 0 {
+            glfw.nap(0.01)
+            continue
+        }
+        if gfx.resized(&stage.renderer, &stage.board, win.width, win.height) {
+            match gfx.resize(&stage.renderer, &stage.board, win.width, win.height) {
+                Ok(_) => {},
+                Err(why) => panic("the swapchain refused to be remade"),
+            }
+            melt(&stage)
+            forge(&stage, win.width, win.height)
+        }
+        opened_frame := gfx.show(&stage.renderer, &stage.board)
+        see := match opened_frame {
+            Ok(lit) => lit,
+            Err(why) => panic("the frame never began"),
+        }
+        held := gfx.grab(&stage.renderer, &stage.board, &see)
+        match held {
+            Ok(_) => {},
+            Err(why) => {
+                if worth_another_go(why) {
+                    match gfx.skip(&stage.renderer, &stage.board, &see) {
+                        Ok(_) => {},
+                        Err(nothing) => {},
+                    }
+                    continue
+                }
+                panic("no image to draw on")
+            },
+        }
+        *seen_at = see
+        paint(&stage, seen_at, glfw.now() - started)
+        gone := gfx.present(&stage.renderer, &stage.board, seen_at)
+        match gone {
+            Ok(_) => {},
+            Err(why) => {
+                if !worth_another_go(why) {
+                    panic("the present was refused")
+                }
+            },
+        }
+        counted = counted + 1
+        if limit != 0 && counted >= limit {
+            break
+        }
+    }
+    gfx.wait_idle(&stage.renderer)
+    println($"own_pass: frames={counted} messages={gfx.validation_messages(&stage.renderer)}")
+    melt(&stage)
+    pipeline.close_builder(&stage.mind)
+    gfx.destroy_screen(&stage.renderer, &stage.board)
+    gfx.drop_surface(&stage.renderer, surf)
+    gfx.destroy(&stage.renderer)
+    glfw.close(&win)
+    free(seen_at)
+    assert(gfx.validation_messages(&stage.renderer) == 0)
+}
