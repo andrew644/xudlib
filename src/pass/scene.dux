@@ -150,15 +150,16 @@ fn born(gfx: *core.Gfx, width: u32, height: u32, samples: u32, rig_words: usize)
     rows2[3] = desc.Binding { slot: 4, kind: raw.vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, stage: raw.vk.VK_SHADER_STAGE_COMPUTE_BIT, count: 1 }
     layout_cull := desc.make_layout(&gfx.device, rows2)?
     free(rows2)
-    rows3 := makes(desc.Binding, 1)
+    rows3 := makes(desc.Binding, 2)
     defer free(rows3)
     rows3[0] = desc.Binding { slot: 0, kind: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT, count: 1 }
+    rows3[1] = desc.Binding { slot: 1, kind: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT, count: 1 }
     layout_tone := desc.make_layout(&gfx.device, rows3)?
     sizes := makes(raw.vk.VkDescriptorPoolSize, 3)
     defer free(sizes)
     sizes[0] = raw.vk.VkDescriptorPoolSize { type_: raw.vk.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, descriptorCount: 2 }
     sizes[1] = raw.vk.VkDescriptorPoolSize { type_: raw.vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, descriptorCount: 6 }
-    sizes[2] = raw.vk.VkDescriptorPoolSize { type_: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, descriptorCount: (2 as u32) + (maps.SLOTS as u32) }
+    sizes[2] = raw.vk.VkDescriptorPoolSize { type_: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, descriptorCount: (3 as u32) + (maps.SLOTS as u32) }
     pool := desc.make_pool(&gfx.device, sizes, 3)?
     set_scene := desc.take(&gfx.device, &pool, layout_scene)?
     set_cull := desc.take(&gfx.device, &pool, layout_cull)?
@@ -174,6 +175,8 @@ fn born(gfx: *core.Gfx, width: u32, height: u32, samples: u32, rig_words: usize)
     desc.give_buffer(&gfx.device, set_cull, 2, raw.vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, grid.handle, (GRID_BYTES as u64))
     desc.give_buffer(&gfx.device, set_cull, 4, raw.vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, bounds.handle, (BOUNDS_WORDS * 4) as u64)
     desc.give_face(&gfx.device, set_tone, 0, raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        hdr_view, hdr_sampler, raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+    desc.give_face(&gfx.device, set_tone, 1, raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
         hdr_view, hdr_sampler, raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
     maps.into(&table, set_scene)
     sights := maps.sights(&table)

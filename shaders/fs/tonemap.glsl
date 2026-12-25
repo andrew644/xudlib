@@ -7,17 +7,20 @@ precision highp int;
 
 #include "common.glsl"
 
-// HDR in, display out (§8.13): exposure, the ACES approximation, a dither
-// against banding, and the sRGB transfer. The one exit every frame takes
-// once the main pass has written its floating-point world.
+// HDR in, display out (§8.13): the gathered bloom added on, exposure, the
+// ACES approximation, a dither against banding, and the sRGB transfer.
+// The one exit every frame takes once the main pass has written its
+// floating-point world. The bloom arrives on binding 1; a frame that runs
+// no bloom chain binds the scene there and leaves grade.z at zero.
 layout(location = 0) in vec2 uv;
 
 layout(location = 0) out vec4 out_colour;
 
 layout(binding = 0) uniform mediump sampler2D hdr_scene;
+layout(binding = 1) uniform mediump sampler2D bloom;
 
 layout(push_constant) uniform Push {
-    vec4 grade;        // x exposure, y dither amount, zw unused
+    vec4 grade;        // x exposure, y dither amount, z bloom gain, w unused
 } push;
 
 vec3 xud_aces(vec3 colour) {
@@ -35,7 +38,8 @@ float xud_hash(vec2 at) {
 }
 
 void main() {
-    vec3 scene = texture(hdr_scene, uv).rgb * push.grade.x;
+    vec3 scene = texture(hdr_scene, uv).rgb + texture(bloom, uv).rgb * push.grade.z;
+    scene *= push.grade.x;
     scene = xud_aces(scene);
     float dither = (xud_hash(gl_FragCoord.xy) - 0.5) * push.grade.y;
     vec3 coded = vec3(

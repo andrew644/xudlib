@@ -212,6 +212,7 @@ fn paint(stage: *Stage, see: *display.Shown, cam: *camera.Camera, at: model.Mesh
     grade := makes(f32, 4)
     grade[0] = 0.85
     grade[1] = 0.004
+    grade[2] = 0.0
     fns.cmd_push_constants(worker, (*stage).tone.layout, raw.vk.VK_SHADER_STAGE_ALL, 0, 16, &grade[0] as rawptr)
     fns.cmd_draw(worker, 3, 1, 0, 0)
     scene.end_tone(engine, rig, worker, (*see).image, true)

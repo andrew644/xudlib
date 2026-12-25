@@ -81,6 +81,9 @@ duxc run tests/render/case_model.dux
 step "the skin case"
 duxc run tests/render/case_skin.dux
 
+step "the post chain"
+duxc run tests/render/case_post.dux
+
 step "the pipeline cache blob"
 duxc run tests/render/case_pipeline_cache.dux
 

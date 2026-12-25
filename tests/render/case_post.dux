@@ -1,0 +1,286 @@
+package case_post
+
+// M8's post-chain case: one bright cube on a dark floor, drawn three
+// ways through `post.run`. The plain frame is the ruler. The bloomed
+// frame must leak light past the cube's silhouette — a probe a few
+// texels off the edge gets brighter, and only slightly so way out in the
+// corner. The FXAA'd frame must soften the same silhouette: the largest
+// single-step jump across the edge gets smaller, and the middle of the
+// cube is untouched.
+
+import xud.gfx.core
+import xud.gfx.shapes.kit
+import xud.pass.scene
+import xud.pass.pipeline
+import xud.pass.post
+import xud.vk.raw
+import xud.vk.cmd
+import xud.vk.error
+import xud.vk.instance
+import xud.light
+import xud.material
+import xud.math
+import xud.load.png
+
+const SIDE: i64 = 160
+
+fn byte_at(pixels: []u8, index: usize) -> i64 {
+    return pixels[index] as i64
+}
+
+fn luma(pixels: []u8, col: i64, row: i64) -> i64 {
+    at := (((row * SIDE + col) * 4)) as usize
+    return (byte_at(pixels, at) * 77 + byte_at(pixels, at + 1) * 150 + byte_at(pixels, at + 2) * 29) / 256
+}
+
+fn tone_pipe(mind: *pipeline.Builder, stage: *scene.Scene) -> pipeline.Rite {
+    sets := makes(rawptr, 1)
+    sets[0] = (*stage).layout_tone
+    flat := makes(pipeline.Attribute, 0)
+    shown := makes(u32, 1)
+    shown[0] = raw.vk.VK_FORMAT_B8G8R8A8_UNORM as u32
+    wish := pipeline.Recipe {
+        vs: "vs/fullscreen", fs: "fs/tonemap", stride: 0, rows: flat,
+        samples: raw.vk.VK_SAMPLE_COUNT_1_BIT as u32,
+        colours: shown, depth: raw.vk.VK_FORMAT_UNDEFINED as u32,
+        test: false, write: false, biased: false, blend: false, back_cull: false,
+        lines: false, skinned: false, push: 16, sets: sets,
+    }
+    made := match pipeline.bake(mind, &wish) {
+        Ok(rite) => rite,
+        Err(why) => panic("the tonemap would not bake"),
+    }
+    free(sets)
+    free(flat)
+    free(shown)
+    return made
+}
+
+fn cull_pipe(mind: *pipeline.Builder, stage: *scene.Scene) -> pipeline.Rite {
+    set := makes(rawptr, 1)
+    set[0] = (*stage).layout_cull
+    made := match pipeline.bake_compute(mind, "cs/light_cull", set) {
+        Ok(rite) => rite,
+        Err(why) => panic("the cull would not bake"),
+    }
+    free(set)
+    return made
+}
+
+// One frame: the floor, the cube, the sun aimed at the lens, and the
+// post chain's wish decided by the caller.
+fn shot(slot: *core.Gfx, stage: *scene.Scene, spun: *kit.Kit5, mind: *pipeline.Builder, chain: *post.Post,
+        target: *core.Target, view_proj: math.Mat4, eye: math.Vec3, bloom: bool, fxaa: bool) -> Result<[]u8, error.Error> {
+    (*chain).wish.bloom = bloom
+    (*chain).wish.fxaa = fxaa
+    scene.open_lane(stage, 0)
+    kit.open_frame_lit(spun, 0)
+    floor := material.pbr(math.Color { r: 0.03, g: 0.03, b: 0.035, a: 1.0 }, 0.0, 0.9)
+    cube := material.pbr(math.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }, 0.0, 0.4)
+    kit.cube_lit(slot, spun, 0, math.vec3(0.0, -0.6, 0.0), 14.0, 0.4, 14.0, kit.tone_of(&floor))
+    kit.cube_lit(slot, spun, 0, math.vec3(0.0, 0.0, 0.0), 0.55, 0.55, 0.55, kit.tone_of(&cube))
+    light.reset()
+    light.ambient(math.Color { r: 0.05, g: 0.05, b: 0.06, a: 1.0 }, 1.0)
+    light.directional(math.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }, 5.0, math.vec3(-0.35, -0.55, -0.76).normalized())
+    light.shadows(false)
+    shine := match light.sun() {
+        Some(beam) => beam,
+        None => panic("the sun forgot to rise"),
+    }
+    row := makes(f32, scene.frame_words())
+    row[0] = shine.direction.x
+    row[1] = shine.direction.y
+    row[2] = shine.direction.z
+    row[4] = shine.color.r
+    row[5] = shine.color.g
+    row[6] = shine.color.b
+    row[7] = shine.gain
+    row[8] = light.ambient_tone().r
+    row[9] = light.ambient_tone().g
+    row[10] = light.ambient_tone().b
+    row[11] = light.ambient_gain()
+    row[12] = eye.x
+    row[13] = eye.y
+    row[14] = eye.z
+    for word in 0..16 {
+        row[16 + word] = view_proj.m[word]
+        row[32 + word] = view_proj.m[word]
+    }
+    row[48] = 0.1
+    row[49] = 100.0
+    row[50] = (SIDE as f32)
+    row[51] = (SIDE as f32)
+    row[52] = 0.1
+    row[53] = 100.0
+    boxes := makes(f32, scene.bounds_words())
+    marks := makes(scene.Push, 3)
+    marks[0] = scene.write_frame(stage, 0, row)
+    marks[1] = scene.write_rig(stage, 0, light.packed())
+    marks[2] = scene.write_bounds(stage, 0, boxes)
+
+    pool := cmd.Pool { handle: 0 as rawptr, buffer: 0 as rawptr }
+    worker := cmd.begin_once(&slot.device, &pool)?
+    scene.land(slot, stage, worker, 0, marks)
+    kit.upload_lit(slot, spun, 0, worker)
+    pull := cull_pipe(mind, stage)
+    scene.cull(slot, stage, worker, pull.pipeline, pull.layout)
+    night := math.Color { r: 0.01, g: 0.01, b: 0.015, a: 1.0 }
+    scene.begin_main(slot, stage, worker, night)
+    wide := math.Frustum.open_all()
+    kit.paint_lit(slot, spun, 0, worker, view_proj, &wide)
+    scene.end_main(slot, stage, worker)
+    flat := tone_pipe(mind, stage)
+    grade := makes(f32, 4)
+    grade[0] = 0.32
+    grade[1] = 0.004
+    if bloom {
+        grade[2] = 1.0
+    }
+    post.run(slot, stage, chain, worker, &flat, (*target).image.handle, (*target).view, grade, false)
+    free(grade)
+    cmd.finish(&slot.device, &pool)?
+    cmd.submit_and_wait(&slot.device, worker)?
+    cmd.end(&slot.device, &pool)
+    free(row)
+    free(boxes)
+    free(marks)
+    return core.read(slot, target)
+}
+
+// The biggest one-column jump of luma along a row: the silhouette's
+// sharpest step. FXAA is asked to blunt it, and nothing else.
+fn sharpest_step(pixels: []u8, row: i64, from: i64, to: i64) -> i64 {
+    worst: i64 = 0
+    col := from
+    for col < to {
+        step := luma(pixels, col + 1, row) - luma(pixels, col, row)
+        if step < 0 {
+            step = -step
+        }
+        if step > worst {
+            worst = step
+        }
+        col = col + 1
+    }
+    return worst
+}
+
+// The pixels along a row that sit between the two sides — neither dark
+// nor bright. A hard step has at most one; a blunted edge makes more.
+fn between(pixels: []u8, row: i64, from: i64, to: i64, low_edge: i64, high_edge: i64) -> i64 {
+    counted: i64 = 0
+    col := from
+    for col < to {
+        seen := luma(pixels, col, row)
+        if seen > low_edge && seen < high_edge {
+            counted = counted + 1
+        }
+        col = col + 1
+    }
+    return counted
+}
+
+fn main() {
+    woken := match core.headless(true) {
+        Ok(inner) => inner,
+        Err(why) => panic("the renderer stayed asleep"),
+    }
+    slot := make(core.Gfx)
+    *slot = woken
+    target := match core.target(slot, SIDE as u32, SIDE as u32) {
+        Ok(one) => one,
+        Err(why) => panic("no frame to draw into"),
+    }
+    slot_target := make(core.Target)
+    *slot_target = target
+    mind := pipeline.open_builder(slot)
+    stage := match scene.born(slot, SIDE as u32, SIDE as u32, raw.vk.VK_SAMPLE_COUNT_1_BIT as u32, light.BUFFER_WORDS) {
+        Ok(rig) => rig,
+        Err(why) => panic("the frame graph would not form"),
+    }
+    spun := match kit.make_lit(slot, &stage) {
+        Ok(turns) => turns,
+        Err(why) => panic("the lit kit would not spin"),
+    }
+    chain := match post.open(slot, &stage, &mind, post.Wish { bloom: true, fxaa: true }) {
+        Ok(ladder) => ladder,
+        Err(why) => panic("the post chain would not open"),
+    }
+
+    eye := math.vec3(0.0, 0.0, 4.0)
+    view := math.Mat4.look_at(eye, math.vec3(0.0, 0.0, 0.0), math.vec3(0.0, 1.0, 0.0))
+    proj := math.Mat4.perspective(0.9, 1.0, 0.1, 100.0)
+    view_proj := proj.mul(view)
+
+    plain := match shot(slot, &stage, &spun, &mind, &chain, slot_target, view_proj, eye, false, false) {
+        Ok(bits) => bits,
+        Err(why) => panic("the plain frame would not draw"),
+    }
+    bloomed := match shot(slot, &stage, &spun, &mind, &chain, slot_target, view_proj, eye, true, false) {
+        Ok(bits) => bits,
+        Err(why) => panic("the bloom would not gather"),
+    }
+    softened := match shot(slot, &stage, &spun, &mind, &chain, slot_target, view_proj, eye, false, true) {
+        Ok(bits) => bits,
+        Err(why) => panic("fxaa would not smooth"),
+    }
+    png.write_file("out/post_plain.png", SIDE as u32, SIDE as u32, plain)
+    png.write_file("out/post_bloom.png", SIDE as u32, SIDE as u32, bloomed)
+    png.write_file("out/post_fxaa.png", SIDE as u32, SIDE as u32, softened)
+
+    // The cube spans the middle of the frame; its right edge sits near
+    // column 91 at the middle row. The halo probe sits just outside the
+    // silhouette, the corner probe far from any gathered light.
+    row := SIDE / 2
+    on_edge := luma(plain, 74, row)
+    off_edge := luma(plain, 100, row)
+    assert(on_edge > off_edge + 60)
+
+    halo_plain := luma(plain, 96, row)
+    halo_bloom := luma(bloomed, 96, row)
+    corner_plain := luma(plain, 10, 10)
+    corner_bloom := luma(bloomed, 10, 10)
+    core_plain := luma(plain, 80, row)
+    core_bloom := luma(bloomed, 80, row)
+    println("case_post: halo {}->{} corner {}->{} core {}->{}",
+        halo_plain, halo_bloom, corner_plain, corner_bloom, core_plain, core_bloom)
+    assert(halo_bloom > halo_plain + 10)
+    corner_gain := corner_bloom - corner_plain
+    if corner_gain < 0 {
+        corner_gain = -corner_gain
+    }
+    assert(corner_gain < halo_bloom - halo_plain)
+
+    // FXAA: the same silhouette, blunted. The step across the cube's
+    // left edge is the sharpest thing on that row, and it must shrink;
+    // the middle of the cube must not move.
+    plain_step := sharpest_step(plain, row, 60, 100)
+    soft_step := sharpest_step(softened, row, 60, 100)
+    hard_edge := between(plain, row, 60, 100, 40, 200)
+    soft_edge := between(softened, row, 60, 100, 40, 200)
+    quiet_plain := luma(plain, 80, row)
+    quiet_soft := luma(softened, 80, row)
+    println("case_post: step {}->{} between {}->{} core {}->{}", plain_step, soft_step, hard_edge, soft_edge, quiet_plain, quiet_soft)
+    assert(plain_step > 60)
+    assert(soft_step < plain_step)
+    assert(soft_edge > hard_edge)
+    drift := quiet_soft - quiet_plain
+    if drift < 0 {
+        drift = -drift
+    }
+    assert(drift < 12)
+
+    free(plain)
+    free(bloomed)
+    free(softened)
+    post.close(slot, &chain)
+    kit.put_lit(slot, &spun)
+    scene.bury(slot, &stage)
+    pipeline.close_builder(&mind)
+    core.destroy_target(slot, slot_target)
+    free(slot_target)
+    assert(instance.validation_count() == 0)
+    core.close(slot)
+    free(slot)
+    println("case_post: green")
+}

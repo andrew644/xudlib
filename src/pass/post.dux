@@ -1,0 +1,386 @@
+package xud.pass.post
+
+// `src/pass/post`. The back half of the fixed frame (§8.12 passes 2, 3
+// and the door out): the bloom chain's two mip ladders and their passes,
+// the LDR target the tonemap lands on when FXAA is wanted, and the one
+// recorder `run` that puts them all in order after the main pass. The
+// chain is two ladders, down and up, never one image read and written in
+// the same pass; the tonemap adds the gathered light with the push's z,
+// so a frame that runs no chain still binds the same tonemap and pays
+// nothing for it.
+
+import xud.gfx.core
+import xud.pass.scene
+import xud.pass.pipeline
+import xud.vk.device
+import xud.vk.raw
+import xud.vk.error
+import xud.vk.alloc
+import xud.vk.desc
+import xud.vk.cmd
+
+const MIPS: usize = 5
+const WHOLE: c_ulong = 18446744073709551615
+
+struct Wish {
+    bloom: bool,
+    fxaa: bool,
+}
+
+struct Post {
+    wish: Wish,
+    width: u32,
+    height: u32,
+    down: []alloc.Image,
+    down_view: []rawptr,
+    up: []alloc.Image,
+    up_view: []rawptr,
+    ldr: alloc.Image,
+    ldr_view: rawptr,
+    sight: rawptr,
+    layout_bloom: rawptr,
+    pool: desc.Pool,
+    set_pre: rawptr,
+    set_down: []rawptr,
+    set_up: []rawptr,
+    set_fxaa: rawptr,
+    pre: pipeline.Rite,
+    down_rite: pipeline.Rite,
+    up_rite: pipeline.Rite,
+    fxaa_rite: pipeline.Rite,
+}
+
+private fn hdr_format() -> c_uint {
+    return raw.vk.VK_FORMAT_B10G11R11_UFLOAT_PACK32
+}
+
+private fn ldr_format() -> c_uint {
+    return raw.vk.VK_FORMAT_B8G8R8A8_UNORM
+}
+
+fn side(full: u32, mip: i64) -> u32 {
+    half := full
+    for step in 0..mip + 1 {
+        half = half / (2 as u32)
+        if half < 1 {
+            half = 1
+        }
+    }
+    return half
+}
+
+private fn post_rite(mind: *pipeline.Builder, source: string, format: c_uint, set: rawptr) -> pipeline.Rite {
+    rows := makes(pipeline.Attribute, 0)
+    colours := makes(u32, 1)
+    colours[0] = format as u32
+    sets := makes(rawptr, 1)
+    sets[0] = set
+    wish := pipeline.Recipe {
+        vs: "vs/fullscreen", fs: source, stride: 0, rows: rows,
+        samples: raw.vk.VK_SAMPLE_COUNT_1_BIT as u32,
+        colours: colours, depth: raw.vk.VK_FORMAT_UNDEFINED as u32,
+        test: false, write: false, biased: false, blend: false, back_cull: false,
+        lines: false, skinned: false, push: 0, sets: sets,
+    }
+    made := match pipeline.bake(mind, &wish) {
+        Ok(rite) => rite,
+        Err(why) => panic("the post pipeline would not bake"),
+    }
+    free(rows)
+    free(colours)
+    free(sets)
+    return made
+}
+
+private fn ladder_face(gfx: *core.Gfx, worker: rawptr, image: rawptr, from: c_uint, to: c_uint,
+                       src_stage: c_ulong, src_access: c_ulong,
+                       dst_stage: c_ulong, dst_access: c_ulong) {
+    face := raw.vk.VkImageMemoryBarrier2 {
+        sType: raw.vk.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+        pNext: 0 as rawptr,
+        srcStageMask: src_stage,
+        srcAccessMask: src_access,
+        dstStageMask: dst_stage,
+        dstAccessMask: dst_access,
+        oldLayout: from,
+        newLayout: to,
+        srcQueueFamilyIndex: 0xFFFFFFFF,
+        dstQueueFamilyIndex: 0xFFFFFFFF,
+        image: image,
+        subresourceRange: raw.vk.VkImageSubresourceRange {
+            aspectMask: raw.vk.VK_IMAGE_ASPECT_COLOR_BIT,
+            baseMipLevel: 0,
+            levelCount: 1,
+            baseArrayLayer: 0,
+            layerCount: 1,
+        },
+    }
+    dependence := raw.vk.VkDependencyInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        pNext: 0 as rawptr,
+        dependencyFlags: 0,
+        memoryBarrierCount: 0, pMemoryBarriers: None,
+        bufferMemoryBarrierCount: 0, pBufferMemoryBarriers: None,
+        imageMemoryBarrierCount: 1, pImageMemoryBarriers: Some(&face),
+    }
+    gfx.device.fns.cmd_pipeline_barrier2(worker, Some(&dependence as rawptr))
+}
+
+private fn aim(gfx: *core.Gfx, worker: rawptr, width: u32, height: u32) {
+    viewport := raw.vk.VkViewport {
+        x: 0.0, y: 0.0,
+        width: width as f32, height: height as f32,
+        minDepth: 0.0, maxDepth: 1.0,
+    }
+    scissor := raw.vk.VkRect2D {
+        offset: raw.vk.VkOffset2D { x: 0, y: 0 },
+        extent: raw.vk.VkExtent2D { width: width, height: height },
+    }
+    gfx.device.fns.cmd_set_viewport(worker, 0, 1, Some(&viewport as rawptr))
+    gfx.device.fns.cmd_set_scissor(worker, 0, 1, Some(&scissor as rawptr))
+}
+
+private fn open_pass(gfx: *core.Gfx, worker: rawptr, view: rawptr, width: u32, height: u32) {
+    wipe := raw.vk.VkClearValue { __dux_bytes: [0, 0, 0, 0] }
+    attachment := raw.vk.VkRenderingAttachmentInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+        pNext: 0 as rawptr,
+        imageView: view,
+        imageLayout: raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        resolveMode: raw.vk.VK_RESOLVE_MODE_NONE,
+        resolveImageView: 0 as rawptr,
+        resolveImageLayout: raw.vk.VK_IMAGE_LAYOUT_GENERAL,
+        loadOp: raw.vk.VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+        storeOp: raw.vk.VK_ATTACHMENT_STORE_OP_STORE,
+        clearValue: wipe,
+    }
+    scene_box := raw.vk.VkRenderingInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_RENDERING_INFO,
+        pNext: 0 as rawptr,
+        flags: 0,
+        renderArea: raw.vk.VkRect2D {
+            offset: raw.vk.VkOffset2D { x: 0, y: 0 },
+            extent: raw.vk.VkExtent2D { width: width, height: height },
+        },
+        layerCount: 1,
+        viewMask: 0,
+        colorAttachmentCount: 1,
+        pColorAttachments: Some(&attachment),
+        pDepthAttachment: None,
+        pStencilAttachment: None,
+    }
+    gfx.device.fns.cmd_begin_rendering(worker, Some(&scene_box as rawptr))
+    aim(gfx, worker, width, height)
+}
+
+private fn shut_pass(gfx: *core.Gfx, worker: rawptr, image: rawptr) {
+    gfx.device.fns.cmd_end_rendering(worker)
+    ladder_face(gfx, worker, image,
+        raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        raw.vk.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+        raw.vk.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+        raw.vk.VK_ACCESS_2_SHADER_READ_BIT)
+}
+
+private fn draw_face(gfx: *core.Gfx, worker: rawptr, rite: *pipeline.Rite, set: rawptr) {
+    fns := &gfx.device.fns
+    fns.cmd_bind_pipeline(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS, (*rite).pipeline)
+    fns.cmd_bind_descriptor_sets(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS,
+        (*rite).layout, 0, 1, Some(&set as rawptr), 0, None)
+    fns.cmd_draw(worker, 3, 1, 0, 0)
+}
+
+fn open(gfx: *core.Gfx, rig: *scene.Scene, mind: *pipeline.Builder, wish: Wish) -> Result<Post, error.Error> {
+    width := (*rig).width
+    height := (*rig).height
+    use_bits: u32 = (raw.vk.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT as u32) | (raw.vk.VK_IMAGE_USAGE_SAMPLED_BIT as u32)
+    down := makes(alloc.Image, MIPS)
+    down_view := makes(rawptr, MIPS)
+    for rung in 0..MIPS {
+        down[rung] = alloc.create_image_sampled(&gfx.device, side(width, rung), side(height, rung),
+            hdr_format(), raw.vk.VK_IMAGE_TILING_OPTIMAL, use_bits as c_uint, raw.vk.VK_SAMPLE_COUNT_1_BIT)?
+        down_view[rung] = alloc.view_of(&gfx.device, down[rung].handle, hdr_format(),
+            raw.vk.VK_IMAGE_ASPECT_COLOR_BIT)?
+    }
+    up := makes(alloc.Image, MIPS - 1)
+    up_view := makes(rawptr, MIPS - 1)
+    for rung in 0..(MIPS - 1) {
+        up[rung] = alloc.create_image_sampled(&gfx.device, side(width, rung), side(height, rung),
+            hdr_format(), raw.vk.VK_IMAGE_TILING_OPTIMAL, use_bits as c_uint, raw.vk.VK_SAMPLE_COUNT_1_BIT)?
+        up_view[rung] = alloc.view_of(&gfx.device, up[rung].handle, hdr_format(),
+            raw.vk.VK_IMAGE_ASPECT_COLOR_BIT)?
+    }
+    ldr_use: c_uint = ((raw.vk.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT as u32) | (raw.vk.VK_IMAGE_USAGE_SAMPLED_BIT as u32)) as c_uint
+    ldr := alloc.create_image_sampled(&gfx.device, width, height, ldr_format(),
+        raw.vk.VK_IMAGE_TILING_OPTIMAL, ldr_use, raw.vk.VK_SAMPLE_COUNT_1_BIT)?
+    ldr_view := alloc.view_of(&gfx.device, ldr.handle, ldr_format(), raw.vk.VK_IMAGE_ASPECT_COLOR_BIT)?
+
+    sight := desc.make_sampler(&gfx.device, false, true, None)?
+    rows := makes(desc.Binding, 2)
+    rows[0] = desc.Binding { slot: 0, kind: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT, count: 1 }
+    rows[1] = desc.Binding { slot: 1, kind: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT, count: 1 }
+    layout_bloom := desc.make_layout(&gfx.device, rows)?
+    free(rows)
+
+    sizes := makes(raw.vk.VkDescriptorPoolSize, 1)
+    defer free(sizes)
+    sizes[0] = raw.vk.VkDescriptorPoolSize { type_: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, descriptorCount: 24 }
+    pool := desc.make_pool(&gfx.device, sizes, 12)?
+
+    set_pre := desc.take(&gfx.device, &pool, layout_bloom)?
+    set_down := makes(rawptr, MIPS - 1)
+    set_up := makes(rawptr, MIPS - 1)
+    for rung in 0..(MIPS - 1) {
+        set_down[rung] = desc.take(&gfx.device, &pool, layout_bloom)?
+        set_up[rung] = desc.take(&gfx.device, &pool, layout_bloom)?
+    }
+    set_fxaa := desc.take(&gfx.device, &pool, (*rig).layout_tone)?
+
+    readonly := raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+    sampler_kind := raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
+    desc.give_face(&gfx.device, set_pre, 0, sampler_kind, (*rig).hdr_view, sight, readonly)
+    desc.give_face(&gfx.device, set_pre, 1, sampler_kind, (*rig).hdr_view, sight, readonly)
+    for rung in 1..MIPS {
+        desc.give_face(&gfx.device, set_down[rung - 1], 0, sampler_kind, down_view[rung - 1], sight, readonly)
+        desc.give_face(&gfx.device, set_down[rung - 1], 1, sampler_kind, down_view[rung - 1], sight, readonly)
+    }
+    for rung in 0..(MIPS - 1) {
+        smaller := down_view[MIPS - 1]
+        if rung != MIPS - 2 {
+            smaller = up_view[rung + 1]
+        }
+        desc.give_face(&gfx.device, set_up[rung], 0, sampler_kind, smaller, sight, readonly)
+        desc.give_face(&gfx.device, set_up[rung], 1, sampler_kind, down_view[rung], sight, readonly)
+    }
+    desc.give_face(&gfx.device, set_fxaa, 0, sampler_kind, ldr_view, sight, readonly)
+    if wish.bloom {
+        desc.give_face(&gfx.device, (*rig).set_tone, 1, sampler_kind, up_view[0], sight, readonly)
+    }
+
+    return Ok(Post {
+        wish: wish, width: width, height: height,
+        down: down, down_view: down_view, up: up, up_view: up_view,
+        ldr: ldr, ldr_view: ldr_view,
+        sight: sight, layout_bloom: layout_bloom, pool: pool,
+        set_pre: set_pre, set_down: set_down, set_up: set_up, set_fxaa: set_fxaa,
+        pre: post_rite(mind, "fs/bloom_pre", hdr_format(), layout_bloom),
+        down_rite: post_rite(mind, "fs/bloom_down", hdr_format(), layout_bloom),
+        up_rite: post_rite(mind, "fs/bloom_up", hdr_format(), layout_bloom),
+        fxaa_rite: post_rite(mind, "fs/fxaa", ldr_format(), (*rig).layout_tone),
+    })
+}
+
+fn close(gfx: *core.Gfx, post: *Post) {
+    fns := &gfx.device.fns
+    desc.destroy_pool(&gfx.device, &(*post).pool)
+    desc.destroy_sampler(&gfx.device, &(*post).sight)
+    fns.destroy_descriptor_set_layout(gfx.device.handle, (*post).layout_bloom, None)
+    for rung in 0..MIPS {
+        fns.destroy_image_view(gfx.device.handle, (*post).down_view[rung], None)
+        alloc.destroy_image(&gfx.device, &(*post).down[rung])
+    }
+    for rung in 0..(MIPS - 1) {
+        fns.destroy_image_view(gfx.device.handle, (*post).up_view[rung], None)
+        alloc.destroy_image(&gfx.device, &(*post).up[rung])
+    }
+    free((*post).down)
+    free((*post).down_view)
+    free((*post).up)
+    free((*post).up_view)
+    free((*post).set_down)
+    free((*post).set_up)
+    fns.destroy_image_view(gfx.device.handle, (*post).ldr_view, None)
+    alloc.destroy_image(&gfx.device, &(*post).ldr)
+}
+
+// The back half of the frame, in order: every bloom pass the wish asks
+// for, the tonemap onto the LDR target (or straight to the image shown,
+// when FXAA is off), and FXAA's last word on the swapchain. The tonemap
+// rite comes from the caller — its push is the four words of `grade`:
+// exposure, dither, bloom gain, spare.
+fn run(gfx: *core.Gfx, rig: *scene.Scene, post: *Post, worker: rawptr,
+       tone: *pipeline.Rite, swap_image: rawptr, swap_view: rawptr, grade: []f32, to_present: bool) {
+    fns := &gfx.device.fns
+    if (*post).wish.bloom {
+        for rung in 0..MIPS {
+            ladder_face(gfx, worker, (*post).down[rung].handle,
+                raw.vk.VK_IMAGE_LAYOUT_UNDEFINED, raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                raw.vk.VK_PIPELINE_STAGE_2_NONE, raw.vk.VK_ACCESS_2_NONE,
+                raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                raw.vk.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT)
+            open_pass(gfx, worker, (*post).down_view[rung], side((*post).width, rung), side((*post).height, rung))
+            if rung == 0 {
+                draw_face(gfx, worker, &(*post).pre, (*post).set_pre)
+            } else {
+                draw_face(gfx, worker, &(*post).down_rite, (*post).set_down[rung - 1])
+            }
+            shut_pass(gfx, worker, (*post).down[rung].handle)
+        }
+        rung: i64 = (MIPS - 2) as i64
+        for rung >= 0 {
+            ladder_face(gfx, worker, (*post).up[rung].handle,
+                raw.vk.VK_IMAGE_LAYOUT_UNDEFINED, raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                raw.vk.VK_PIPELINE_STAGE_2_NONE, raw.vk.VK_ACCESS_2_NONE,
+                raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                raw.vk.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT)
+            open_pass(gfx, worker, (*post).up_view[rung], side((*post).width, rung), side((*post).height, rung))
+            draw_face(gfx, worker, &(*post).up_rite, (*post).set_up[rung])
+            shut_pass(gfx, worker, (*post).up[rung].handle)
+            rung = rung - 1
+        }
+    }
+
+    onto_ldr := (*post).wish.fxaa
+    face := (*rig).hdr_view
+    if (*post).wish.bloom {
+        face = (*post).up_view[0]
+    }
+    desc.give_face(&gfx.device, (*rig).set_tone, 1, raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        face, (*rig).hdr_sampler, raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+    target_view := swap_view
+    target_image := swap_image
+    if onto_ldr {
+        target_view = (*post).ldr_view
+        target_image = (*post).ldr.handle
+    }
+    ladder_face(gfx, worker, target_image,
+        raw.vk.VK_IMAGE_LAYOUT_UNDEFINED, raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        raw.vk.VK_PIPELINE_STAGE_2_NONE, raw.vk.VK_ACCESS_2_NONE,
+        raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        raw.vk.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT)
+    open_pass(gfx, worker, target_view, (*post).width, (*post).height)
+    fns.cmd_bind_pipeline(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS, (*tone).pipeline)
+    fns.cmd_bind_descriptor_sets(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS,
+        (*tone).layout, 0, 1, Some(&(*rig).set_tone as rawptr), 0, None)
+    fns.cmd_push_constants(worker, (*tone).layout, raw.vk.VK_SHADER_STAGE_ALL, 0, 16, &grade[0] as rawptr)
+    fns.cmd_draw(worker, 3, 1, 0, 0)
+    fns.cmd_end_rendering(worker)
+
+    if onto_ldr {
+        ladder_face(gfx, worker, (*post).ldr.handle,
+            raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            raw.vk.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+            raw.vk.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+            raw.vk.VK_ACCESS_2_SHADER_READ_BIT)
+        ladder_face(gfx, worker, swap_image,
+            raw.vk.VK_IMAGE_LAYOUT_UNDEFINED, raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            raw.vk.VK_PIPELINE_STAGE_2_NONE, raw.vk.VK_ACCESS_2_NONE,
+            raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            raw.vk.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT)
+        open_pass(gfx, worker, swap_view, (*post).width, (*post).height)
+        draw_face(gfx, worker, &(*post).fxaa_rite, (*post).set_fxaa)
+        fns.cmd_end_rendering(worker)
+    }
+    if to_present {
+        ladder_face(gfx, worker, swap_image,
+            raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            raw.vk.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+            raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            raw.vk.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+            raw.vk.VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, raw.vk.VK_ACCESS_2_NONE)
+    }
+}
