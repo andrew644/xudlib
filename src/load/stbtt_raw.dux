@@ -1,0 +1,7 @@
+package xud.load.stbtt_raw
+
+c_import stbtt {
+    include: "stb/stb_truetype.h",
+    flag: "-DSTB_TRUETYPE_IMPLEMENTATION",
+    link: "m",
+}

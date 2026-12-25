@@ -87,6 +87,9 @@ duxc run tests/render/case_post.dux
 step "the escape hatch"
 duxc run tests/render/case_rendertarget.dux
 
+step "the letters arrive"
+duxc run tests/render/case_text.dux
+
 step "the pipeline cache blob"
 duxc run tests/render/case_pipeline_cache.dux
 

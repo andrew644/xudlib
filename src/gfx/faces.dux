@@ -1,0 +1,492 @@
+package xud.gfx.faces
+
+import xud.vk.raw
+import xud.vk.error
+import xud.vk.device
+import xud.vk.alloc
+import xud.vk.cmd
+import xud.vk.desc
+import xud.gfx.core
+import xud.gfx.letters.font
+import xud.pass.pipeline
+import xud.load.fs as files
+import xud.load.stbtt_raw
+import xud.math
+
+const SIDE: usize = 2048
+const ATLAS_BYTES: usize = SIDE * SIDE
+const QUAD_ROOM: usize = 8192
+const WORDS_PER_VERTEX: usize = 8
+const VERTEX_BYTES: usize = QUAD_ROOM * WORDS_PER_VERTEX * 4
+const LANE_WORDS: usize = ATLAS_BYTES / 4 + VERTEX_BYTES / 4
+const LANE_COUNT: usize = 3
+const HOST_CACHED: u32 = 0x6
+const WHOLE: c_ulong = 18446744073709551615
+
+struct Glyph {
+    x0: f32, y0: f32, x1: f32, y1: f32,
+    xoff: f32, yoff: f32, advance: f32,
+}
+
+struct Face {
+    born: bool,
+    ttf: []u8,
+    ascent: f32,
+    line: f32,
+    plain: bool,
+    marks: []Glyph,
+}
+
+struct Lane {
+    stage: alloc.Buffer,
+    stage_mapped: rawptr,
+    mesh: alloc.Buffer,
+}
+
+struct Faces {
+    gfx: *core.Gfx,
+    mind: pipeline.Builder,
+    rite: pipeline.Rite,
+    layout: rawptr,
+    set: rawptr,
+    pool: desc.Pool,
+    sight: rawptr,
+    atlas: alloc.Image,
+    atlas_view: rawptr,
+    bytes: []u8,
+    used_row: usize,
+    dirty: bool,
+    awake: bool,
+    lanes: [Lane, 3],
+    rows: []f32,
+    written: usize,
+    turn: usize,
+    width: f32,
+    height: f32,
+    faces: []Face,
+    live: usize,
+    plain_h: i64,
+}
+
+private fn word_at(mapped: rawptr, at: usize, rows: []f32, count: usize) {
+    room := mapped as *f32
+    for word in 0..count {
+        *(room.offset((at + word) as i64)) = rows[word]
+    }
+}
+
+private fn byte_at(mapped: rawptr, at: usize, bytes: []u8) {
+    room := mapped as *u8
+    for byte in 0..bytes.len() {
+        *(room.offset((at + byte) as i64)) = bytes[byte]
+    }
+}
+
+private fn sheet_carve(gfx: *core.Gfx, usage: c_uint, props: u32, bytes: u64) -> (alloc.Buffer, rawptr) {
+    block := match alloc.create_buffer(&gfx.device, bytes, usage, props) {
+        Ok(made) => made,
+        Err(why) => panic("no room for the letter sheet"),
+    }
+    room: rawptr = 0 as rawptr
+    match error.check(gfx.device.fns.map_memory(gfx.device.handle, block.chunk.memory, 0, WHOLE, 0, &room), "vkMapMemory") {
+        Ok(_) => {},
+        Err(why) => panic("the letter sheet would not map"),
+    }
+    return (block, room)
+}
+
+fn open(gfx: *core.Gfx, format: u32, depth: u32, samples: u32) -> Result<*Faces, error.Error> {
+    made := make(Faces)
+    (*made).gfx = gfx
+    (*made).mind = pipeline.open_builder(gfx)
+    (*made).bytes = makes(u8, ATLAS_BYTES)
+    keep := (*made).bytes
+    for at in 0..ATLAS_BYTES {
+        keep[at] = 0
+    }
+    (*made).faces = makes(Face, 16)
+    born := alloc.create_image_sampled(&gfx.device, SIDE as u32, SIDE as u32,
+        raw.vk.VK_FORMAT_R8_UNORM, raw.vk.VK_IMAGE_TILING_OPTIMAL,
+        raw.vk.VK_IMAGE_USAGE_SAMPLED_BIT | raw.vk.VK_IMAGE_USAGE_TRANSFER_DST_BIT, 1)?
+    (*made).atlas = born
+    (*made).atlas_view = alloc.create_view(&gfx.device, born.handle, raw.vk.VK_FORMAT_R8_UNORM)?
+    (*made).sight = desc.make_sampler(&gfx.device, true, true, None)?
+    rows := makes(desc.Binding, 1)
+    rows[0] = desc.Binding {
+        slot: 0, kind: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        stage: raw.vk.VK_SHADER_STAGE_FRAGMENT_BIT, count: 1,
+    }
+    (*made).layout = desc.make_layout(&gfx.device, rows)?
+    free(rows)
+    counts := makes(raw.vk.VkDescriptorPoolSize, 1)
+    counts[0] = raw.vk.VkDescriptorPoolSize { type_: raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, descriptorCount: 1 }
+    (*made).pool = desc.make_pool(&gfx.device, counts, 1)?
+    free(counts)
+    (*made).set = desc.take(&gfx.device, &(*made).pool, (*made).layout)?
+    desc.give_face(&gfx.device, (*made).set, 0, raw.vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        (*made).atlas_view, (*made).sight, raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+    marks := makes(pipeline.Attribute, 3)
+    marks[0] = pipeline.Attribute { location: 0, format: raw.vk.VK_FORMAT_R32G32_SFLOAT as u32, offset: 0 }
+    marks[1] = pipeline.Attribute { location: 1, format: raw.vk.VK_FORMAT_R32G32_SFLOAT as u32, offset: 8 }
+    marks[2] = pipeline.Attribute { location: 2, format: raw.vk.VK_FORMAT_R32G32B32A32_SFLOAT as u32, offset: 16 }
+    colours := makes(u32, 1)
+    colours[0] = format
+    sets := makes(rawptr, 1)
+    sets[0] = (*made).layout
+    wish := pipeline.Recipe {
+        vs: c"vs/text", fs: c"fs/text", stride: 32, rows: marks,
+        samples: samples, colours: colours, depth: depth, test: false, write: false,
+        biased: false, blend: true, back_cull: false, lines: false, skinned: false,
+        push: 64, sets: sets,
+    }
+    (*made).rite = pipeline.bake(&(*made).mind, &wish)?
+    free(marks)
+    free(colours)
+    free(sets)
+    (*made).rows = makes(f32, QUAD_ROOM * WORDS_PER_VERTEX)
+    (*made).written = 0
+    (*made).turn = 0
+    for lane in 0..LANE_COUNT {
+        pair := sheet_carve(gfx, raw.vk.VK_BUFFER_USAGE_TRANSFER_SRC_BIT, HOST_CACHED, (LANE_WORDS * 4) as u64)
+        (*made).lanes[lane].stage = pair.0
+        (*made).lanes[lane].stage_mapped = pair.1
+        (*made).lanes[lane].mesh = match alloc.create_buffer(&gfx.device, VERTEX_BYTES as u64,
+            raw.vk.VK_BUFFER_USAGE_TRANSFER_DST_BIT | raw.vk.VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, 0x1) {
+            Ok(got) => got,
+            Err(why) => panic("no vertex room for the letters"),
+        }
+    }
+    return Ok(made)
+}
+
+private fn face(gfx: *core.Gfx, worker: rawptr, image: rawptr, from: c_uint, to: c_uint,
+                 src_stage: c_ulong, src_access: c_ulong, dst_stage: c_ulong, dst_access: c_ulong) {
+    wall := raw.vk.VkImageMemoryBarrier2 {
+        sType: raw.vk.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+        oldLayout: from, newLayout: to,
+        srcStageMask: src_stage, srcAccessMask: src_access,
+        dstStageMask: dst_stage, dstAccessMask: dst_access,
+        srcQueueFamilyIndex: 0xFFFFFFFF,
+        dstQueueFamilyIndex: 0xFFFFFFFF,
+        image: image,
+        subresourceRange: raw.vk.VkImageSubresourceRange {
+            aspectMask: raw.vk.VK_IMAGE_ASPECT_COLOR_BIT,
+            levelCount: 1, layerCount: 1, baseArrayLayer: 0, baseMipLevel: 0,
+        },
+        pNext: 0 as rawptr,
+    }
+    dependence := raw.vk.VkDependencyInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        pNext: 0 as rawptr, dependencyFlags: 0,
+        memoryBarrierCount: 0, pMemoryBarriers: None,
+        bufferMemoryBarrierCount: 0, pBufferMemoryBarriers: None,
+        imageMemoryBarrierCount: 1, pImageMemoryBarriers: Some(&wall),
+    }
+    gfx.device.fns.cmd_pipeline_barrier2(worker, Some(&dependence as rawptr))
+}
+
+// Everything the letters need before the pass opens: the atlas goes to
+// the GPU only when a face changed, and each frame's quad batch copies
+// with the vertex barrier. Record this into a command buffer that
+// submits ahead of the render pass — barriers are pass-illegal.
+fn upload(made: *Faces, worker: rawptr) {
+    fns := &(*made).gfx.device.fns
+    lane := &(*made).lanes[(*made).turn]
+    if (*made).dirty {
+        from := raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+        if !(*made).awake {
+            from = raw.vk.VK_IMAGE_LAYOUT_UNDEFINED
+        }
+        face((*made).gfx, worker, (*made).atlas.handle,
+            from, raw.vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            raw.vk.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, raw.vk.VK_ACCESS_2_SHADER_READ_BIT,
+            raw.vk.VK_PIPELINE_STAGE_2_TRANSFER_BIT, raw.vk.VK_ACCESS_2_TRANSFER_WRITE_BIT)
+        span := (*made).used_row * SIDE
+        byte_at(lane.stage_mapped, 0, (*made).bytes)
+        region := raw.vk.VkBufferImageCopy {
+            bufferOffset: 0, bufferRowLength: SIDE as u32, bufferImageHeight: SIDE as u32,
+            imageSubresource: raw.vk.VkImageSubresourceLayers {
+                aspectMask: raw.vk.VK_IMAGE_ASPECT_COLOR_BIT, layerCount: 1,
+                baseArrayLayer: 0, mipLevel: 0,
+            },
+            imageOffset: raw.vk.VkOffset3D { x: 0, y: 0, z: 0 },
+            imageExtent: raw.vk.VkExtent3D { width: SIDE as u32, height: (*made).used_row as u32, depth: 1 },
+        }
+        fns.cmd_copy_buffer_to_image(worker, (*lane).stage.handle, (*made).atlas.handle,
+            raw.vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, Some(&region as rawptr))
+        face((*made).gfx, worker, (*made).atlas.handle,
+            raw.vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            raw.vk.VK_PIPELINE_STAGE_2_TRANSFER_BIT, raw.vk.VK_ACCESS_2_TRANSFER_WRITE_BIT,
+            raw.vk.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, raw.vk.VK_ACCESS_2_SHADER_READ_BIT)
+        (*made).awake = true
+        (*made).dirty = false
+    }
+    if (*made).written == 0 {
+        return
+    }
+    word_at(lane.stage_mapped, ATLAS_BYTES / 4, (*made).rows, (*made).written)
+    copy := raw.vk.VkBufferCopy { srcOffset: ATLAS_BYTES as c_ulong, dstOffset: 0, size: ((*made).written * 4) as c_ulong }
+    fns.cmd_copy_buffer(worker, (*lane).stage.handle, (*lane).mesh.handle, 1, &copy as rawptr)
+    to_vertex := raw.vk.VkMemoryBarrier2 {
+        sType: raw.vk.VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+        srcStageMask: raw.vk.VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+        srcAccessMask: raw.vk.VK_ACCESS_2_TRANSFER_WRITE_BIT,
+        dstStageMask: raw.vk.VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
+        dstAccessMask: raw.vk.VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT,
+        pNext: 0 as rawptr,
+    }
+    dependence := raw.vk.VkDependencyInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        pNext: 0 as rawptr, dependencyFlags: 0,
+        memoryBarrierCount: 1, pMemoryBarriers: Some(&to_vertex),
+        bufferMemoryBarrierCount: 0, pBufferMemoryBarriers: None,
+        imageMemoryBarrierCount: 0, pImageMemoryBarriers: None,
+    }
+    fns.cmd_pipeline_barrier2(worker, Some(&dependence as rawptr))
+}
+
+fn plain(made: *Faces) -> i64 {
+    free_slot: i64 = 16
+    for slot in 0..16 {
+        if (*made).faces[slot].born {
+            if (*made).faces[slot].plain {
+                return slot as i64
+            }
+            continue
+        }
+        free_slot = slot
+        break
+    }
+    if free_slot == 16 {
+        return 0
+    }
+    face_row := make(Face)
+    (*face_row).born = true
+    (*face_row).ttf = makes(u8, 0)
+    (*face_row).marks = makes(Glyph, 128)
+    (*face_row).ascent = 12.0
+    (*face_row).line = 16.0
+    (*face_row).plain = true
+    base := (*made).used_row
+    at: usize = 0
+    for mark in 32..127 {
+        face_row.marks[mark] = Glyph { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0, xoff: 0.0, yoff: 0.0, advance: 12.0 }
+    }
+    for mark in 32..127 {
+        letter := mark as u8
+        if !font.holds(letter) {
+            continue
+        }
+        left := at * 12
+        for row in 0..font.HEIGHT {
+            bits := font.row_of(letter, row as usize)
+            for pixel in 0..5 {
+                if (bits >> (4 - pixel)) & 1 != 1 {
+                    continue
+                }
+                for dy in 0..2 {
+                    for dx in 0..2 {
+                        where := (base + row * 2 + dy) * SIDE + left + pixel * 2 + dx
+                        (*made).bytes[where] = 255
+                    }
+                }
+            }
+        }
+        face_row.marks[mark] = Glyph {
+            x0: left as f32, y0: base as f32, x1: (left + 10) as f32, y1: (base + 14) as f32,
+            xoff: 0.0, yoff: -12.0, advance: 12.0,
+        }
+        at = at + 1
+    }
+    (*made).used_row = base + 14
+    (*made).dirty = true
+    (*made).faces[free_slot] = *face_row
+    free(face_row)
+    (*made).live = (*made).live + 1
+    return free_slot as i64
+}
+
+fn load(made: *Faces, path: string, height: f32) -> Result<i64, error.Error> {
+    room: i64 = 16
+    for slot in 0..16 {
+        if !(*made).faces[slot].born {
+            room = slot
+            break
+        }
+    }
+    if room == 16 {
+        return Err(error.Error::OutOfHandles)
+    }
+    bytes := files.read_file(path)?
+    face_row := make(Face)
+    (*face_row).born = true
+    (*face_row).ttf = bytes
+    (*face_row).marks = makes(Glyph, 128)
+    head := bytes.data()
+    step := stbtt_raw.stbtt.stbtt_GetFontOffsetForIndex(head, 0)
+    high: f32 = 0.0
+    low: f32 = 0.0
+    gap: f32 = 0.0
+    stbtt_raw.stbtt.stbtt_GetScaledFontVMetrics(head, step, height, &high, &low, &gap)
+    (*face_row).ascent = high
+    (*face_row).line = high - low
+    baked := makes(stbtt_raw.stbtt.stbtt_bakedchar, 96)
+    atlas_at := (((*made).bytes.data() as usize) + (*made).used_row * SIDE) as rawptr
+    bottom := stbtt_raw.stbtt.stbtt_BakeFontBitmap(head, step, height, atlas_at,
+        SIDE as c_int, (SIDE - (*made).used_row) as c_int, 32, 96, &baked[0])
+    if bottom < 0 {
+        free(baked)
+        free(bytes)
+        free(face_row)
+        return Err(error.Error::Malformed(c"the atlas is full"))
+    }
+    base := (*made).used_row as f32
+    for mark in 32..128 {
+        chip := baked[mark - 32]
+        face_row.marks[mark] = Glyph {
+            x0: chip.x0 as f32, y0: chip.y0 as f32 + base, x1: chip.x1 as f32, y1: chip.y1 as f32 + base,
+            xoff: chip.xoff, yoff: chip.yoff, advance: chip.xadvance,
+        }
+    }
+    free(baked)
+    (*made).used_row = (*made).used_row + (bottom as usize)
+    (*made).dirty = true
+    (*made).faces[room] = *face_row
+    free(face_row)
+    (*made).live = (*made).live + 1
+    return Ok(room as i64)
+}
+
+fn line_height(made: *Faces, at: i64) -> f32 {
+    slot := at as usize
+    return (*made).faces[slot].line
+}
+
+fn width(made: *Faces, which: i64, text: string) -> f32 {
+    slot := which as usize
+    face_row := &(*made).faces[slot]
+    span: f32 = 0.0
+    step := 0
+    for at in 0..text.len() {
+        mark := text[step]
+        if (*face_row).plain && mark >= 97 && mark <= 122 {
+            mark = (mark - 32) as u8
+        }
+        if mark < 128 {
+            span = span + (*face_row).marks[mark].advance
+        }
+        step = step + 1
+    }
+    return span
+}
+
+fn begin(made: *Faces, width: f32, height: f32) {
+    (*made).written = 0
+    (*made).turn = ((*made).turn + 1) % LANE_COUNT
+    (*made).width = width
+    (*made).height = height
+}
+
+private fn corner(rows: []f32, at: usize, x: f32, y: f32, u: f32, v: f32, tone: math.Color) -> usize {
+    rows[at * 8] = x
+    rows[at * 8 + 1] = y
+    rows[at * 8 + 2] = u
+    rows[at * 8 + 3] = v
+    rows[at * 8 + 4] = tone.r
+    rows[at * 8 + 5] = tone.g
+    rows[at * 8 + 6] = tone.b
+    rows[at * 8 + 7] = tone.a
+    return at + 1
+}
+
+fn draw(made: *Faces, which: i64, x: f32, y: f32, text: string, tone: math.Color) {
+    slot := which as usize
+    face_row := &(*made).faces[slot]
+    pen := x
+    step := 0
+    for at in 0..text.len() {
+        mark := text[step]
+        if (*face_row).plain && mark >= 97 && mark <= 122 {
+            mark = (mark - 32) as u8
+        }
+        if mark < 128 {
+            chip := (*face_row).marks[mark]
+            if chip.x1 > chip.x0 && chip.y1 > chip.y0 && (*made).written + 6 <= QUAD_ROOM {
+                left := pen + chip.xoff
+                top := y + (*face_row).ascent + chip.yoff
+                right := left + (chip.x1 - chip.x0)
+                bottom := top + (chip.y1 - chip.y0)
+                wide := SIDE as f32
+                u0 := chip.x0 / wide
+                v0 := chip.y0 / wide
+                u1 := chip.x1 / wide
+                v1 := chip.y1 / wide
+                rows := (*made).rows
+                head := (*made).written / 8
+                corner(rows, head, left, top, u0, v0, tone)
+                corner(rows, head + 1, right, top, u1, v0, tone)
+                corner(rows, head + 2, left, bottom, u0, v1, tone)
+                corner(rows, head + 3, right, top, u1, v0, tone)
+                corner(rows, head + 4, right, bottom, u1, v1, tone)
+                corner(rows, head + 5, left, bottom, u0, v1, tone)
+                (*made).written = (*made).written + 48
+            }
+            pen = pen + chip.advance
+        }
+        step = step + 1
+    }
+}
+
+// Inside the pass: bind and draw. The batch copied while the frame was
+// still outside the render pass.
+fn paint(made: *Faces, worker: rawptr) {
+    if (*made).written == 0 {
+        return
+    }
+    fns := &(*made).gfx.device.fns
+    lane := &(*made).lanes[(*made).turn]
+    offsets: [c_ulong, 1] = [0]
+    handles: [rawptr, 1] = [(*lane).mesh.handle]
+    fns.cmd_bind_vertex_buffers(worker, 0, 1, &handles[0] as rawptr, Some(&offsets[0] as rawptr))
+    fns.cmd_bind_pipeline(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS, (*made).rite.pipeline)
+    fns.cmd_bind_descriptor_sets(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS,
+        (*made).rite.layout, 0, 1, Some(&(*made).set as rawptr), 0, None)
+    wide := (*made).width
+    tall := (*made).height
+    push := makes(f32, 16)
+    push[0] = 2.0 / wide
+    push[5] = -2.0 / tall
+    push[10] = 1.0
+    push[12] = -1.0
+    push[13] = 1.0
+    push[15] = 1.0
+    fns.cmd_push_constants(worker, (*made).rite.layout, raw.vk.VK_SHADER_STAGE_ALL, 0, 64, &push[0] as rawptr)
+    fns.cmd_draw(worker, ((*made).written / 8) as u32, 1, 0, 0)
+    free(push)
+}
+
+fn bury(made: *Faces) {
+    gfx := (*made).gfx
+    pipeline.close_builder(&(*made).mind)
+    fns := &gfx.device.fns
+    for lane in 0..LANE_COUNT {
+        fns.unmap_memory(gfx.device.handle, (*made).lanes[lane].stage.chunk.memory)
+        alloc.destroy_buffer(&gfx.device, &(*made).lanes[lane].stage)
+        alloc.destroy_buffer(&gfx.device, &(*made).lanes[lane].mesh)
+    }
+    desc.destroy_pool(&gfx.device, &(*made).pool)
+    desc.destroy_layout(&gfx.device, &(*made).layout)
+    fns.destroy_sampler(gfx.device.handle, (*made).sight, None)
+    fns.destroy_image_view(gfx.device.handle, (*made).atlas_view, None)
+    alloc.destroy_image(&gfx.device, &(*made).atlas)
+    for slot in 0..16 {
+        if (*made).faces[slot].born {
+            free((*made).faces[slot].ttf)
+            free((*made).faces[slot].marks)
+        }
+    }
+    free((*made).faces)
+    free((*made).bytes)
+    free((*made).rows)
+    free(made)
+}

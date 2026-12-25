@@ -1,0 +1,95 @@
+package xud.text
+
+import xud.gfx.core
+import xud.gfx.faces
+import xud.vk.error
+import xud.math
+
+private global hold: [u64, 1] = [0 # 1]
+
+private fn sheet() -> *faces.Faces {
+    return hold[0] as *faces.Faces
+}
+
+fn forge(gfx: *core.Gfx, format: u32, depth: u32, samples: u32) {
+    if hold[0] != 0 {
+        return
+    }
+    made := match faces.open(gfx, format, depth, samples) {
+        Ok(built) => built,
+        Err(why) => panic("no letters"),
+    }
+    hold[0] = made as u64
+}
+
+fn bury() {
+    if hold[0] == 0 {
+        return
+    }
+    faces.bury(sheet())
+    hold[0] = 0
+}
+
+fn plain() -> i64 {
+    if hold[0] == 0 {
+        return 0
+    }
+    return faces.plain(sheet())
+}
+
+fn load(path: string, pixel_height: f32) -> Result<i64, error.Error> {
+    if hold[0] == 0 {
+        return Err(error.Error::Internal(c"no letters yet"))
+    }
+    return faces.load(sheet(), path, pixel_height)
+}
+
+fn width(which: i64, words: string) -> f32 {
+    if hold[0] == 0 {
+        return 0.0
+    }
+    return faces.width(sheet(), which, words)
+}
+
+fn line_height(which: i64) -> f32 {
+    if hold[0] == 0 {
+        return 0.0
+    }
+    return faces.line_height(sheet(), which)
+}
+
+fn begin(width: f32, height: f32) {
+    if hold[0] == 0 {
+        return
+    }
+    faces.begin(sheet(), width, height)
+}
+
+fn draw(which: i64, x: f32, y: f32, words: string, tone: math.Color) {
+    if hold[0] == 0 {
+        return
+    }
+    faces.draw(sheet(), which, x, y, words, tone)
+}
+
+fn draw_aligned(which: i64, x: f32, y: f32, words: string, tone: math.Color, anchor: f32) {
+    if hold[0] == 0 {
+        return
+    }
+    left := x - width(which, words) * anchor
+    faces.draw(sheet(), which, left, y, words, tone)
+}
+
+fn upload(worker: rawptr) {
+    if hold[0] == 0 {
+        return
+    }
+    faces.upload(sheet(), worker)
+}
+
+fn paint(worker: rawptr) {
+    if hold[0] == 0 {
+        return
+    }
+    faces.paint(sheet(), worker)
+}

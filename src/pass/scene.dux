@@ -645,6 +645,63 @@ fn end_tone(gfx: *core.Gfx, scene: *Scene, worker: rawptr, image: rawptr, to_pre
     }
 }
 
+// The overlay pass draws over the toned frame without clearing it. The
+// image stays in attachment layout the whole time; only the access
+// changes hands between the tonemap and the letters.
+fn begin_overlay(gfx: *core.Gfx, scene: *Scene, worker: rawptr, image: rawptr, view: rawptr) {
+    let_face(gfx, worker, image, raw.vk.VK_IMAGE_ASPECT_COLOR_BIT, 1,
+        raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        raw.vk.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+        raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        raw.vk.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT)
+    wipe := raw.vk.VkClearValue { __dux_bytes: [0, 0, 0, 0] }
+    attachment := raw.vk.VkRenderingAttachmentInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+        pNext: 0 as rawptr,
+        imageView: view,
+        imageLayout: raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        resolveMode: raw.vk.VK_RESOLVE_MODE_NONE,
+        resolveImageView: 0 as rawptr,
+        resolveImageLayout: raw.vk.VK_IMAGE_LAYOUT_GENERAL,
+        loadOp: raw.vk.VK_ATTACHMENT_LOAD_OP_LOAD,
+        storeOp: raw.vk.VK_ATTACHMENT_STORE_OP_STORE,
+        clearValue: wipe,
+    }
+    scene_box := raw.vk.VkRenderingInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_RENDERING_INFO,
+        pNext: 0 as rawptr,
+        flags: 0,
+        renderArea: raw.vk.VkRect2D {
+            offset: raw.vk.VkOffset2D { x: 0, y: 0 },
+            extent: raw.vk.VkExtent2D { width: (*scene).width, height: (*scene).height },
+        },
+        layerCount: 1,
+        viewMask: 0,
+        colorAttachmentCount: 1,
+        pColorAttachments: Some(&attachment),
+        pDepthAttachment: None,
+        pStencilAttachment: None,
+    }
+    gfx.device.fns.cmd_begin_rendering(worker, Some(&scene_box as rawptr))
+    aim(gfx, worker, (*scene).width, (*scene).height)
+}
+
+fn end_overlay(gfx: *core.Gfx, scene: *Scene, worker: rawptr, image: rawptr, to_present: bool) {
+    fns := &gfx.device.fns
+    fns.cmd_end_rendering(worker)
+    if to_present {
+        let_face(gfx, worker, image, raw.vk.VK_IMAGE_ASPECT_COLOR_BIT, 1,
+            raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            raw.vk.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+            raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            raw.vk.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+            raw.vk.VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT,
+            raw.vk.VK_ACCESS_2_NONE)
+    }
+}
+
 fn resize(gfx: *core.Gfx, scene: *Scene, width: u32, height: u32) -> Result<Scene, error.Error> {
     rig_words := (*scene).rig_words
     samples := (*scene).samples

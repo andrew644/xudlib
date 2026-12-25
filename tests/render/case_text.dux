@@ -1,0 +1,158 @@
+package case_text
+
+// The letters arrive on the GPU: a face is baked into the atlas, the
+// batch is a handful of quads, and the frame comes back with the words
+// where they were placed. The plain face proves the built-in route; the
+// .ttf (when this box has one) proves stb_truetype. Both must put light
+// where the line was drawn and leave the empty band dark.
+
+import xud.gfx.core
+import xud.gfx.faces
+import xud.pass.scene
+import xud.pass.pipeline
+import xud.pass.post
+import xud.vk.raw
+import xud.vk.cmd
+import xud.vk.instance
+import xud.light
+import xud.math
+import xud.load.png
+
+const WIDE: u32 = 160
+const TALL: u32 = 80
+
+fn bake_tone(mind: *pipeline.Builder, stage: *scene.Scene) -> pipeline.Rite {
+    flat_sets := makes(rawptr, 1)
+    flat_sets[0] = stage.layout_tone
+    flat_rows := makes(pipeline.Attribute, 0)
+    flat_colour := makes(u32, 1)
+    flat_colour[0] = raw.vk.VK_FORMAT_B8G8R8A8_UNORM as u32
+    wish := pipeline.Recipe {
+        vs: "vs/fullscreen", fs: "fs/tonemap", stride: 0, rows: flat_rows,
+        samples: raw.vk.VK_SAMPLE_COUNT_1_BIT as u32,
+        colours: flat_colour, depth: raw.vk.VK_FORMAT_UNDEFINED as u32,
+        test: false, write: false, biased: false, blend: false, back_cull: false,
+        lines: false, skinned: false, push: 16, sets: flat_sets,
+    }
+    made := match pipeline.bake(mind, &wish) {
+        Ok(rite) => rite,
+        Err(why) => panic("the tonemap would not bake"),
+    }
+    free(flat_sets)
+    free(flat_rows)
+    free(flat_colour)
+    return made
+}
+
+fn lit_between(pixels: []u8, x0: i64, x1: i64, y0: i64, y1: i64) -> i64 {
+    seen: i64 = 0
+    for row in y0..y1 {
+        for col in x0..x1 {
+            at := ((row * (WIDE as i64) + col) * 4) as usize
+            if (pixels[at] as i64) > 120 && (pixels[at + 1] as i64) > 120 && (pixels[at + 2] as i64) > 120 {
+                seen = seen + 1
+            }
+        }
+    }
+    return seen
+}
+
+fn main() {
+    woken := match core.headless(true) {
+        Ok(inner) => inner,
+        Err(why) => panic("the renderer stayed asleep"),
+    }
+    slot := make(core.Gfx)
+    *slot = woken
+    shown := match core.target(slot, WIDE, TALL) {
+        Ok(one) => one,
+        Err(why) => panic("no frame to draw into"),
+    }
+    slot_shown := make(core.Target)
+    *slot_shown = shown
+    mind := pipeline.open_builder(slot)
+    stage := match scene.born(slot, WIDE, TALL, raw.vk.VK_SAMPLE_COUNT_1_BIT as u32, light.BUFFER_WORDS) {
+        Ok(rig) => rig,
+        Err(why) => panic("the frame graph would not form"),
+    }
+    chain := match post.open(slot, &stage, &mind, post.Wish { bloom: false, fxaa: false }) {
+        Ok(ladder) => ladder,
+        Err(why) => panic("the post chain would not open"),
+    }
+    tone := bake_tone(&mind, &stage)
+
+    sheet := match faces.open(slot, raw.vk.VK_FORMAT_B10G11R11_UFLOAT_PACK32 as u32,
+        raw.vk.VK_FORMAT_D32_SFLOAT as u32, raw.vk.VK_SAMPLE_COUNT_1_BIT as u32) {
+        Ok(built) => built,
+        Err(why) => panic("the letters would not open"),
+    }
+    plain := faces.plain(sheet)
+    got := faces.load(sheet, "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf", 16.0)
+    face := match got {
+        Ok(which) => which,
+        Err(why) => plain,
+    }
+    if face == plain {
+        println("case_text: no ttf on this box, the plain face stands in")
+    }
+
+    plain_wide := faces.width(sheet, plain, "II")
+    assert(plain_wide > 20.0 && plain_wide < 28.0)
+    assert(faces.line_height(sheet, plain) > 12.0)
+    ttf_wide := faces.width(sheet, face, "Hello")
+    assert(ttf_wide > 10.0)
+
+    bench := cmd.Pool { handle: 0 as rawptr, buffer: 0 as rawptr }
+    worker := match cmd.begin_once(&slot.device, &bench) {
+        Ok(record) => record,
+        Err(why) => panic("no command buffer"),
+    }
+    night := math.Color { r: 0.02, g: 0.03, b: 0.05, a: 1.0 }
+    faces.begin(sheet, WIDE as f32, TALL as f32)
+    faces.draw(sheet, plain, 6.0, 6.0, "HI 42", math.SILVER)
+    faces.draw(sheet, face, 6.0, 40.0, "Hello", math.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 })
+    faces.upload(sheet, worker)
+    scene.begin_main(slot, &stage, worker, night)
+    faces.paint(sheet, worker)
+    scene.end_main(slot, &stage, worker)
+    grade := makes(f32, 4)
+    grade[0] = 0.85
+    grade[1] = 0.0
+    grade[2] = 0.0
+    post.run(slot, &stage, &chain, worker, &tone, (*slot_shown).image.handle, (*slot_shown).view, grade, false)
+    match cmd.finish(&slot.device, &bench) {
+        Ok(_) => {},
+        Err(why) => panic("the frame would not finish"),
+    }
+    match cmd.submit_and_wait(&slot.device, worker) {
+        Ok(_) => {},
+        Err(why) => panic("the frame would not submit"),
+    }
+    cmd.end(&slot.device, &bench)
+    free(grade)
+
+    pixels := match core.read(slot, slot_shown) {
+        Ok(bits) => bits,
+        Err(why) => panic("the frame would not come back"),
+    }
+    png.write_file("out/text.png", WIDE, TALL, pixels)
+    capitals := lit_between(pixels, 0, 90, 56, 76)
+    between := lit_between(pixels, 0, 90, 44, 54)
+    hello := lit_between(pixels, 0, 90, 18, 42)
+    println("case_text: capitals {} between {} hello {}", capitals, between, hello)
+    assert(capitals > 25)
+    assert(between < 3)
+    assert(hello > 25)
+    free(pixels)
+
+    faces.bury(sheet)
+    post.close(slot, &chain)
+    scene.bury(slot, &stage)
+    pipeline.close_builder(&mind)
+    core.destroy_target(slot, slot_shown)
+    free(slot_shown)
+    assert(instance.validation_count() == 0)
+    core.close(slot)
+    free(slot)
+    println("case_text: green")
+}

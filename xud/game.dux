@@ -4,12 +4,12 @@ import xud.gfx.core
 import xud.gfx as door2
 import xud.gfx.display
 import xud.gfx.shapes.kit
-import xud.gfx.letters
 import xud.platform.glfw
 import xud.vk.error
 import xud.vk.instance
+import xud.vk.raw
 import xud.shapes
-import xud.overlay
+import xud.text
 import xud.input
 import xud.camera
 import xud.math
@@ -32,7 +32,6 @@ struct Game {
     limit: u64,
     counted: u64,
     title_room: []u8,
-    stats: letters.Overlay,
     the_pass: door2.Pass,
     laps: u32,
     clock: f32,
@@ -101,18 +100,15 @@ fn start(title: string) -> Game {
         Ok(made) => made,
         Err(why) => panic("no kit to draw shapes with"),
     }
-    hung := letters.make(door2.engine(&renderer), door2.screen_format(&board), door2.screen_samples(&board))
-    stats := match hung {
-        Ok(made) => made,
-        Err(why) => panic("no letters to count frames with"),
-    }
+    text.forge(door2.engine(&renderer), door2.screen_format(&board) as u32,
+        raw.vk.VK_FORMAT_D32_SFLOAT as u32, door2.screen_samples(&board) as u32)
     blank := door2.no_pass()
     return Game {
         window: win, renderer: renderer, surface: surf, board: board,
         shapes_kit: kit_home, seen_at: 0 as *display.Shown,
         idle: true, previous: glfw.now(), seconds: 1.0 / 60.0,
         limit: frame_limit(), counted: 0, title_room: room,
-        stats: stats, laps: 0, clock: 0.0, fps: 0,
+        laps: 0, clock: 0.0, fps: 0,
         the_pass: blank,
     }
 }
@@ -121,7 +117,7 @@ impl Game {
         fn close(self: *Game) {
         door2.wait_idle(&(*self).renderer)
         kit.put_kit(door2.engine(&(*self).renderer), &(*self).shapes_kit)
-        letters.put(door2.engine(&(*self).renderer), &(*self).stats)
+        text.bury()
         door2.destroy_screen(&(*self).renderer, &(*self).board)
         door2.drop_surface(&(*self).renderer, (*self).surface)
         door2.destroy(&(*self).renderer)
@@ -189,8 +185,7 @@ impl Game {
     (*self).the_pass = opened_pass
     shapes.bind(door2.engine(&(*self).renderer), &(*self).shapes_kit, door2.frame_of(&see) as usize)
     kit.open_frame(&(*self).shapes_kit, door2.frame_of(&see) as usize)
-    letters.open_frame(door2.engine(&(*self).renderer), &(*self).stats, door2.frame_of(&see) as usize)
-    overlay.bind(door2.engine(&(*self).renderer), &(*self).stats, door2.frame_of(&see) as usize)
+    text.begin((*self).window.width as f32, (*self).window.height as f32)
     }
 
     fn end_frame(self: *Game, cam: camera.Camera) {
@@ -203,11 +198,16 @@ impl Game {
     turn := door2.frame_of(home) as usize
     kit.upload(door2.engine(&(*self).renderer), &(*self).shapes_kit, turn, (*self).the_pass.spare())
     kit.paint(door2.engine(&(*self).renderer), &(*self).shapes_kit, turn, home.buffer, lens.view_proj, &lens.frustum)
+    plain := text.plain()
     line := $"{(*self).fps} FPS"
-    overlay.text(8.0, 8.0, line, math.SILVER)
-    letters.draw(door2.engine(&(*self).renderer), &(*self).stats, turn, (*self).the_pass.spare(), home.buffer, (*self).window.width as f32, (*self).window.height as f32)
+    size := $"{(*self).window.width} x {(*self).window.height}"
+    text.draw(plain, 8.0, 8.0, line, math.SILVER)
+    text.draw(plain, 8.0, 28.0, size, math.SILVER)
+    text.upload((*self).the_pass.spare())
+    text.paint(home.buffer)
     (*self).the_pass.end()
-        free(line)
+    free(line)
+    free(size)
     gone := door2.present(&(*self).renderer, &(*self).board, home)
     match gone {
         Ok(_) => {},
