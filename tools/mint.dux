@@ -135,6 +135,157 @@ fn side_car(book: *strings.Buffer, name: string) {
     (*book).push("\", \"byteLength\": 840}],\n")
 }
 
+// The skinned fixture: one quad that wears a two-joint skeleton, every
+// corner weighted wholly to the first joint, and one LINEAR channel walking
+// that joint from x = -0.9 to x = +0.9 across one second. The bones start
+// at the identity, so the quad stands wherever the channel says it does —
+// a vertex the pixel tests can watch move.
+const PUPPET_SPAN: usize = 348
+const PUPPET_SCENE: string =
+    "  \"scenes\": [{\"nodes\": [0]}],\n"
+const PUPPET_NODES: string =
+    "  \"nodes\": [{\"mesh\": 0, \"skin\": 0},\n"
+const PUPPET_NODES_MORE: string =
+    "    {},\n"
+const PUPPET_NODES_LAST: string =
+    "    {\"translation\": [0.0, 1.2, 0.0]}],\n"
+const PUPPET_MESH: string =
+    "  \"meshes\": [{\"primitives\": [{\"attributes\":\n"
+const PUPPET_MESH_MORE: string =
+    "    {\"POSITION\": 0, \"NORMAL\": 1, \"JOINTS_0\": 2, \"WEIGHTS_0\": 3},\n"
+const PUPPET_MESH_LAST: string =
+    "    \"indices\": 5}]}],\n"
+const PUPPET_SKIN: string =
+    "  \"skins\": [{\"skeleton\": 1, \"joints\": [1, 2], \"inverseBindMatrices\": 4}],\n"
+const PUPPET_MOVES: string =
+    "  \"animations\": [{\"channels\":\n"
+const PUPPET_MOVES_MORE: string =
+    "    [{\"sampler\": 0, \"target\": {\"node\": 1, \"path\": \"translation\"}}],\n"
+const PUPPET_MOVES_LAST: string =
+    "    \"samplers\": [{\"input\": 6, \"output\": 7, \"interpolation\": \"LINEAR\"}]}],\n"
+const PUPPET_VIEWS: string =
+    "  \"bufferViews\": [\n    {\"buffer\": 0, \"byteOffset\": 0, \"byteLength\": 48},\n"
+const PUPPET_VIEWS_MORE: string =
+    "    {\"buffer\": 0, \"byteOffset\": 48, \"byteLength\": 48},\n"
+const PUPPET_VIEWS_ONE: string =
+    "    {\"buffer\": 0, \"byteOffset\": 96, \"byteLength\": 12},\n"
+const PUPPET_VIEWS_TWO: string =
+    "    {\"buffer\": 0, \"byteOffset\": 108, \"byteLength\": 16},\n"
+const PUPPET_VIEWS_THREE: string =
+    "    {\"buffer\": 0, \"byteOffset\": 124, \"byteLength\": 64},\n"
+const PUPPET_VIEWS_FOUR: string =
+    "    {\"buffer\": 0, \"byteOffset\": 188, \"byteLength\": 128},\n"
+const PUPPET_VIEWS_FIVE: string =
+    "    {\"buffer\": 0, \"byteOffset\": 316, \"byteLength\": 8},\n"
+const PUPPET_VIEWS_LAST: string =
+    "    {\"buffer\": 0, \"byteOffset\": 324, \"byteLength\": 24}\n  ],\n"
+const PUPPET_MARKS: string =
+    "  \"accessors\": [\n    {\"bufferView\": 0, \"componentType\": 5126, \"count\": 4,\n"
+const PUPPET_MARKS_RANGE: string =
+    "      \"type\": \"VEC3\", \"min\": [-0.4, -0.4, 0.0], \"max\": [0.4, 0.4, 0.0]},\n"
+const PUPPET_MARKS_STAND: string =
+    "    {\"bufferView\": 1, \"componentType\": 5126, \"count\": 4, \"type\": \"VEC3\"},\n"
+const PUPPET_MARKS_JOINT: string =
+    "    {\"bufferView\": 3, \"componentType\": 5121, \"count\": 4, \"type\": \"VEC4\"},\n"
+const PUPPET_MARKS_LEAN: string =
+    "    {\"bufferView\": 4, \"componentType\": 5126, \"count\": 4, \"type\": \"VEC4\"},\n"
+const PUPPET_MARKS_BIND: string =
+    "    {\"bufferView\": 5, \"componentType\": 5126, \"count\": 2, \"type\": \"MAT4\"},\n"
+const PUPPET_MARKS_INDEX: string =
+    "    {\"bufferView\": 2, \"componentType\": 5123, \"count\": 6, \"type\": \"SCALAR\"},\n"
+const PUPPET_MARKS_TIME: string =
+    "    {\"bufferView\": 6, \"componentType\": 5126, \"count\": 2, \"type\": \"SCALAR\",\n"
+const PUPPET_MARKS_TIME_RANGE: string =
+    "      \"min\": [0.0], \"max\": [1.0]},\n"
+const PUPPET_MARKS_WALK: string =
+    "    {\"bufferView\": 7, \"componentType\": 5126, \"count\": 2, \"type\": \"VEC3\"}\n  ],\n"
+const PUPPET_BUFFER: string =
+    "  \"buffers\": [{\"uri\": \"puppet.bin\", \"byteLength\": 348}]\n}\n"
+
+fn four(out: []u8, at: usize, a: f32, b: f32, c: f32, d: f32) {
+    head := out.data() as *f32
+    base := (at / 4) as isize
+    *(head + base) = a
+    *(head + base + 1) = b
+    *(head + base + 2) = c
+    *(head + base + 3) = d
+}
+
+fn alone(out: []u8, at: usize, value: f32) {
+    head := out.data() as *f32
+    *(head + (at / 4) as isize) = value
+}
+
+fn wear(out: []u8, at: usize) {
+    four(out, at, 1.0, 0.0, 0.0, 0.0)
+    four(out, at + 16, 0.0, 1.0, 0.0, 0.0)
+    four(out, at + 32, 0.0, 0.0, 1.0, 0.0)
+    four(out, at + 48, 0.0, 0.0, 0.0, 1.0)
+}
+
+fn puppet() -> []u8 {
+    raw := makes(u8, PUPPET_SPAN)
+    head := raw.data() as *f32
+    walk: [f32, 12] = [
+        -0.4, -0.4, 0.0,  0.4, -0.4, 0.0,  0.4, 0.4, 0.0,  -0.4, 0.4, 0.0,
+    ]
+    for at in 0..12 {
+        *(head + at as isize) = walk[at]
+    }
+    for corner in 0..4 {
+        three(raw, (48 + corner * 12) as usize, 0.0, 0.0, 1.0)
+    }
+    for run in 0..6 {
+        short(raw, (96 + run * 2) as usize, WINDING[run] as u16)
+    }
+    for corner in 0..4 {
+        four(raw, (124 + corner * 16) as usize, 1.0, 0.0, 0.0, 0.0)
+    }
+    wear(raw, 188)
+    wear(raw, 252)
+    alone(raw, 316, 0.0)
+    alone(raw, 320, 1.0)
+    three(raw, 324, -0.9, 0.0, 0.0)
+    three(raw, 336, 0.9, 0.0, 0.0)
+    return raw
+}
+
+fn puppet_document() -> strings.Buffer {
+    book := strings.Buffer.new()
+    book.push(HEAD)
+    book.push(PUPPET_SCENE)
+    book.push(PUPPET_NODES)
+    book.push(PUPPET_NODES_MORE)
+    book.push(PUPPET_NODES_LAST)
+    book.push(PUPPET_MESH)
+    book.push(PUPPET_MESH_MORE)
+    book.push(PUPPET_MESH_LAST)
+    book.push(PUPPET_SKIN)
+    book.push(PUPPET_MOVES)
+    book.push(PUPPET_MOVES_MORE)
+    book.push(PUPPET_MOVES_LAST)
+    book.push(PUPPET_VIEWS)
+    book.push(PUPPET_VIEWS_MORE)
+    book.push(PUPPET_VIEWS_ONE)
+    book.push(PUPPET_VIEWS_TWO)
+    book.push(PUPPET_VIEWS_THREE)
+    book.push(PUPPET_VIEWS_FOUR)
+    book.push(PUPPET_VIEWS_FIVE)
+    book.push(PUPPET_VIEWS_LAST)
+    book.push(PUPPET_MARKS)
+    book.push(PUPPET_MARKS_RANGE)
+    book.push(PUPPET_MARKS_STAND)
+    book.push(PUPPET_MARKS_JOINT)
+    book.push(PUPPET_MARKS_LEAN)
+    book.push(PUPPET_MARKS_BIND)
+    book.push(PUPPET_MARKS_INDEX)
+    book.push(PUPPET_MARKS_TIME)
+    book.push(PUPPET_MARKS_TIME_RANGE)
+    book.push(PUPPET_MARKS_WALK)
+    book.push(PUPPET_BUFFER)
+    return book
+}
+
 fn document(side_car_name: string, leaves: string, nodes: []string, paint: []string, cloth: []string) -> strings.Buffer {
     book := strings.Buffer.new()
     book.push(HEAD)
@@ -221,5 +372,11 @@ fn main() {
         [CLOTH, CLOTH_MORE, PICTURES, SOURCES])
     say("out/assets/tank.gltf", files.write_file("out/assets/tank.gltf", two.bytes()))
     two.destroy()
-    println("mint: two documents, one side-car each, one picture")
+    worn := puppet()
+    say("out/assets/puppet.bin", files.write_file("out/assets/puppet.bin", worn))
+    free(worn)
+    three_book := puppet_document()
+    say("out/assets/puppet.gltf", files.write_file("out/assets/puppet.gltf", three_book.bytes()))
+    three_book.destroy()
+    println("mint: two documents, one side-car each, one picture, and one puppet")
 }

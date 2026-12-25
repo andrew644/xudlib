@@ -177,9 +177,10 @@ without cost; the pose it had stands until one plays.
 ## Seeing it run
 
 ```
-duxc run tools/mint.dux                       # out/assets/{hero,tank}.gltf and face.png
+duxc run tools/mint.dux                       # out/assets/{hero,tank,puppet}.gltf and face.png
 duxc run examples/hello_model.dux             # tank.gltf: two pieces, two materials, one picture
 duxc run examples/hello_textured_model.dux    # hero.gltf, dressed by hand, on a mip-mapped floor
+duxc run tests/render/case_skin.dux           # the puppet walks: pixels prove the vertex moved
 ```
 
 `tools/mint.dux` writes the two documents, their side-car `.bin` and a `.png` with plain

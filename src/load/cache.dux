@@ -305,6 +305,7 @@ fn load(home: *Cache, path: string) -> Result<Handle, error.Error> {
     }
     pieces := makes(Piece, count(&doc)?)
     skin_of := makes(i64, count(&doc)?)
+    blank_marks := makes(u8, 0)
     room := 0
     for leaf in 0..gltf.nodes(&doc) as usize {
         where := gltf.node(&doc, leaf as u64)?
@@ -320,12 +321,12 @@ fn load(home: *Cache, path: string) -> Result<Handle, error.Error> {
             worn_at := gltf.node_skin(&doc, leaf as u64)
             bone: i64 = -1
             carried: []f32 = bones[0..0]
-            marks_bytes := makes(u8, 0)
             if worn_at >= 0 && gltf.skinned(&doc, where.mesh as u64, prim as u64) {
                 strip := gltf.skin_rows(&doc, where.mesh as u64, prim as u64)?
-                marks_bytes = makes(u8, seen * 4)
+                marks_bytes := makes(u8, seen * 4)
                 seat_box := bend(skin, marks, strip.0, strip.1, words, marks_bytes)
                 held := mesh.carry(&(*(*home).gfx).device, worker, words, marks_bytes)?
+                free(marks_bytes)
                 free(strip.0)
                 free(strip.1)
                 bone = seat + worn[worn_at as usize].at as i64
@@ -334,11 +335,10 @@ fn load(home: *Cache, path: string) -> Result<Handle, error.Error> {
                 pieces[room] = Piece { held: held, look: tone, asset: tone.map, box: seat_box, bone: bone, bones: carried }
             } else {
                 seat_box := bake(math.Mat4 { m: where.world }, skin, marks, words)
-                held := mesh.carry(&(*(*home).gfx).device, worker, words, marks_bytes)?
+                held := mesh.carry(&(*(*home).gfx).device, worker, words, blank_marks)?
                 skin_of[room] = -1
                 pieces[room] = Piece { held: held, look: tone, asset: tone.map, box: seat_box, bone: -1, bones: carried }
             }
-            free(marks_bytes)
             free(words)
             free(skin)
             free(marks)
@@ -349,6 +349,7 @@ fn load(home: *Cache, path: string) -> Result<Handle, error.Error> {
         anim.bind(rest, worn[leaf].joints, worn[leaf].ibms,
             bones[worn[leaf].at .. worn[leaf].at + worn[leaf].count * 16])
     }
+    free(blank_marks)
     gltf.close(&doc)
     settle(home, worker)?
     at := (*home).used

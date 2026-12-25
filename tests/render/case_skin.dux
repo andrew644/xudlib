@@ -1,0 +1,269 @@
+package case_skin
+
+// M7's skinning case: the quad `tools/mint.dux` wrote, wearing a two-joint
+// skeleton, drawn twice — once with the clip at zero seconds and once at
+// one. The file's one LINEAR channel walks the joint the quad is weighted
+// to from x = -0.9 to x = +0.9, so the same vertex that covered the left
+// patch of screen at the start covers the right patch at the end, and the
+// pixels say so.
+
+import xud.gfx.core
+import xud.gfx.shapes.kit
+import xud.pass.scene
+import xud.pass.pipeline
+import xud.vk.raw
+import xud.vk.cmd
+import xud.vk.error
+import xud.vk.instance
+import xud.light
+import xud.material
+import xud.math
+import xud.model
+import xud.load.png
+
+const SIDE: i64 = 160
+
+fn byte_at(pixels: []u8, index: usize) -> i64 {
+    return pixels[index] as i64
+}
+
+fn chroma(pixels: []u8, col: i64, row: i64, width: i64) -> i64 {
+    at := ((row * width + col) * 4) as usize
+    low := byte_at(pixels, at)
+    high := low
+    for mark in 1..3 {
+        seen := byte_at(pixels, at + mark)
+        if seen < low {
+            low = seen
+        }
+        if seen > high {
+            high = seen
+        }
+    }
+    return high - low
+}
+
+fn screen_col(vp: *math.Mat4, at: math.Vec3, side: i64) -> i64 {
+    clip := (*vp).project(at.point4())
+    return (((clip.x / clip.w + 1.0) / 2.0) * (side as f32)) as i64
+}
+
+fn screen_row(vp: *math.Mat4, at: math.Vec3, side: i64) -> i64 {
+    clip := (*vp).project(at.point4())
+    return (((clip.y / clip.w + 1.0) / 2.0) * (side as f32)) as i64
+}
+
+fn cull_pipe(mind: *pipeline.Builder, stage: *scene.Scene) -> pipeline.Rite {
+    set := makes(rawptr, 1)
+    set[0] = (*stage).layout_cull
+    made := match pipeline.bake_compute(mind, "cs/light_cull", set) {
+        Ok(rite) => rite,
+        Err(why) => panic("the cull would not bake"),
+    }
+    free(set)
+    return made
+}
+
+fn tone_pipe(mind: *pipeline.Builder, stage: *scene.Scene) -> pipeline.Rite {
+    sets := makes(rawptr, 1)
+    sets[0] = (*stage).layout_tone
+    flat := makes(pipeline.Attribute, 0)
+    shown := makes(u32, 1)
+    shown[0] = raw.vk.VK_FORMAT_B8G8R8A8_UNORM as u32
+    wish := pipeline.Recipe {
+        vs: "vs/fullscreen", fs: "fs/tonemap", stride: 0, rows: flat,
+        samples: raw.vk.VK_SAMPLE_COUNT_1_BIT as u32,
+        colours: shown, depth: raw.vk.VK_FORMAT_UNDEFINED as u32,
+        test: false, write: false, biased: false, blend: false, back_cull: false,
+        lines: false, skinned: false, push: 16, sets: sets,
+    }
+    made := match pipeline.bake(mind, &wish) {
+        Ok(rite) => rite,
+        Err(why) => panic("the tonemap would not bake"),
+    }
+    free(sets)
+    free(flat)
+    free(shown)
+    return made
+}
+
+// One frame at one moment of the clip: the ground, the sun, the puppet
+// posed by `model.play` before the draw, and the tonemapped readback.
+fn shot_of(slot: *core.Gfx, stage: *scene.Scene, spun: *kit.Kit5, mind: *pipeline.Builder, target: *core.Target,
+           view_proj: math.Mat4, light_vp: math.Mat4, eye: math.Vec3, at: model.MeshHandle) -> Result<[]u8, error.Error> {
+    scene.open_lane(stage, 0)
+    kit.open_frame_lit(spun, 0)
+    ground := material.pbr(math.Color { r: 0.4, g: 0.42, b: 0.45, a: 1.0 }, 0.0, 0.85)
+    ground_look := kit.tone_of(&ground)
+    kit.cube_lit(slot, spun, 0, math.vec3(0.0, -1.5, -1.0), 20.0, 1.0, 20.0, ground_look)
+    model.draw(spun, 0, at)
+    light.reset()
+    light.ambient(math.Color { r: 0.35, g: 0.38, b: 0.42, a: 1.0 }, 1.0)
+    light.directional(math.Color { r: 1.0, g: 0.95, b: 0.9, a: 1.0 }, 2.5, math.vec3(-0.1, -0.2, -0.9))
+    light.shadows(false)
+    shine := match light.sun() {
+        Some(beam) => beam,
+        None => panic("the sun forgot to rise"),
+    }
+    row := makes(f32, scene.frame_words())
+    row[0] = shine.direction.x
+    row[1] = shine.direction.y
+    row[2] = shine.direction.z
+    row[4] = shine.color.r
+    row[5] = shine.color.g
+    row[6] = shine.color.b
+    row[7] = shine.gain
+    row[8] = light.ambient_tone().r
+    row[9] = light.ambient_tone().g
+    row[10] = light.ambient_tone().b
+    row[11] = light.ambient_gain()
+    row[12] = eye.x
+    row[13] = eye.y
+    row[14] = eye.z
+    for word in 0..16 {
+        row[16 + word] = light_vp.m[word]
+        row[32 + word] = light_vp.m[word]
+    }
+    row[48] = 0.1
+    row[49] = 100.0
+    row[50] = (SIDE as f32)
+    row[51] = (SIDE as f32)
+    row[52] = 0.1
+    row[53] = 100.0
+    rig := light.packed()
+    boxes := makes(f32, scene.bounds_words())
+    marks := makes(scene.Push, 3)
+    marks[0] = scene.write_frame(stage, 0, row)
+    marks[1] = scene.write_rig(stage, 0, rig)
+    marks[2] = scene.write_bounds(stage, 0, boxes)
+
+    pool := cmd.Pool { handle: 0 as rawptr, buffer: 0 as rawptr }
+    worker := cmd.begin_once(&slot.device, &pool)?
+    scene.land(slot, stage, worker, 0, marks)
+    kit.upload_lit(slot, spun, 0, worker)
+    pull := cull_pipe(mind, stage)
+    scene.cull(slot, stage, worker, pull.pipeline, pull.layout)
+    night := math.Color { r: 0.02, g: 0.03, b: 0.04, a: 1.0 }
+    scene.begin_main(slot, stage, worker, night)
+    wide := math.Frustum.open_all()
+    kit.paint_lit(slot, spun, 0, worker, view_proj, &wide)
+    scene.end_main(slot, stage, worker)
+    scene.begin_tone(slot, stage, worker, (*target).image.handle, (*target).view)
+    flat := tone_pipe(mind, stage)
+    fns := &slot.device.fns
+    fns.cmd_bind_pipeline(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS, flat.pipeline)
+    fns.cmd_bind_descriptor_sets(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS,
+        flat.layout, 0, 1, Some(&(*stage).set_tone as rawptr), 0, None)
+    grade := makes(f32, 4)
+    grade[0] = 1.0
+    grade[1] = 0.004
+    fns.cmd_push_constants(worker, flat.layout, raw.vk.VK_SHADER_STAGE_ALL, 0, 16, &grade[0] as rawptr)
+    fns.cmd_draw(worker, 3, 1, 0, 0)
+    free(grade)
+    scene.end_tone(slot, stage, worker, (*target).image.handle, false)
+    cmd.finish(&slot.device, &pool)?
+    cmd.submit_and_wait(&slot.device, worker)?
+    cmd.end(&slot.device, &pool)
+    free(row)
+    free(boxes)
+    free(marks)
+    return core.read(slot, target)
+}
+
+fn main() {
+    woken := match core.headless(true) {
+        Ok(inner) => inner,
+        Err(why) => panic("the renderer stayed asleep"),
+    }
+    slot := make(core.Gfx)
+    *slot = woken
+    target := match core.target(slot, SIDE as u32, SIDE as u32) {
+        Ok(one) => one,
+        Err(why) => panic("no frame to draw into"),
+    }
+    slot_target := make(core.Target)
+    *slot_target = target
+    mind := pipeline.open_builder(slot)
+    stage := match scene.born(slot, SIDE as u32, SIDE as u32, raw.vk.VK_SAMPLE_COUNT_1_BIT as u32, light.BUFFER_WORDS) {
+        Ok(rig) => rig,
+        Err(why) => panic("the frame graph would not form"),
+    }
+    spun := match kit.make_lit(slot, &stage) {
+        Ok(turns) => turns,
+        Err(why) => panic("the lit kit would not spin"),
+    }
+    model.bind(slot, &stage)
+
+    puppet := match model.load("out/assets/puppet.gltf") {
+        Ok(made) => made,
+        Err(why) => panic("the puppet stayed in its box"),
+    }
+    assert(model.pieces(puppet) == 1)
+    assert(model.clips(puppet) == 1)
+    model.painted(puppet, material.pbr(math.Color { r: 1.0, g: 0.05, b: 0.05, a: 1.0 }, 0.0, 0.6))
+
+    eye := math.vec3(0.0, 0.0, 4.0)
+    view := math.Mat4.look_at(eye, math.vec3(0.0, 0.0, 0.0), math.vec3(0.0, 1.0, 0.0))
+    proj := math.Mat4.perspective(0.9, (SIDE as f32) / (SIDE as f32), 0.1, 100.0)
+    view_proj := proj.mul(view)
+
+    left := math.vec3(-0.9, 0.0, 0.0)
+    right := math.vec3(0.9, 0.0, 0.0)
+    left_col := screen_col(&view_proj, left, SIDE)
+    left_row := screen_row(&view_proj, left, SIDE)
+    right_col := screen_col(&view_proj, right, SIDE)
+    right_row := screen_row(&view_proj, right, SIDE)
+    assert(left_col > 4 && left_col < SIDE - 4)
+    assert(right_col > 4 && right_col < SIDE - 4)
+    assert(left_row > 4 && left_row < SIDE - 4)
+
+    start := model.play(puppet, 0, 0.0)
+    if !start.is_ok() {
+        panic("the clip refused the first second")
+    }
+    before := match shot_of(slot, &stage, &spun, &mind, slot_target, view_proj, view_proj, eye, puppet) {
+        Ok(bits) => bits,
+        Err(why) => panic("the puppet would not stand"),
+    }
+    walked := model.play(puppet, 0, 1.0)
+    if !walked.is_ok() {
+        panic("the puppet would not walk")
+    }
+    after := match shot_of(slot, &stage, &spun, &mind, slot_target, view_proj, view_proj, eye, puppet) {
+        Ok(bits) => bits,
+        Err(why) => panic("the puppet would not arrive"),
+    }
+    png.write_file("out/skin_start.png", SIDE as u32, SIDE as u32, before)
+    png.write_file("out/skin_end.png", SIDE as u32, SIDE as u32, after)
+
+    // The red quad on a grey floor: chroma tells them apart. At zero
+    // seconds the joint stands at x = -0.9; a second into the clip it
+    // stands at x = +0.9. Each patch is red in exactly one of the frames.
+    stayed := chroma(before, left_col, left_row, SIDE)
+    vacated := chroma(before, right_col, right_row, SIDE)
+    arrived := chroma(after, right_col, right_row, SIDE)
+    emptied := chroma(after, left_col, left_row, SIDE)
+    println("case_skin: stayed={} vacated={} arrived={} emptied={}", stayed, vacated, arrived, emptied)
+    assert(stayed > 120)
+    assert(arrived > 120)
+    assert(vacated < 80)
+    assert(emptied < 80)
+
+    // And the middle of the screen saw neither patch in either frame: the
+    // quad really moved across the floor rather than smearing.
+    middle := chroma(before, SIDE / 2, SIDE / 2, SIDE)
+    assert(middle < 80)
+
+    free(before)
+    free(after)
+    model.unbind()
+    kit.put_lit(slot, &spun)
+    scene.bury(slot, &stage)
+    pipeline.close_builder(&mind)
+    core.destroy_target(slot, slot_target)
+    free(slot_target)
+    assert(instance.validation_count() == 0)
+    core.close(slot)
+    free(slot)
+    println("case_skin: green")
+}

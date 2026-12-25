@@ -308,6 +308,7 @@ struct Slot5 {
     records: []Draw5,
     room: usize,
     drawn: usize,
+    blank: []f32,
 }
 
 struct Kit5 {
@@ -353,7 +354,7 @@ private fn open_slot5(born: *device.Device, capacity: u64, room: usize) -> Resul
     return Ok(Slot5 {
         staging: staging, mapped: mapped, vertex: vertex,
         capacity: capacity, cursor: 0,
-        records: records, room: room, drawn: 0,
+        records: records, room: room, drawn: 0, blank: makes(f32, 0),
     })
 }
 
@@ -422,6 +423,7 @@ fn put_lit(gfx: *core.Gfx, kit: *Kit5) {
         alloc.destroy_buffer(&gfx.device, &(*slot).staging)
         alloc.destroy_buffer(&gfx.device, &(*slot).vertex)
         free((*slot).records)
+        free((*slot).blank)
     }
 }
 
@@ -454,6 +456,7 @@ fn grow_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, bytes: u64, records: usize)
             alloc.destroy_buffer(born, &old.staging)
             alloc.destroy_buffer(born, &old.vertex)
             free(old.records)
+            free(old.blank)
             *slot = fresh.unwrap()
         }
     }
@@ -479,7 +482,7 @@ fn note_lit(slot: *Slot5, first: u32, lines: bool, look: Look, box: math.AABB) {
     (*slot).records[(*slot).drawn] = Draw5 {
         first: first,
         count: (slot.cursor / LIT_BYTES) as u32 - first,
-        lines: lines, look: look, box: box, held: None, bone: -1, bones: makes(f32, 0),
+        lines: lines, look: look, box: box, held: None, bone: -1, bones: (*slot).blank,
     }
     (*slot).drawn = (*slot).drawn + 1
 }
@@ -569,30 +572,42 @@ fn grid_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, span: f32, step: f32, look:
 fn upload_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr) {
     slot := &(*kit).slots[turn]
     fns := &gfx.device.fns
-    if slot.cursor == 0 {
+    if slot.cursor == 0 && slot.drawn == 0 {
         return
     }
-    copy := raw.vk.VkBufferCopy { srcOffset: 0, dstOffset: 0, size: slot.cursor as c_ulong }
-    fns.cmd_copy_buffer(worker, slot.staging.handle, slot.vertex.handle, 1, &copy as rawptr)
-    to_vertex := raw.vk.VkMemoryBarrier2 {
-        sType: raw.vk.VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
-        srcStageMask: raw.vk.VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-        srcAccessMask: raw.vk.VK_ACCESS_2_TRANSFER_WRITE_BIT,
-        dstStageMask: raw.vk.VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
-        dstAccessMask: raw.vk.VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT,
-        pNext: 0 as rawptr,
+    if slot.cursor > 0 {
+        copy := raw.vk.VkBufferCopy { srcOffset: 0, dstOffset: 0, size: slot.cursor as c_ulong }
+        fns.cmd_copy_buffer(worker, slot.staging.handle, slot.vertex.handle, 1, &copy as rawptr)
+        to_vertex := raw.vk.VkMemoryBarrier2 {
+            sType: raw.vk.VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+            srcStageMask: raw.vk.VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+            srcAccessMask: raw.vk.VK_ACCESS_2_TRANSFER_WRITE_BIT,
+            dstStageMask: raw.vk.VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
+            dstAccessMask: raw.vk.VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT,
+            pNext: 0 as rawptr,
+        }
+        dependence := raw.vk.VkDependencyInfo {
+            sType: raw.vk.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+            pNext: 0 as rawptr,
+            dependencyFlags: 0,
+            bufferMemoryBarrierCount: 0,
+            pBufferMemoryBarriers: None,
+            imageMemoryBarrierCount: 0,
+            pImageMemoryBarriers: None,
+            memoryBarrierCount: 1, pMemoryBarriers: Some(&to_vertex),
+        }
+        fns.cmd_pipeline_barrier2(worker, Some(&dependence as rawptr))
     }
-    dependence := raw.vk.VkDependencyInfo {
-        sType: raw.vk.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-        pNext: 0 as rawptr,
-        dependencyFlags: 0,
-        bufferMemoryBarrierCount: 0,
-        pBufferMemoryBarriers: None,
-        imageMemoryBarrierCount: 0,
-        pImageMemoryBarriers: None,
-        memoryBarrierCount: 1, pMemoryBarriers: Some(&to_vertex),
+    // The skeletons ride out with the vertices: every skinned record's bone
+    // words land in the scene's bone buffer before the frame's first draw
+    // reads them. Copies cannot be recorded inside the render pass, so they
+    // are recorded here, where the vertices' copy already is.
+    for at in 0..slot.drawn {
+        record := slot.records[at]
+        if record.bone >= 0 && !record.lines {
+            scene.paint_bones(gfx, (*kit).rig, worker, turn as i64, record.bone as usize, record.bones)
+        }
     }
-    fns.cmd_pipeline_barrier2(worker, Some(&dependence as rawptr))
 }
 
 fn paint_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, view_proj: math.Mat4, frustum: *math.Frustum) {
@@ -610,7 +625,6 @@ fn paint_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, view_proj:
     }
     push[28] = 0.0
     push[29] = 0.0
-    lane := turn as i64
     bound: rawptr = 0 as rawptr
     for at in 0..slot.drawn {
         record := slot.records[at]
@@ -623,7 +637,6 @@ fn paint_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, view_proj:
         }
         if record.bone >= 0 && !record.lines {
             rite = &(*kit).pbr_skin
-            scene.paint_bones(gfx, (*kit).rig, worker, lane, record.bone as usize, record.bones)
             push[28] = (record.bone / 16) as f32
         } else {
             push[28] = 0.0
