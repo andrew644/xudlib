@@ -25,8 +25,10 @@ cd "$(dirname "$0")/.."
 PATH="$HOME/bin:$PATH"
 
 # Ring 1 writes its fixtures and its pictures here, so the directory is
-# there before the first test runs, not before the first render.
+# there before the first test runs, not before the first render. The assets
+# directory belongs to mint, and fopen does not make directories for it.
 mkdir -p out
+mkdir -p out/assets
 
 step() {
     echo
