@@ -64,3 +64,23 @@ fn shot_name(path: string, fallback: string) -> string
 The path to save under: `path` when one was set; `fallback` when the run is `--headless`
 and no path was set — every example passes its own `out/<name>.png`; and the empty
 string for an interactive run that asked for no shot.
+
+## The words themselves
+
+### `count`
+
+```dux
+fn count() -> usize
+```
+
+How many words the program was started with, its own name first. `xud-inspect` reads its
+files this way.
+
+### `word`
+
+```dux
+fn word(at: usize) -> string
+```
+
+The `at`-th word of the command line, counted from 0 (the program's own name). The answer
+is a fresh copy the caller owns: `free` it when done, or the leak gate will name you.

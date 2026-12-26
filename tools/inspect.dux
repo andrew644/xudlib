@@ -1,0 +1,183 @@
+package inspect
+
+import xud.args
+import xud.load.gltf
+import xud.load.image
+import xud.load.fs as files
+import xud.audio.ma_raw
+import std.strings
+
+fn look(path: string) -> bool {
+    if strings.ends_with(path, ".glb") || strings.ends_with(path, ".gltf") {
+        return tell_model(path)
+    }
+    if strings.ends_with(path, ".png") || strings.ends_with(path, ".jpg") ||
+        strings.ends_with(path, ".tga") || strings.ends_with(path, ".bmp") {
+        return tell_picture(path)
+    }
+    if strings.ends_with(path, ".wav") || strings.ends_with(path, ".ogg") ||
+        strings.ends_with(path, ".mp3") || strings.ends_with(path, ".flac") {
+        return tell_sound(path)
+    }
+    return tell_cache(path)
+}
+
+fn tell_model(path: string) -> bool {
+    made := files.read_file(path)
+    match made {
+        Err(why) => {
+            println($"xud-inspect: cannot read {}", path)
+            return false
+        },
+        Ok(bytes) => {
+            baked := gltf.open(path, bytes)
+            match baked {
+                Err(why) => {
+                    println($"xud-inspect: {}", path)
+                    println("xud-inspect:   the file is not a glTF")
+                    free(bytes)
+                    return false
+                },
+                Ok(doc) => {
+                    tell_doc(path, &doc)
+                    gltf.close(&doc)
+                    free(bytes)
+                    return true
+                },
+            }
+        },
+    }
+}
+
+private fn tell_doc(path: string, doc: *gltf.Doc) {
+    println($"xud-inspect: {}", path)
+    println($"xud-inspect:   nodes      ={}", gltf.nodes(doc))
+    println($"xud-inspect:   meshes     ={}", gltf.meshes(doc))
+    sheets: u64 = 0
+    faces: u64 = 0
+    for mesh in 0..gltf.meshes(doc) {
+        sheets = sheets + gltf.primitives(doc, mesh as u64) as u64
+    }
+    for mesh in 0..gltf.meshes(doc) {
+        for prim in 0..(gltf.primitives(doc, mesh as u64) as u64) {
+            match gltf.surface(doc, mesh as u64, prim as u64) {
+                Ok(verts) => {
+                    faces = faces + verts.len() as u64
+                    free(verts)
+                },
+                Err(why) => {},
+            }
+        }
+    }
+    println($"xud-inspect:   primitives ={}", sheets)
+    println($"xud-inspect:   vertices   ={}", faces)
+    println($"xud-inspect:   materials  ={}", gltf.materials(doc))
+    println($"xud-inspect:   textures   ={}", gltf.images(doc))
+    println($"xud-inspect:   animations ={}", gltf.animations(doc))
+}
+
+fn tell_picture(path: string) -> bool {
+    made := image.load(path)
+    match made {
+        Err(why) => {
+            println($"xud-inspect: {}", path)
+            println("xud-inspect:   not a picture stb can read")
+            return false
+        },
+        Ok(face) => {
+            println($"xud-inspect: {}", path)
+            println($"xud-inspect:   width      ={}", face.width)
+            println($"xud-inspect:   height     ={}", face.height)
+            free(face.pixels)
+            return true
+        },
+    }
+}
+
+fn tell_sound(path: string) -> bool {
+    dec := makes(ma_raw.ma.ma_decoder, 1)
+    born := ma_raw.ma.ma_decoder_init_file((&path[0]) as *c_char,
+        0 as *ma_raw.ma.ma_decoder_config, &dec[0])
+    if born != 0 {
+        println($"xud-inspect: {}", path)
+        println("xud-inspect:   not a sound miniaudio can read")
+        free(dec)
+        return false
+    }
+    rate: ma_raw.ma.ma_uint32 = 0
+    rows: ma_raw.ma.ma_uint32 = 0
+    form: ma_raw.ma.ma_format = ma_raw.ma.ma_format_unknown
+    ma_raw.ma.ma_decoder_get_data_format(&dec[0], &form, &rows, &rate,
+        0 as *ma_raw.ma.ma_channel, 0)
+    span: ma_raw.ma.ma_uint64 = 0
+    ma_raw.ma.ma_decoder_get_length_in_pcm_frames(&dec[0], &span)
+    println($"xud-inspect: {}", path)
+    println($"xud-inspect:   rate       ={}", rate as u64)
+    println($"xud-inspect:   channels   ={}", rows as u64)
+    println($"xud-inspect:   frames     ={}", span as u64)
+    ma_raw.ma.ma_decoder_uninit(&dec[0])
+    free(dec)
+    return true
+}
+
+fn word_at(bytes: []u8, at: usize) -> u64 {
+    return bytes[at] as u64 + (bytes[at + 1] as u64 << 8) +
+        (bytes[at + 2] as u64 << 16) + (bytes[at + 3] as u64 << 24)
+}
+
+fn tell_cache(path: string) -> bool {
+    made := files.read_file(path)
+    match made {
+        Err(why) => {
+            println($"xud-inspect: cannot read {}", path)
+            return false
+        },
+        Ok(bytes) => {
+            return tell_bytes(bytes, path)
+        },
+    }
+}
+
+private fn tell_bytes(bytes: []u8, path: string) -> bool {
+    if bytes.len() < 16 {
+        println($"xud-inspect:   too short to be anything")
+        free(bytes)
+        return false
+    }
+    head := word_at(bytes, 0)
+    version := word_at(bytes, 4)
+    vendor := word_at(bytes, 8)
+    device := word_at(bytes, 12)
+    println($"xud-inspect: {}", path)
+    if version == 1 && head >= 16 && head <= 64 {
+        println("xud-inspect:   a Vulkan pipeline cache, header version 1")
+        println($"xud-inspect:   header     ={} bytes", head)
+        println($"xud-inspect:   vendor id  ={}", vendor)
+        println($"xud-inspect:   device id  ={}", device)
+    } else {
+        println($"xud-inspect:   not a pipeline cache header (first words {} and {})", head, version)
+    }
+    println($"xud-inspect:   bytes      ={}", bytes.len())
+    free(bytes)
+    return true
+}
+
+fn main() {
+    words := args.count()
+    if words < 2 {
+        println("usage: xud-inspect <file> [file]...")
+        println("  prints a .glb/.gltf, a picture, a sound, or a pipeline cache blob")
+        return
+    }
+    ok := true
+    for at in 1..(words as u64) {
+        one := args.word(at as usize)
+        if !look(one) {
+            ok = false
+        }
+        free(one)
+    }
+    if !ok {
+        panic("xud-inspect read something it could not name")
+    }
+}

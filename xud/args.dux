@@ -4,7 +4,15 @@ import std.strings
 
 private extern "C" {
     fn getenv(name: *c_char) -> *c_char
+    #[c_name("open")]
+    fn slide_open(path: *c_char, flags: i32) -> i32
+    #[c_name("read")]
+    fn slide_read(handle: i32, room: rawptr, span: usize) -> isize
+    #[c_name("close")]
+    fn slide_close(handle: i32) -> i32
 }
+
+private const LINE_ROOM: usize = 4096
 
 fn hidden() -> bool {
     return getenv(c"XUD_HIDDEN") != 0 as *c_char || asked("--headless")
@@ -32,46 +40,6 @@ fn shot() -> string {
     return got as string
 }
 
-
-private extern "C" {
-    #[c_name("open")]
-    fn slide_open(path: *c_char, flags: i32) -> i32
-    #[c_name("read")]
-    fn slide_read(handle: i32, room: rawptr, span: usize) -> isize
-    #[c_name("close")]
-    fn slide_close(handle: i32) -> i32
-}
-
-private const LINE_ROOM: usize = 4096
-
-fn asked(flag: string) -> bool {
-    room := makes(u8, LINE_ROOM)
-    handle := slide_open(c"/proc/self/cmdline", 0)
-    if handle < 0 {
-        free(room)
-        return false
-    }
-    span := slide_read(handle, room.data() as rawptr, LINE_ROOM)
-    slide_close(handle)
-    found := false
-    if span > 0 {
-        edge := span as usize
-        at: usize = 0
-        for at < edge {
-            start := at
-            for at < edge && room[at] != 0 {
-                at = at + 1
-            }
-            if !found && same(room, start, at, flag) {
-                found = true
-            }
-            at = at + 1
-        }
-    }
-    free(room)
-    return found
-}
-
 fn shot_name(path: string, fallback: string) -> string {
     if path.len() > 0 {
         return path
@@ -80,6 +48,90 @@ fn shot_name(path: string, fallback: string) -> string {
         return ""
     }
     return fallback
+}
+
+fn asked(flag: string) -> bool {
+    line := fresh_line()
+    if line.len() == 0 {
+        return false
+    }
+    found := false
+    at: usize = 0
+    for at < line.len() {
+        start := at
+        for at < line.len() && line[at] != 0 {
+            at = at + 1
+        }
+        if !found && same(line, start, at, flag) {
+            found = true
+        }
+        at = at + 1
+    }
+    free(line)
+    return found
+}
+
+fn count() -> usize {
+    line := fresh_line()
+    words: usize = 0
+    at: usize = 0
+    for at < line.len() {
+        if line[at] != 0 {
+            words = words + 1
+            for at < line.len() && line[at] != 0 {
+                at = at + 1
+            }
+        }
+        at = at + 1
+    }
+    free(line)
+    return words
+}
+
+fn word(at: usize) -> string {
+    line := fresh_line()
+    seen: usize = 0
+    here: usize = 0
+    for here < line.len() {
+        if line[here] != 0 {
+            if seen == at {
+                start := here
+                for here < line.len() && line[here] != 0 {
+                    here = here + 1
+                }
+                room := makes(u8, here - start + 1)
+                for one in 0..(here - start) {
+                    room[one] = line[start + one]
+                }
+                room[here - start] = 0
+                free(line)
+                return (&room[0]) as *c_char as string
+            }
+            seen = seen + 1
+            for here < line.len() && line[here] != 0 {
+                here = here + 1
+            }
+        }
+        here = here + 1
+    }
+    free(line)
+    return ""
+}
+
+private fn fresh_line() -> []u8 {
+    room := makes(u8, LINE_ROOM)
+    handle := slide_open(c"/proc/self/cmdline", 0)
+    if handle < 0 {
+        free(room)
+        return []
+    }
+    span := slide_read(handle, room.data() as rawptr, LINE_ROOM)
+    slide_close(handle)
+    if span <= 0 {
+        free(room)
+        return []
+    }
+    return room
 }
 
 private fn same(line: []u8, low: usize, high: usize, flag: string) -> bool {

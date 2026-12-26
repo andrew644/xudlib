@@ -101,6 +101,13 @@ duxc run tests/render/case_pipeline_cache.dux
 step "the light cull"
 duxc run tests/render/case_light_cull.dux
 
+step "xud-inspect reads each kind of file"
+duxc build tools/inspect.dux -o out/xud-inspect
+out/xud-inspect out/assets/tank.gltf | grep -q "nodes      =2" || { echo "xud-inspect misread the tank"; exit 1; }
+out/xud-inspect out/triangle.png | grep -q "width      =64" || { echo "xud-inspect misread the triangle"; exit 1; }
+out/xud-inspect out/hum.wav | grep -q "frames     =4800" || { echo "xud-inspect misread the hum"; exit 1; }
+out/xud-inspect out/case_pipeline_cache.bin | grep -q "header version 1" || { echo "xud-inspect misread the cache"; exit 1; }
+
 step "the headless wheel"
 duxc run tests/render/case_wheel.dux
 

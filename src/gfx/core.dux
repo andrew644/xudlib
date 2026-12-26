@@ -741,7 +741,10 @@ fn gaze(gfx: *Gfx, shown: rawptr, wide: u32, high: u32, resting: u32) -> Result<
     cmd.submit_and_wait(&gfx.device, worker)?
     cmd.end(&gfx.device, &pool)
 
-    return sight(gfx, &Shot { staging: staging, wide: wide, high: high, resting: resting })
+    taken := Shot { staging: staging, wide: wide, high: high, resting: resting }
+    pixels := sight(gfx, &taken)?
+    bury_shot(gfx, &taken)
+    return Ok(pixels)
 }
 
 struct Shot {
