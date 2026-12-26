@@ -675,8 +675,13 @@ fn draw(gfx: *Gfx, parts: *Tri, made: *Target) -> Result<(), error.Error> {
 }
 
 fn read(gfx: *Gfx, made: *Target) -> Result<[]u8, error.Error> {
+    resting := raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL as u32
+    return gaze(gfx, made.image.handle, made.width, made.height, resting)
+}
+
+fn gaze(gfx: *Gfx, shown: rawptr, wide: u32, high: u32, resting: u32) -> Result<[]u8, error.Error> {
     fns := &gfx.device.fns
-    bytes := (made.width as usize) * (made.height as usize) * 4
+    bytes := (wide as usize) * (high as usize) * 4
     staging := alloc.create_buffer(
         &gfx.device, bytes as u64,
         raw.vk.VK_BUFFER_USAGE_TRANSFER_DST_BIT as c_uint, HOST_CACHED)?
@@ -686,15 +691,15 @@ fn read(gfx: *Gfx, made: *Target) -> Result<[]u8, error.Error> {
     settled := raw.vk.VkImageMemoryBarrier2 {
         sType: raw.vk.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
         pNext: 0 as rawptr,
-        srcStageMask: raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-        srcAccessMask: raw.vk.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+        srcStageMask: raw.vk.VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT,
+        srcAccessMask: raw.vk.VK_ACCESS_2_NONE,
         dstStageMask: raw.vk.VK_PIPELINE_STAGE_2_TRANSFER_BIT,
         dstAccessMask: raw.vk.VK_ACCESS_2_TRANSFER_WRITE_BIT,
-        oldLayout: raw.vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        oldLayout: resting as c_uint,
         newLayout: raw.vk.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
         srcQueueFamilyIndex: 0xFFFFFFFF,
         dstQueueFamilyIndex: 0xFFFFFFFF,
-        image: made.image.handle,
+        image: shown,
         subresourceRange: raw.vk.VkImageSubresourceRange {
             aspectMask: raw.vk.VK_IMAGE_ASPECT_COLOR_BIT,
             baseMipLevel: 0,
@@ -727,17 +732,105 @@ fn read(gfx: *Gfx, made: *Target) -> Result<[]u8, error.Error> {
         },
         imageOffset: raw.vk.VkOffset3D { x: 0, y: 0, z: 0 },
         imageExtent: raw.vk.VkExtent3D {
-            width: made.width, height: made.height, depth: 1, },
+            width: wide, height: high, depth: 1, },
     }
     fns.cmd_copy_image_to_buffer(
-        worker, made.image.handle, raw.vk.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, staging.handle,
+        worker, shown, raw.vk.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, staging.handle,
         1, Some(&region as rawptr))
     cmd.finish(&gfx.device, &pool)?
     cmd.submit_and_wait(&gfx.device, worker)?
     cmd.end(&gfx.device, &pool)
 
+    return sight(gfx, &Shot { staging: staging, wide: wide, high: high, resting: resting })
+}
+
+struct Shot {
+    staging: alloc.Buffer,
+    wide: u32,
+    high: u32,
+    resting: u32,
+}
+
+fn let_face(gfx: *Gfx, worker: rawptr, image: rawptr, aspect: c_uint, sheets: u32,
+            from: c_uint, to: c_uint,
+            src_stage: c_ulong, src_access: c_ulong,
+            dst_stage: c_ulong, dst_access: c_ulong) {
+    face := raw.vk.VkImageMemoryBarrier2 {
+        sType: raw.vk.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+        pNext: 0 as rawptr,
+        srcStageMask: src_stage,
+        srcAccessMask: src_access,
+        dstStageMask: dst_stage,
+        dstAccessMask: dst_access,
+        oldLayout: from,
+        newLayout: to,
+        srcQueueFamilyIndex: 0xFFFFFFFF,
+        dstQueueFamilyIndex: 0xFFFFFFFF,
+        image: image,
+        subresourceRange: raw.vk.VkImageSubresourceRange {
+            aspectMask: aspect,
+            baseMipLevel: 0,
+            levelCount: 1,
+            baseArrayLayer: 0,
+            layerCount: sheets,
+        },
+    }
+    dependence := raw.vk.VkDependencyInfo {
+        sType: raw.vk.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        pNext: 0 as rawptr,
+        dependencyFlags: 0,
+        memoryBarrierCount: 0, pMemoryBarriers: None,
+        bufferMemoryBarrierCount: 0, pBufferMemoryBarriers: None,
+        imageMemoryBarrierCount: 1, pImageMemoryBarriers: Some(&face),
+    }
+    gfx.device.fns.cmd_pipeline_barrier2(worker, Some(&dependence))
+}
+
+fn stare(gfx: *Gfx, worker: rawptr, shown: rawptr, wide: u32, high: u32, resting: u32) -> Result<Shot, error.Error> {
+    fns := &gfx.device.fns
+    bytes := (wide as usize) * (high as usize) * 4
+    staging := alloc.create_buffer(
+        &gfx.device, bytes as u64,
+        raw.vk.VK_BUFFER_USAGE_TRANSFER_DST_BIT as c_uint, HOST_CACHED)?
+    let_face(gfx, worker, shown, raw.vk.VK_IMAGE_ASPECT_COLOR_BIT, 1,
+        resting as c_uint,
+        raw.vk.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+        raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        raw.vk.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+        raw.vk.VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+        raw.vk.VK_ACCESS_2_TRANSFER_READ_BIT)
+    region := raw.vk.VkBufferImageCopy {
+        bufferOffset: 0,
+        bufferRowLength: 0,
+        bufferImageHeight: 0,
+        imageSubresource: raw.vk.VkImageSubresourceLayers {
+            aspectMask: raw.vk.VK_IMAGE_ASPECT_COLOR_BIT,
+            mipLevel: 0,
+            baseArrayLayer: 0,
+            layerCount: 1,
+        },
+        imageOffset: raw.vk.VkOffset3D { x: 0, y: 0, z: 0 },
+        imageExtent: raw.vk.VkExtent3D { width: wide, height: high, depth: 1 },
+    }
+    fns.cmd_copy_image_to_buffer(
+        worker, shown, raw.vk.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, staging.handle,
+        1, Some(&region as rawptr))
+    let_face(gfx, worker, shown, raw.vk.VK_IMAGE_ASPECT_COLOR_BIT, 1,
+        raw.vk.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+        resting as c_uint,
+        raw.vk.VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+        raw.vk.VK_ACCESS_2_TRANSFER_READ_BIT,
+        raw.vk.VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT,
+        raw.vk.VK_ACCESS_2_NONE)
+    return Ok(Shot { staging: staging, wide: wide, high: high, resting: resting })
+}
+
+fn sight(gfx: *Gfx, taken: *Shot) -> Result<[]u8, error.Error> {
+    fns := &gfx.device.fns
+    error.check(fns.device_wait_idle(gfx.device.handle), "vkDeviceWaitIdle")?
+    bytes := (taken.wide as usize) * (taken.high as usize) * 4
     staged: rawptr = 0 as rawptr
-    error.check(fns.map_memory(gfx.device.handle, staging.chunk.memory,
+    error.check(fns.map_memory(gfx.device.handle, (*taken).staging.chunk.memory,
         0, WHOLE, 0, &staged), "vkMapMemory")?
     pixels := makes(u8, bytes)
     for i in 0..bytes {
@@ -748,9 +841,12 @@ fn read(gfx: *Gfx, made: *Target) -> Result<[]u8, error.Error> {
         pixels[p * 4] = pixels[p * 4 + 2]
         pixels[p * 4 + 2] = blue
     }
-    fns.unmap_memory(gfx.device.handle, staging.chunk.memory)
-    alloc.destroy_buffer(&gfx.device, &staging)
+    fns.unmap_memory(gfx.device.handle, (*taken).staging.chunk.memory)
     return Ok(pixels)
+}
+
+fn bury_shot(gfx: *Gfx, taken: *Shot) {
+    alloc.destroy_buffer(&gfx.device, &(*taken).staging)
 }
 
 fn destroy_tri(gfx: *Gfx, parts: *Tri) {

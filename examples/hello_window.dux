@@ -1,6 +1,7 @@
 package hello_window
 
 import xud.gfx
+import xud.args
 import xud.input
 import xud.platform.glfw
 import xud.vk.error
@@ -12,19 +13,11 @@ extern "C" {
 }
 
 fn wants_hidden() -> bool {
-    return getenv(c"XUD_HIDDEN") != 0 as *c_char
+    return args.hidden()
 }
 
 fn frame_limit() -> u64 {
-    got := getenv(c"XUD_FRAMES")
-    if got == 0 as *c_char {
-        return 0
-    }
-    text := got as string
-    return match strings.parse_u64(text) {
-        Some(n) => n,
-        None => 0,
-    }
+    return args.limit()
 }
 
 fn worth_another_go(why: error.Error) -> bool {
@@ -36,44 +29,55 @@ fn worth_another_go(why: error.Error) -> bool {
     }
 }
 
-fn one_frame(renderer: *gfx.Renderer, board: *gfx.Screen, gear: *gfx.Fixture) -> Result<bool, error.Error> {
-    opened := gfx.show(renderer, board)
-    see := match opened {
-        Ok(see) => see,
+fn one_frame(renderer: *gfx.Renderer, board: *gfx.Screen, gear: *gfx.Fixture, trace: string,
+             room: *gfx.Shot, armed: *bool) -> bool {
+    seen := gfx.show(renderer, board)
+    image := match seen {
+        Ok(at) => at,
         Err(why) => { panic("the frame never began") },
     }
-    held := gfx.grab(renderer, board, &see)
+    held := gfx.grab(renderer, board, &image)
     match held {
         Ok(_) => {},
         Err(why) => {
             if worth_another_go(why) {
-                gfx.skip(renderer, board, &see)?
-                return Ok(false)
+                gfx.skip(renderer, board, &image)
+                return false
             }
             panic("no image to draw on")
         },
     }
-    painted := gfx.paint(renderer, gear, &see)
+    painted := gfx.paint(renderer, gear, &image)
     match painted {
         Ok(_) => {},
         Err(why) => {
-            gfx.skip(renderer, board, &see)?
+            gfx.skip(renderer, board, &image)
             panic("the paint was refused")
         },
     }
-    gone := gfx.present(renderer, board, &see)
+    if trace.len() > 0 {
+        armed_at: bool = *armed
+        armed_at = match gfx.stare(renderer, &image) {
+            Ok(captured) => {
+                if *armed {
+                    gfx.discard(renderer, room)
+                }
+                *room = captured
+                true
+            },
+            Err(why) => *armed,
+        }
+        *armed = armed_at
+    }
+    gone := gfx.present(renderer, board, &image)
     match gone {
         Ok(_) => {},
         Err(why) => {
-            if worth_another_go(why) {
-                return Ok(false)
-            }
             panic("the present was refused")
         },
     }
-    return Ok(true)
+    return true
 }
-
 fn main() {
     win := glfw.blank()
     reached := glfw.reach(c"hello window", 960, 540, !wants_hidden(), &win)
@@ -108,6 +112,9 @@ fn main() {
         Err(why) => panic("no fixture to draw"),
     }
     limit := frame_limit()
+    trace := args.shot_name(args.shot(), "out/hello_window.png")
+    room := make(gfx.Shot)
+    armed := false
     frames: u64 = 0
     for !glfw.closing(&win) {
         glfw.pump()
@@ -126,12 +133,12 @@ fn main() {
                 Err(why) => panic("the swapchain refused to be remade"),
             }
         }
-        drew := one_frame(&renderer, &board, &gear)
-        drawn := match drew {
-            Ok(ran) => ran,
-            Err(why) => false,
+        word := ""
+        if trace.len() > 0 && limit != 0 && frames + 1 >= limit {
+            word = trace
         }
-        if drawn {
+        drew := one_frame(&renderer, &board, &gear, word, room, &armed)
+        if drew {
             frames = frames + 1
             if limit != 0 && frames >= limit {
                 glfw.ask_to_close(&win)
@@ -139,6 +146,22 @@ fn main() {
         }
         glfw.settle()
     }
+    if armed {
+        saved := false
+        inks := match gfx.sight(&renderer, room) {
+            Ok(plain) => Some(plain),
+            Err(why) => None,
+        }
+        match inks {
+            Some(plain) => {
+                saved = gfx.stamp(trace, win.width, win.height, plain)
+                free(plain)
+            },
+            None => {},
+        }
+        println($"hello_window: screenshot={}", saved)
+    }
+    free(room)
     println($"hello_window drew {frames} frames")
     gfx.wait_idle(&renderer)
     gfx.destroy_fixture(&renderer, &gear)

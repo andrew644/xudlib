@@ -11,6 +11,7 @@ import xud.vk.raw
 import xud.shapes
 import xud.text
 import xud.audio
+import xud.args
 import xud.input
 import xud.camera
 import xud.math
@@ -40,12 +41,15 @@ struct Game {
 }
 
 private fn wants_hidden() -> bool {
-    return getenv(c"XUD_HIDDEN") != 0 as *c_char
+    return getenv(c"XUD_HIDDEN") != 0 as *c_char || args.asked("--headless")
 }
 
 private fn frame_limit() -> u64 {
     got := getenv(c"XUD_FRAMES")
     if got == 0 as *c_char {
+        if args.asked("--headless") {
+            return 1
+        }
         return 0
     }
     text := got as string
@@ -53,6 +57,14 @@ private fn frame_limit() -> u64 {
         Some(n) => n,
         None => 0,
     }
+}
+
+private fn shot_path() -> string {
+    got := getenv(c"XUD_SHOT")
+    if got == 0 as *c_char {
+        return ""
+    }
+    return got as string
 }
 
 private fn worth_another_go(why: error.Error) -> bool {
@@ -210,7 +222,39 @@ impl Game {
     (*self).the_pass.end()
     free(line)
     free(size)
+    trace := shot_path()
+    taking := (*self).limit != 0 && (*self).counted + 1 == (*self).limit && trace.len() > 0
+    room := make(door2.Shot)
+    armed := false
+    if taking {
+        armed = match door2.stare(&(*self).renderer, home) {
+            Ok(captured) => {
+                if armed {
+                    door2.discard(&(*self).renderer, room)
+                }
+                *room = captured
+                true
+            },
+            Err(why) => false,
+        }
+    }
     gone := door2.present(&(*self).renderer, &(*self).board, home)
+    if taking && armed {
+        saved := false
+        inks := match door2.sight(&(*self).renderer, room) {
+            Ok(plain) => Some(plain),
+            Err(why) => None,
+        }
+        match inks {
+            Some(plain) => {
+                saved = door2.stamp(trace, (*home).width, (*home).height, plain)
+                free(plain)
+            },
+            None => {},
+        }
+        println($"game: screenshot={}", saved)
+    }
+    free(room)
     match gone {
         Ok(_) => {},
         Err(why) => {

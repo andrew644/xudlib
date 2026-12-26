@@ -1,0 +1,9 @@
+package argt
+
+private extern "C" {
+    fn getenv(name: *c_char) -> *c_char
+}
+
+fn main() {
+    println("env PROGRAM:", getenv(c"MYARG") != 0 as *c_char)
+}

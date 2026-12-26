@@ -11,6 +11,7 @@ package showcase
 //   ESCAPE                  home
 
 import xud.gfx
+import xud.args
 import xud.gfx.core
 import xud.gfx.display
 import xud.input
@@ -32,19 +33,11 @@ extern "C" {
 }
 
 fn wants_hidden() -> bool {
-    return getenv(c"XUD_HIDDEN") != 0 as *c_char
+    return args.hidden()
 }
 
 fn frame_limit() -> u64 {
-    got := getenv(c"XUD_FRAMES")
-    if got == 0 as *c_char {
-        return 0
-    }
-    text := got as string
-    return match strings.parse_u64(text) {
-        Some(n) => n,
-        None => 0,
-    }
+    return args.limit()
 }
 
 fn worth_another_go(why: error.Error) -> bool {
@@ -320,6 +313,9 @@ fn main() {
     previous := glfw.now()
     clock: f32 = 0.0
     seen_at := make(display.Shown)
+    trace := args.shot_name(args.shot(), "out/showcase.png")
+    room := make(gfx.Shot)
+    armed := false
 
     for !glfw.closing(&win) {
         glfw.pump()
@@ -390,6 +386,18 @@ fn main() {
         }
         *seen_at = see
         paint(&stage, seen_at, &cam, clock)
+        if trace.len() > 0 && limit != 0 && counted + 1 >= limit {
+            armed = match gfx.stare(&stage.renderer, seen_at) {
+                Ok(captured) => {
+                    if armed {
+                        gfx.discard(&stage.renderer, room)
+                    }
+                    *room = captured
+                    true
+                },
+                Err(why) => false,
+            }
+        }
         gone := gfx.present(&stage.renderer, &stage.board, seen_at)
         match gone {
             Ok(_) => {},
@@ -404,6 +412,23 @@ fn main() {
             break
         }
     }
+
+    if armed {
+        saved := false
+        inks := match gfx.sight(&stage.renderer, room) {
+            Ok(plain) => Some(plain),
+            Err(why) => None,
+        }
+        match inks {
+            Some(plain) => {
+                saved = gfx.stamp(trace, (*seen_at).width, (*seen_at).height, plain)
+                free(plain)
+            },
+            None => {},
+        }
+        println($"showcase: screenshot={}", saved)
+    }
+    free(room)
 
     gfx.wait_idle(&stage.renderer)
     println("showcase: frames={} messages={}", counted, gfx.validation_messages(&stage.renderer))

@@ -12,6 +12,7 @@ package hello_textured_model
 // `duxc run examples/hello_textured_model.dux`.
 
 import xud.gfx
+import xud.args
 import xud.gfx.core
 import xud.gfx.display
 import xud.input
@@ -37,18 +38,11 @@ extern "C" {
 }
 
 fn wants_hidden() -> bool {
-    return getenv(c"XUD_HIDDEN") != 0 as *c_char
+    return args.hidden()
 }
 
 fn frame_limit() -> u64 {
-    got := getenv(c"XUD_FRAMES")
-    if got == 0 as *c_char {
-        return 0
-    }
-    return match strings.parse_u64(got as string) {
-        Some(n) => n,
-        None => 0,
-    }
+    return args.limit()
 }
 
 fn worth_another_go(why: error.Error) -> bool {
@@ -302,6 +296,9 @@ fn main() {
     counted: u64 = 0
     previous := glfw.now()
     seen_at := make(display.Shown)
+    trace := args.shot_name(args.shot(), "out/hello_textured_model.png")
+    room := make(gfx.Shot)
+    armed := false
 
     for !glfw.closing(&win) {
         glfw.pump()
@@ -370,6 +367,18 @@ fn main() {
         }
         *seen_at = see
         paint(&stage, seen_at, &cam, made)
+        if trace.len() > 0 && limit != 0 && counted + 1 >= limit {
+            armed = match gfx.stare(&stage.renderer, seen_at) {
+                Ok(captured) => {
+                    if armed {
+                        gfx.discard(&stage.renderer, room)
+                    }
+                    *room = captured
+                    true
+                },
+                Err(why) => false,
+            }
+        }
         gone := gfx.present(&stage.renderer, &stage.board, seen_at)
         match gone {
             Ok(_) => {},
@@ -384,6 +393,23 @@ fn main() {
             break
         }
     }
+
+    if armed {
+        saved := false
+        inks := match gfx.sight(&stage.renderer, room) {
+            Ok(plain) => Some(plain),
+            Err(why) => None,
+        }
+        match inks {
+            Some(plain) => {
+                saved = gfx.stamp(trace, (*seen_at).width, (*seen_at).height, plain)
+                free(plain)
+            },
+            None => {},
+        }
+        println($"hello_textured_model: screenshot={}", saved)
+    }
+    free(room)
 
     gfx.wait_idle(&stage.renderer)
     println($"hello_textured_model: frames={counted} messages={gfx.validation_messages(&stage.renderer)}")

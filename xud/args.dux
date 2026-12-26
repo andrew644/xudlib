@@ -1,0 +1,95 @@
+package xud.args
+
+import std.strings
+
+private extern "C" {
+    fn getenv(name: *c_char) -> *c_char
+}
+
+fn hidden() -> bool {
+    return getenv(c"XUD_HIDDEN") != 0 as *c_char || asked("--headless")
+}
+
+fn limit() -> u64 {
+    got := getenv(c"XUD_FRAMES")
+    if got == 0 as *c_char {
+        if asked("--headless") {
+            return 1
+        }
+        return 0
+    }
+    return match strings.parse_u64(got as string) {
+        Some(n) => n,
+        None => 0,
+    }
+}
+
+fn shot() -> string {
+    got := getenv(c"XUD_SHOT")
+    if got == 0 as *c_char {
+        return ""
+    }
+    return got as string
+}
+
+
+private extern "C" {
+    #[c_name("open")]
+    fn slide_open(path: *c_char, flags: i32) -> i32
+    #[c_name("read")]
+    fn slide_read(handle: i32, room: rawptr, span: usize) -> isize
+    #[c_name("close")]
+    fn slide_close(handle: i32) -> i32
+}
+
+private const LINE_ROOM: usize = 4096
+
+fn asked(flag: string) -> bool {
+    room := makes(u8, LINE_ROOM)
+    handle := slide_open(c"/proc/self/cmdline", 0)
+    if handle < 0 {
+        free(room)
+        return false
+    }
+    span := slide_read(handle, room.data() as rawptr, LINE_ROOM)
+    slide_close(handle)
+    found := false
+    if span > 0 {
+        edge := span as usize
+        at: usize = 0
+        for at < edge {
+            start := at
+            for at < edge && room[at] != 0 {
+                at = at + 1
+            }
+            if !found && same(room, start, at, flag) {
+                found = true
+            }
+            at = at + 1
+        }
+    }
+    free(room)
+    return found
+}
+
+fn shot_name(path: string, fallback: string) -> string {
+    if path.len() > 0 {
+        return path
+    }
+    if !asked("--headless") {
+        return ""
+    }
+    return fallback
+}
+
+private fn same(line: []u8, low: usize, high: usize, flag: string) -> bool {
+    if high - low != flag.len() {
+        return false
+    }
+    for at in 0..flag.len() {
+        if line[low + at] != flag[at] {
+            return false
+        }
+    }
+    return true
+}

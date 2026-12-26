@@ -109,9 +109,10 @@ duxc run tests/render/case_resize.dux
 
 step "the anchor runs"
 duxc build examples/anchor.dux -o out/anchor 2>/dev/null || duxc build examples/anchor.dux
-XUD_HIDDEN=1 XUD_FRAMES=40 out/anchor > out/anchor.log 2>&1 || { cat out/anchor.log; exit 1; }
+XUD_HIDDEN=1 XUD_FRAMES=40 XUD_SHOT=out/anchor.png out/anchor > out/anchor.log 2>&1 || { cat out/anchor.log; exit 1; }
 grep -q "leaked" out/anchor.log && { echo "anchor leaked"; cat out/anchor.log; exit 1; }
 grep -q "inside an active render pass" out/anchor.log && { echo "anchor drew inside the pass"; exit 1; }
+grep -q "screenshot=true" out/anchor.log || { echo "anchor saved no screenshot"; exit 1; }
 
 step "the window example builds"
 duxc build examples/hello_window.dux -o out/hello_window
@@ -122,22 +123,33 @@ duxc build examples/hello_animated_model.dux -o out/hello_animated_model
 duxc build examples/own_pass.dux -o out/own_pass
 
 step "the lighting example runs"
-XUD_HIDDEN=1 XUD_FRAMES=8 ./out/models_lighting
+XUD_HIDDEN=1 XUD_FRAMES=8 XUD_SHOT=out/models_lighting.png ./out/models_lighting
+grep -q "screenshot=true" <<< "$(XUD_HIDDEN=1 out/models_lighting --headless 2>&1)" || { echo "models_lighting saved no screenshot headless"; exit 1; }
 
 step "the model examples run"
 for made in hello_model hello_textured_model hello_animated_model; do
-    XUD_HIDDEN=1 XUD_FRAMES=8 ./out/$made > out/$made.log 2>&1 || { cat out/$made.log; exit 1; }
+    XUD_HIDDEN=1 XUD_FRAMES=8 XUD_SHOT=out/$made.png ./out/$made > out/$made.log 2>&1 || { cat out/$made.log; exit 1; }
     grep -q "leaked" out/$made.log && { echo "$made leaked"; cat out/$made.log; exit 1; }
     grep -qi "validation" out/$made.log && { echo "$made drew complaints"; cat out/$made.log; exit 1; }
+    grep -q "screenshot=true" out/$made.log || { echo "$made saved no screenshot"; cat out/$made.log; exit 1; }
 done
 duxc build examples/showcase.dux -o out/showcase
 
 step "the showcase runs"
-XUD_HIDDEN=1 XUD_FRAMES=8 ./out/showcase
+XUD_HIDDEN=1 XUD_FRAMES=8 XUD_SHOT=out/showcase.png ./out/showcase
 
 step "the escape hatch example runs"
-XUD_HIDDEN=1 XUD_FRAMES=8 ./out/own_pass > out/own_pass.log 2>&1 || { cat out/own_pass.log; exit 1; }
+XUD_HIDDEN=1 XUD_FRAMES=8 XUD_SHOT=out/own_pass.png ./out/own_pass > out/own_pass.log 2>&1 || { cat out/own_pass.log; exit 1; }
 grep -q "leaked" out/own_pass.log && { echo "own_pass leaked"; cat out/own_pass.log; exit 1; }
+grep -q "screenshot=true" out/own_pass.log || { echo "own_pass saved no screenshot"; exit 1; }
+
+step "every example answers --headless"
+duxc build examples/hello_window.dux -o out/hello_window 2>/dev/null || true
+for made in hello_window hello_model hello_textured_model hello_animated_model models_lighting showcase own_pass anchor; do
+    XUD_SHOT=out/headless_$made.png out/$made --headless > out/headless_$made.log 2>&1 || { echo "$made --headless failed"; cat out/headless_$made.log; exit 1; }
+    grep -q "leaked" out/headless_$made.log && { echo "$made --headless leaked"; cat out/headless_$made.log; exit 1; }
+    grep -q "screenshot=true" out/headless_$made.log || { echo "$made --headless saved no screenshot"; cat out/headless_$made.log; exit 1; }
+done
 
 echo
 echo "gate: green"

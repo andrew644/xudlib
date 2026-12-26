@@ -237,3 +237,40 @@ fn destroy_buffer(renderer: *Renderer, made: *Buffer) {
 fn save_png(made: *Target, path: string, rgba: []u8) -> bool {
     return png.write_file(path, made.target.width, made.target.height, rgba)
 }
+fn stamp(path: string, wide: u32, high: u32, rgba: []u8) -> bool {
+    return png.write_file(path, wide, high, rgba)
+}
+
+struct Shot {
+    inner: core.Shot,
+}
+
+fn stare(renderer: *Renderer, see: *display.Shown) -> Result<Shot, error.Error> {
+    resting := raw.vk.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR as u32
+    taken := core.stare(engine(renderer), (*see).buffer, (*see).image, (*see).width, (*see).height, resting)
+    match taken {
+        Ok(taken_at) => {
+            return Ok(Shot { inner: taken_at })
+        },
+        Err(why) => {
+            return Err(why)
+        },
+    }
+}
+
+fn discard(renderer: *Renderer, taken: *Shot) {
+    core.bury_shot(engine(renderer), &(*taken).inner)
+}
+
+fn sight(renderer: *Renderer, taken: *Shot) -> Result<[]u8, error.Error> {
+    pixels := core.sight(engine(renderer), &(*taken).inner)
+    match pixels {
+        Ok(plain) => {
+            core.bury_shot(engine(renderer), &(*taken).inner)
+            return Ok(plain)
+        },
+        Err(why) => {
+            return Err(why)
+        },
+    }
+}

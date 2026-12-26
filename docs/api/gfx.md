@@ -590,3 +590,54 @@ fn data(self: *Buffer) -> rawptr
 
 The mapped start of a `host_buffer`, or `0` for a device-local `buffer` — which is the honest
 answer for memory the CPU was never given.
+
+## Screenshots
+
+### `stare`
+
+```dux
+fn stare(renderer: *Renderer, see: *display.Shown) -> Result<core.Shot, error.Error>
+```
+
+Records the screenshot of one already-recorded frame into that frame's own command buffer:
+a layout transition to transfer-src, a copy of the image into a fresh staging buffer, and
+the transition back to present. Call it after the pass has ended and before the frame is
+presented — the copy must sit between the frame's last write and its present, because a
+presentable image may not be touched once it has been presented. The answer is a `Shot`;
+nothing has been read yet.
+
+### `sight`
+
+```dux
+fn sight(renderer: *Renderer, taken: *core.Shot) -> Result<[]u8, error.Error>
+```
+
+Waits for the device, maps the staging buffer of a `stare`, and answers the frame's
+pixels as RGBA — blue and red flipped out of Vulkan's order — freeing the staging buffer
+on the way out. Call it after the present that carried the frame.
+
+### `stamp`
+
+```dux
+fn stamp(path: string, wide: u32, high: u32, rgba: []u8) -> bool
+```
+
+Writes pixels out as a PNG through stb_image_write. True when the file was written.
+`xud/game` uses these three to honour `XUD_SHOT`: the last frame of a bounded run is
+stared at, sighted after its present, and stamped to the named file.
+
+### `Shot`
+
+The handle on a screenshot in flight: the staging buffer a `stare` copied the frame into,
+still unmapped. A value; two names for one `Shot` are the same capture.
+
+### `discard`
+
+```dux
+fn discard(renderer: *Renderer, taken: *Shot)
+```
+
+Frees a `Shot`'s staging buffer without reading it. A frame that armed a shot and then
+never presented — the acquire was OutOfDate, the loop started again — must discard before
+it arms the next one, or the abandoned staging buffer is a leak the device reports at
+teardown.
