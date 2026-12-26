@@ -92,6 +92,9 @@ duxc run tests/render/case_rendertarget.dux
 step "the letters arrive"
 duxc run tests/render/case_text.dux
 
+step "the sound renders silence on time (the audio case)"
+duxc run tests/audio/case_audio.dux
+
 step "the pipeline cache blob"
 duxc run tests/render/case_pipeline_cache.dux
 

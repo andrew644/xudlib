@@ -1,0 +1,9 @@
+package xud.audio.ma_raw
+
+c_import ma {
+    flag: "-Isrc/native",
+    define: "MINIAUDIO_IMPLEMENTATION" = "1",
+    include: "miniaudio.h",
+    link: "m",
+    link: "pthread",
+}

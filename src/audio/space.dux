@@ -1,0 +1,18 @@
+package xud.audio.space
+
+import xud.math
+
+fn fade(distance: f32, radius: f32) -> f32 {
+    if radius <= 0.0 {
+        return 1.0
+    }
+    ratio := distance / radius
+    return 1.0 / (1.0 + ratio * ratio)
+}
+
+fn distance(ax: f32, ay: f32, az: f32, bx: f32, by: f32, bz: f32) -> f32 {
+    dx := ax - bx
+    dy := ay - by
+    dz := az - bz
+    return math.sqrt(dx * dx + dy * dy + dz * dz)
+}

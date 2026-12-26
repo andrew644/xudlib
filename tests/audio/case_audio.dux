@@ -1,0 +1,171 @@
+package case_audio
+
+import xud.audio.mixer
+import xud.audio.space
+import xud.audio.ma_raw
+import xud.load.fs as files
+
+fn poke16(room: []u8, at: usize, half: u16) {
+    room[at] = half as u8
+    room[at + 1] = (half >> 8) as u8
+}
+
+fn poke32(room: []u8, at: usize, whole: u32) {
+    poke16(room, at, whole as u16)
+    poke16(room, at + 2, (whole >> 16) as u32 as u16)
+}
+
+fn write_wav(path: string, frames: usize, step: f32) {
+    body := makes(u8, 44 + frames * 2)
+    stamp(body, 0, "RIFF")
+    poke32(body, 4, (36 + frames * 2) as u32)
+    stamp(body, 8, "WAVE")
+    stamp(body, 12, "fmt ")
+    poke32(body, 16, 16)
+    poke16(body, 20, 1)
+    poke16(body, 22, 1)
+    poke32(body, 24, 48000)
+    poke32(body, 28, 96000)
+    poke16(body, 32, 2)
+    poke16(body, 34, 16)
+    stamp(body, 36, "data")
+    poke32(body, 40, (frames * 2) as u32)
+    for at in 0..frames {
+        angle := (at as usize as f32) * step
+        sample := sway(angle) * 12000.0
+        poke16(body, (44 + at * 2) as usize, sample as i16 as u16)
+    }
+    wrote := files.write_file(path, body)
+    if !wrote {
+        panic("the wav stayed unwritten")
+    }
+    free(body)
+}
+
+fn stamp(room: []u8, at: usize, mark: string) {
+    for one in 0..4 {
+        room[at + one] = mark[one]
+    }
+}
+
+private extern "C" {
+    fn sin(x: f64) -> f64
+}
+
+fn sway(angle: f32) -> f32 {
+    return sin(angle as f64) as f32
+}
+
+fn peak(sink: []f32, seen: usize) -> f32 {
+    loudest: f32 = 0.0
+    for at in 0..seen {
+        one := sink[at]
+        if one < 0.0 {
+            one = 0.0 - one
+        }
+        if one > loudest {
+            loudest = one
+        }
+    }
+    return loudest
+}
+
+fn say(name: string, held: bool) {
+    println($"case_audio: {name}={}", held)
+    if !held {
+        panic("the sound failed its promise")
+    }
+}
+
+fn main() {
+    write_wav("out/hum.wav", 4800, 0.05)
+    write_wav("out/air.wav", 24000, 0.02)
+
+    curve := space.fade(0.0, 100.0) > 0.99 &&
+        space.fade(100.0, 100.0) > 0.49 && space.fade(100.0, 100.0) < 0.51 &&
+        space.fade(300.0, 100.0) > 0.09 && space.fade(300.0, 100.0) < 0.11 &&
+        space.fade(50.0, 0.0) > 0.99
+    say("the fade is one over one plus d squared", curve)
+
+    born := match mixer.open_pull() {
+        Ok(woken) => woken,
+        Err(why) => panic("the quiet engine stayed asleep"),
+    }
+    desk := make(mixer.Mixer)
+    *desk = born
+
+    shoot := match (*desk).load("out/hum.wav", true, 0) {
+        Ok(at) => at,
+        Err(why) => panic("the hum would not load"),
+    }
+    span := (*desk).length(shoot) == 4800
+    say("the decoded hum is one second long", span)
+
+    (*desk).play(shoot)
+    sink := makes(f32, 9600)
+    got := (*desk).read(sink, 2400)
+    playing := (*desk).playing(shoot)
+    mixed := got == 2400 && playing && peak(sink, (got as usize) * 2) > 0.1
+    say("the pull mixes a wave", mixed)
+
+    walked := (*desk).cursor(shoot) >= 2400 && (*desk).cursor(shoot) <= 2560
+    moved := walked
+    say("the cursor walks with the pull", moved)
+
+    (*desk).set_gain(shoot, 0.0)
+    quiet := makes(f32, 4800)
+    got = (*desk).read(quiet, 2400)
+    silent := peak(quiet, (got as usize) * 2) < 0.001
+    say("zero gain is silence", silent)
+    free(quiet)
+
+    (*desk).set_gain(shoot, 1.0)
+    (*desk).listen(0.0, 0.0, 0.0)
+    (*desk).place(shoot, 300.0, 0.0, 0.0)
+    (*desk).play(shoot)
+    far := makes(f32, 4800)
+    got = (*desk).read(far, 2400)
+    small := peak(far, (got as usize) * 2) < 0.05
+    say("a sound three radii away is faint", small)
+    free(far)
+
+    (*desk).place(shoot, 0.0, 0.0, 0.0)
+    (*desk).play(shoot)
+    near := makes(f32, 4800)
+    got = (*desk).read(near, 2400)
+    strong := peak(near, (got as usize) * 2) > 0.1
+    say("the same sound at the ear is loud", strong)
+    free(near)
+
+    (*desk).mute(0, true)
+    hushed := makes(f32, 4800)
+    got = (*desk).read(hushed, 2400)
+    still := peak(hushed, (got as usize) * 2) < 0.001
+    say("the muted bus is silent", still)
+    free(hushed)
+    (*desk).mute(0, false)
+
+    tune := match (*desk).load("out/air.wav", false, 1) {
+        Ok(at) => at,
+        Err(why) => panic("the air would not stream"),
+    }
+    (*desk).play(tune)
+    air := makes(f32, 24000)
+    got = (*desk).read(air, 12000)
+    flowing := got == 12000 && (*desk).cursor(tune) >= 12000 && peak(air, (got as usize) * 2) > 0.1
+    say("the stream keeps pace", flowing)
+    free(air)
+
+    (*desk).stop(tune)
+    stopped := !(*desk).playing(tune)
+    say("stop stills the stream", stopped)
+
+    (*desk).bury(shoot)
+    gone := !(*desk).playing(shoot)
+    say("burying takes the voice away", gone)
+
+    (*desk).close()
+    free(sink)
+    free(desk)
+    println("case_audio: green")
+}

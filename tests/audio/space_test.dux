@@ -1,0 +1,32 @@
+package space_test
+
+import xud.audio.space
+
+fn near(a: f32, b: f32) -> bool {
+    return a > b - 0.001 && a < b + 0.001
+}
+
+#[test]
+fn fade_is_one_at_the_ear() {
+    assert(near(space.fade(0.0, 100.0), 1.0))
+}
+
+#[test]
+fn fade_halves_at_the_radius() {
+    assert(near(space.fade(100.0, 100.0), 0.5))
+}
+
+#[test]
+fn fade_falls_as_one_over_one_plus_d_squared() {
+    assert(near(space.fade(300.0, 100.0), 0.1))
+}
+
+#[test]
+fn a_radius_of_none_keeps_the_sound_whole() {
+    assert(near(space.fade(50.0, 0.0), 1.0))
+}
+
+#[test]
+fn distance_is_the_straight_line() {
+    assert(near(space.distance(0.0, 0.0, 0.0, 3.0, 4.0, 0.0), 5.0))
+}

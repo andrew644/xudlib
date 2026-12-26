@@ -1,0 +1,197 @@
+package xud.audio
+
+import xud.audio.mixer
+import xud.vk.error
+import xud.math
+
+private extern "C" {
+    fn getenv(name: *c_char) -> *c_char
+}
+
+enum Bus {
+    SFX,
+    MUSIC,
+    UI,
+}
+
+struct Snd {
+    slot: usize,
+}
+
+private global hold: [u64, 1] = [0 # 1]
+
+fn start() -> Result<(), error.Error> {
+    if hold[0] != 0 {
+        return Ok(())
+    }
+    box := make(mixer.Mixer)
+    opened := mixer.open_default()
+    if asked_quiet() {
+        opened = mixer.open_quiet()
+    }
+    match opened {
+        Ok(woken) => {
+            *box = woken
+            hold[0] = box as u64
+            return Ok(())
+        },
+        Err(why) => {
+            free(box)
+            return Err(why)
+        },
+    }
+}
+
+fn close() {
+    if hold[0] == 0 {
+        return
+    }
+    (*board()).close()
+    free(board())
+    hold[0] = 0
+}
+
+fn load(path: string) -> Result<Snd, error.Error> {
+    return take(path, true, 0)
+}
+
+fn play_music(path: string) -> Result<Snd, error.Error> {
+    return take(path, false, 1)
+}
+
+fn play(snd: Snd) {
+    if hold[0] == 0 {
+        return
+    }
+    (*board()).play(snd.slot)
+}
+
+fn play_at(snd: Snd, at: math.Vec3) {
+    if hold[0] == 0 {
+        return
+    }
+    (*board()).place(snd.slot, at.x, at.y, at.z)
+    (*board()).play(snd.slot)
+}
+
+fn put(snd: Snd, at: math.Vec3) {
+    if hold[0] == 0 {
+        return
+    }
+    (*board()).place(snd.slot, at.x, at.y, at.z)
+}
+
+fn stop(snd: Snd) {
+    if hold[0] == 0 {
+        return
+    }
+    (*board()).stop(snd.slot)
+}
+
+fn bury(snd: Snd) {
+    if hold[0] == 0 {
+        return
+    }
+    (*board()).bury(snd.slot)
+}
+
+fn playing(snd: Snd) -> bool {
+    if hold[0] == 0 {
+        return false
+    }
+    return (*board()).playing(snd.slot)
+}
+
+fn length(snd: Snd) -> u64 {
+    if hold[0] == 0 {
+        return 0
+    }
+    return (*board()).length(snd.slot)
+}
+
+fn cursor(snd: Snd) -> u64 {
+    if hold[0] == 0 {
+        return 0
+    }
+    return (*board()).cursor(snd.slot)
+}
+
+fn set_gain(snd: Snd, gain: f32) {
+    if hold[0] == 0 {
+        return
+    }
+    (*board()).set_gain(snd.slot, gain)
+}
+
+fn listen(eye: math.Vec3) {
+    if hold[0] == 0 {
+        return
+    }
+    (*board()).listen(eye.x, eye.y, eye.z)
+}
+
+fn set_radius(around: f32) {
+    if hold[0] == 0 {
+        return
+    }
+    (*board()).set_radius(around)
+}
+
+fn set_bus_gain(bus: Bus, gain: f32) {
+    if hold[0] == 0 {
+        return
+    }
+    (*board()).set_bus(index(bus), gain)
+}
+
+fn mute(bus: Bus, quiet: bool) {
+    if hold[0] == 0 {
+        return
+    }
+    (*board()).mute(index(bus), quiet)
+}
+
+private fn take(path: string, decode: bool, bus: usize) -> Result<Snd, error.Error> {
+    if hold[0] == 0 {
+        return Err(error.Error::Unsupported("audio"))
+    }
+    opened := (*board()).load(path, decode, bus)
+    match opened {
+        Ok(at) => {
+            return Ok(Snd { slot: at })
+        },
+        Err(why) => {
+            return Err(why)
+        },
+    }
+}
+
+private fn index(bus: Bus) -> usize {
+    return match bus {
+        Bus::SFX => 0,
+        Bus::MUSIC => 1,
+        Bus::UI => 2,
+    }
+}
+
+private fn board() -> *mixer.Mixer {
+    return hold[0] as *mixer.Mixer
+}
+
+private fn asked_quiet() -> bool {
+    got := getenv(c"XUD_AUDIO")
+    if got == 0 as *c_char {
+        return false
+    }
+    text := got as string
+    wanted := "null"
+    if text.len() != 4 {
+        return false
+    }
+    for at in 0..4 {
+        if text[at] != wanted[at] {
+            return false
+        }
+    }
+    return true
+}

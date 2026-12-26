@@ -10,6 +10,7 @@ import xud.vk.instance
 import xud.vk.raw
 import xud.shapes
 import xud.text
+import xud.audio
 import xud.input
 import xud.camera
 import xud.math
@@ -115,6 +116,7 @@ fn start(title: string) -> Game {
 
 impl Game {
         fn close(self: *Game) {
+        audio.close()
         door2.wait_idle(&(*self).renderer)
         kit.put_kit(door2.engine(&(*self).renderer), &(*self).shapes_kit)
         text.bury()

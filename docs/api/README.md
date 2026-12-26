@@ -27,6 +27,7 @@ declaration in `xud/*.dux` and fails the build (§13.1, ring 4) unless:
 | `xud/text.dux` | documented | M8's letters — faces, the atlas, one batch: [text.md](text.md) |
 | `xud/material.dux` | documented | M5's surface recipe — PBR, unlit, alpha: [material.md](material.md) |
 | `xud/overlay.dux` | documented | door 1's stat line: [overlay.md](overlay.md) |
+| `xud/audio.dux` | documented | door 1's sound — engine, buses, spatial: [audio.md](audio.md) |
 | `xud/game.dux` | documented | door 1's top-level loop: [game.md](game.md) |
 | `xud/shapes.dux` | documented | door 1's draw list: [shapes.md](shapes.md) |
 | `xud/camera.dux` | documented | M4's record of numbers and four verbs: [camera.md](camera.md) |
