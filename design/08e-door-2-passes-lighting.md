@@ -17,30 +17,37 @@ per frame, into one command buffer
   5  overlay       text and the debug stat line, always last, always after tonemap
 ```
 
-Every pass is a record in `src/pass/graph.dux`:
+Every pass is a record in `src/pass/graph.dux`. The fixed sequence is built by `xud/pass/scene`
+and `xud/pass/post`; the record a game writes for the escape hatch is `UserPass`:
 
 ```dux
-struct Pass {
+struct UserPass {
+    place: i64                   // AFTER_MAIN or AFTER_TONE — where the pass lands in the fixed order
     name: string                 // shows up in the debug marker and the overlay
-    color: Option<*Target>,      // None → the swapchain image
-    depth: Option<*Target>,
-    resolve: Option<*Target>,
-    samples: SampleCount,
-    load: LoadOp,                // Clear / Load / DontCare, decided by the pass, not by the user
-    stage: PassStage,            // Shadow / Scene / Post / Overlay — drives barrier defaults
+    target: *Target              // the offscreen image this pass renders into
+    clear: bool
+    tone: Color
+    pipeline: rawptr             // the game's own baked pipeline, layout, and descriptor set
+    layout: rawptr
+    set: rawptr
+    vertex: rawptr
+    stride: u32
+    drawn: u32
+    push: []f32
+    sampled: bool                // the image is read by a later pass; the graph lands the barrier
 }
 ```
 
-Door 1 owns passes 0–5 and the user never sees them. Door 2 adds what a game needs that the fixed
-order cannot do:
+Door 1 owns the fixed sequence and the user never sees it. Door 2 adds what a game needs that the
+fixed order cannot do:
 
 | Handle / call | What it buys |
 |---|---|
-| `target.create(desc) -> Result<TargetHandle, Error>` | an offscreen colour or depth image (the render-to-texture of `core_rendertarget.c`) |
-| `pass.begin(cmd, Pass { .. })` / `pass.end(cmd)` | a dynamic-rendering pair over the user's own attachments |
-| `pass.insert_after(main, my_pass)` | a user pass between the fixed ones; the graph re-derives the barriers for it |
+| `graph.create_target(gfx, width, height, format) -> Result<Target, Error>` | an offscreen colour image a game renders into and samples afterwards (the render-to-texture of `core_rendertarget.c`) |
+| `graph.begin(gfx, cmd, pass)` / `graph.end(gfx, cmd)` | a dynamic-rendering pair over the user's own attachments, barriers included |
+| `graph.run_after(gfx, cmd, users, place)` | the user's passes between the fixed ones — `AFTER_MAIN` or `AFTER_TONE`; the graph derives the barriers for them |
 | `gfx.cmd_*(..)` | the raw command recorders — bind, draw, dispatch, copy, barrier2, push constants |
-| `gfx.acquire() / gfx.submit() / gfx.present()` | the frame, if the user wants to own it instead of `end_frame` |
+| `gfx.grab() / gfx.paint() / gfx.present() / gfx.skip()` | the frame, if the user wants to own it instead of `end_frame` |
 
 The rule that keeps this honest: **door 1 allocates nothing and records nothing directly.** If
 `shapes.cube` cannot be written against door 2's public surface, door 2 is missing something and
