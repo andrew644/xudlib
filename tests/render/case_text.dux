@@ -171,6 +171,54 @@ fn main() {
     assert(hello > 25)
     free(pixels)
 
+    deeper := match faces.load(sheet, "out/kern.ttf", 24.0) {
+        Ok(which) => which,
+        Err(why) => panic("the second bake would not land"),
+    }
+    for warm in 0..3 {
+        faces.begin(sheet, WIDE as f32, TALL as f32)
+    }
+    round := cmd.Pool { handle: 0 as rawptr, buffer: 0 as rawptr }
+    second := match cmd.begin_once(&slot.device, &round) {
+        Ok(record) => record,
+        Err(why) => panic("no second command buffer"),
+    }
+    scene.begin_main(slot, &stage, second, night)
+    scene.end_main(slot, &stage, second)
+    again := makes(f32, 4)
+    again[0] = 0.85
+    again[1] = 0.0
+    again[2] = 0.0
+    post.run(slot, &stage, &chain, second, &tone, (*slot_shown).image.handle, (*slot_shown).view, again, false)
+    faces.begin(sheet, WIDE as f32, TALL as f32)
+    faces.draw(sheet, face, 6.0, 6.0, "AV", math.SILVER)
+    faces.draw(sheet, deeper, 6.0, 46.0, "AV", math.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 })
+    faces.upload(sheet, second)
+    scene.begin_overlay(slot, &stage, second, (*slot_shown).image.handle, (*slot_shown).view)
+    faces.paint(sheet, second)
+    scene.end_overlay(slot, &stage, second, (*slot_shown).image.handle, false)
+    match cmd.finish(&slot.device, &round) {
+        Ok(_) => {},
+        Err(why) => panic("the second frame would not finish"),
+    }
+    match cmd.submit_and_wait(&slot.device, second) {
+        Ok(_) => {},
+        Err(why) => panic("the second frame would not submit"),
+    }
+    cmd.end(&slot.device, &round)
+    free(again)
+    second_bits := match core.read(slot, slot_shown) {
+        Ok(bits) => bits,
+        Err(why) => panic("the second frame would not come back"),
+    }
+    png.write_file("out/text_second.png", WIDE, TALL, second_bits)
+    old_rows := lit_between(second_bits, 0, 90, 56, 76)
+    new_rows := lit_between(second_bits, 0, 90, 6, 38)
+    println("case_text: old rows {} new rows {}", old_rows, new_rows)
+    assert(old_rows > 25)
+    assert(new_rows > 25)
+    free(second_bits)
+
     faces.bury(sheet)
     post.close(slot, &chain)
     scene.bury(slot, &stage)

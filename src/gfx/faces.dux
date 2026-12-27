@@ -19,7 +19,7 @@ const ATLAS_BYTES: usize = SIDE * SIDE
 const QUAD_ROOM: usize = 8192
 const WORDS_PER_VERTEX: usize = 8
 const VERTEX_BYTES: usize = QUAD_ROOM * WORDS_PER_VERTEX * 4
-const LANE_WORDS: usize = ATLAS_BYTES / 4 + VERTEX_BYTES / 4
+const BATCH_WORDS: usize = VERTEX_BYTES / 4
 const LANE_COUNT: usize = 3
 const HOST_CACHED: u32 = 0x6
 const WHOLE: c_ulong = 18446744073709551615
@@ -57,9 +57,14 @@ struct Faces {
     atlas_view: rawptr,
     bytes: []u8,
     used_row: usize,
+    flush_row: usize,
     dirty: bool,
+    cool: usize,
     awake: bool,
     lanes: [Lane, 3],
+    atlas_stage: alloc.Buffer,
+    atlas_stage_mapped: rawptr,
+    atlas_stage_words: usize,
     rows: []f32,
     written: usize,
     turn: usize,
@@ -77,10 +82,10 @@ private fn word_at(mapped: rawptr, at: usize, rows: []f32, count: usize) {
     }
 }
 
-private fn byte_at(mapped: rawptr, at: usize, bytes: []u8) {
+private fn bytes_into(mapped: rawptr, bytes: []u8, from: usize, span: usize) {
     room := mapped as *u8
-    for byte in 0..bytes.len() {
-        *(room.offset((at + byte) as i64)) = bytes[byte]
+    for byte in 0..span {
+        *(room.offset(byte as i64)) = bytes[from + byte]
     }
 }
 
@@ -149,7 +154,7 @@ fn open(gfx: *core.Gfx, format: u32, depth: u32, samples: u32) -> Result<*Faces,
     (*made).written = 0
     (*made).turn = 0
     for lane in 0..LANE_COUNT {
-        pair := sheet_carve(gfx, raw.vk.VK_BUFFER_USAGE_TRANSFER_SRC_BIT, HOST_CACHED, (LANE_WORDS * 4) as u64)
+        pair := sheet_carve(gfx, raw.vk.VK_BUFFER_USAGE_TRANSFER_SRC_BIT, HOST_CACHED, (BATCH_WORDS * 4) as u64)
         (*made).lanes[lane].stage = pair.0
         (*made).lanes[lane].stage_mapped = pair.1
         (*made).lanes[lane].mesh = match alloc.create_buffer(&gfx.device, VERTEX_BYTES as u64,
@@ -194,41 +199,58 @@ private fn face(gfx: *core.Gfx, worker: rawptr, image: rawptr, from: c_uint, to:
 fn upload(made: *Faces, worker: rawptr) {
     fns := &(*made).gfx.device.fns
     lane := &(*made).lanes[(*made).turn]
-    if (*made).dirty {
-        from := raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
-        if !(*made).awake {
-            from = raw.vk.VK_IMAGE_LAYOUT_UNDEFINED
+    if (*made).dirty && (*made).cool == 0 {
+        first := (*made).flush_row
+        rows := (*made).used_row - first
+        if rows > 0 {
+            span := rows * SIDE
+            if (span / 4) > (*made).atlas_stage_words {
+                if (*made).atlas_stage_words > 0 {
+                    fns.unmap_memory((*made).gfx.device.handle, (*made).atlas_stage.chunk.memory)
+                    alloc.destroy_buffer(&(*made).gfx.device, &(*made).atlas_stage)
+                }
+                grown := sheet_carve((*made).gfx, raw.vk.VK_BUFFER_USAGE_TRANSFER_SRC_BIT, HOST_CACHED, span as u64)
+                (*made).atlas_stage = grown.0
+                (*made).atlas_stage_mapped = grown.1
+                (*made).atlas_stage_words = span / 4
+            }
+            from := raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+            if !(*made).awake {
+                from = raw.vk.VK_IMAGE_LAYOUT_UNDEFINED
+            }
+            face((*made).gfx, worker, (*made).atlas.handle,
+                from, raw.vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                raw.vk.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, raw.vk.VK_ACCESS_2_SHADER_READ_BIT,
+                raw.vk.VK_PIPELINE_STAGE_2_TRANSFER_BIT, raw.vk.VK_ACCESS_2_TRANSFER_WRITE_BIT)
+            tally.staged(span as u64 + ((*made).written * 4) as u64)
+            bytes_into((*made).atlas_stage_mapped, (*made).bytes, first * SIDE, span)
+            region := raw.vk.VkBufferImageCopy {
+                bufferOffset: 0, bufferRowLength: SIDE as u32, bufferImageHeight: 0,
+                imageSubresource: raw.vk.VkImageSubresourceLayers {
+                    aspectMask: raw.vk.VK_IMAGE_ASPECT_COLOR_BIT, layerCount: 1,
+                    baseArrayLayer: 0, mipLevel: 0,
+                },
+                imageOffset: raw.vk.VkOffset3D { x: 0, y: first as i32, z: 0 },
+                imageExtent: raw.vk.VkExtent3D { width: SIDE as u32, height: rows as u32, depth: 1 },
+            }
+            fns.cmd_copy_buffer_to_image(worker, (*made).atlas_stage.handle, (*made).atlas.handle,
+                raw.vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, Some(&region as rawptr))
+            face((*made).gfx, worker, (*made).atlas.handle,
+                raw.vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                raw.vk.VK_PIPELINE_STAGE_2_TRANSFER_BIT, raw.vk.VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                raw.vk.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, raw.vk.VK_ACCESS_2_SHADER_READ_BIT)
+            (*made).awake = true
+            (*made).dirty = false
+            (*made).flush_row = (*made).used_row
+            (*made).cool = LANE_COUNT
         }
-        face((*made).gfx, worker, (*made).atlas.handle,
-            from, raw.vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-            raw.vk.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, raw.vk.VK_ACCESS_2_SHADER_READ_BIT,
-            raw.vk.VK_PIPELINE_STAGE_2_TRANSFER_BIT, raw.vk.VK_ACCESS_2_TRANSFER_WRITE_BIT)
-        span := (*made).used_row * SIDE
-        tally.staged(span as u64 + ((*made).written * 4) as u64)
-        byte_at(lane.stage_mapped, 0, (*made).bytes)
-        region := raw.vk.VkBufferImageCopy {
-            bufferOffset: 0, bufferRowLength: SIDE as u32, bufferImageHeight: SIDE as u32,
-            imageSubresource: raw.vk.VkImageSubresourceLayers {
-                aspectMask: raw.vk.VK_IMAGE_ASPECT_COLOR_BIT, layerCount: 1,
-                baseArrayLayer: 0, mipLevel: 0,
-            },
-            imageOffset: raw.vk.VkOffset3D { x: 0, y: 0, z: 0 },
-            imageExtent: raw.vk.VkExtent3D { width: SIDE as u32, height: (*made).used_row as u32, depth: 1 },
-        }
-        fns.cmd_copy_buffer_to_image(worker, (*lane).stage.handle, (*made).atlas.handle,
-            raw.vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, Some(&region as rawptr))
-        face((*made).gfx, worker, (*made).atlas.handle,
-            raw.vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, raw.vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-            raw.vk.VK_PIPELINE_STAGE_2_TRANSFER_BIT, raw.vk.VK_ACCESS_2_TRANSFER_WRITE_BIT,
-            raw.vk.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, raw.vk.VK_ACCESS_2_SHADER_READ_BIT)
-        (*made).awake = true
-        (*made).dirty = false
     }
     if (*made).written == 0 {
         return
     }
-    word_at(lane.stage_mapped, ATLAS_BYTES / 4, (*made).rows, (*made).written)
-    copy := raw.vk.VkBufferCopy { srcOffset: ATLAS_BYTES as c_ulong, dstOffset: 0, size: ((*made).written * 4) as c_ulong }
+    tally.staged(((*made).written * 4) as u64)
+    word_at(lane.stage_mapped, 0, (*made).rows, (*made).written)
+    copy := raw.vk.VkBufferCopy { srcOffset: 0, dstOffset: 0, size: ((*made).written * 4) as c_ulong }
     fns.cmd_copy_buffer(worker, (*lane).stage.handle, (*lane).mesh.handle, 1, &copy as rawptr)
     to_vertex := raw.vk.VkMemoryBarrier2 {
         sType: raw.vk.VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
@@ -418,6 +440,9 @@ fn width(made: *Faces, which: i64, text: string) -> f32 {
 fn begin(made: *Faces, width: f32, height: f32) {
     (*made).written = 0
     (*made).turn = ((*made).turn + 1) % LANE_COUNT
+    if (*made).cool > 0 {
+        (*made).cool = (*made).cool - 1
+    }
     (*made).width = width
     (*made).height = height
 }
@@ -517,6 +542,10 @@ fn bury(made: *Faces) {
         fns.unmap_memory(gfx.device.handle, (*made).lanes[lane].stage.chunk.memory)
         alloc.destroy_buffer(&gfx.device, &(*made).lanes[lane].stage)
         alloc.destroy_buffer(&gfx.device, &(*made).lanes[lane].mesh)
+    }
+    if (*made).atlas_stage_words > 0 {
+        fns.unmap_memory(gfx.device.handle, (*made).atlas_stage.chunk.memory)
+        alloc.destroy_buffer(&gfx.device, &(*made).atlas_stage)
     }
     desc.destroy_pool(&gfx.device, &(*made).pool)
     desc.destroy_layout(&gfx.device, &(*made).layout)
