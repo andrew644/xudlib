@@ -1,0 +1,38 @@
+package models_waving_cubes
+
+import xud.game
+import xud.shapes
+import xud.camera
+import xud.math
+
+const RINGS: i64 = 10
+const GAP: f32 = 3.0
+
+fn main() {
+    g := game.start("xudlib: waving cubes")
+    defer g.close()
+
+    cam := camera.orbit(math.vec3(0.0, 1.0, 0.0), 28.0)
+    seconds: f32 = 0.0
+
+    for !g.should_close() {
+        dt := g.frame_time()
+        seconds = seconds + dt
+        cam.turn(0.3, dt)
+
+        g.begin_frame()
+        for row in 0..RINGS {
+            for col in 0..RINGS {
+                x := (col as f32 - (RINGS as f32) * 0.5) * GAP
+                z := (row as f32 - (RINGS as f32) * 0.5) * GAP
+                rise := math.sin(seconds * 2.0 + x * 0.4 + z * 0.3)
+                y := 1.2 + rise * 0.9
+                shade := 0.45 + rise * 0.25
+                shapes.cube(math.vec3(x, y, z), 1.2, 1.2, 1.2,
+                    math.Color { r: shade, g: 0.6, b: 0.9 - shade * 0.4, a: 1.0 })
+            }
+        }
+        shapes.grid(80.0, 4.0)
+        g.end_frame(cam)
+    }
+}

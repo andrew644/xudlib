@@ -1,0 +1,50 @@
+package hello_audio
+
+import xud.game
+import xud.shapes
+import xud.camera
+import xud.input
+import xud.audio
+import xud.math
+
+fn main() {
+    g := game.start("xudlib: hello audio")
+    defer g.close()
+
+    woke := audio.start()
+    match woke {
+        Ok(_) => {},
+        Err(why) => println("hello_audio: no device woke, the picture plays alone"),
+    }
+    hum := make(audio.Snd)
+    heard := false
+    match audio.load("out/assets/hum.wav") {
+        Ok(voice) => {
+            *hum = voice
+            heard = true
+        },
+        Err(why) => println("hello_audio: the hum stayed unwritten"),
+    }
+    if heard {
+        audio.play(*hum)
+    }
+
+    cam := camera.orbit(math.vec3(0.0, 1.0, 0.0), 7.0)
+    for !g.should_close() {
+        dt := g.frame_time()
+        cam.turn(0.5, dt)
+        if heard && input.tapped(input.SPACE) && !audio.playing(*hum) {
+            audio.play(*hum)
+        }
+
+        g.begin_frame()
+        shapes.cube(math.vec3(0.0, 1.0, 0.0), 2.0, 2.0, 2.0, math.GOLD)
+        shapes.grid(40.0, 2.0)
+        g.end_frame(cam)
+    }
+    if heard {
+        audio.bury(*hum)
+    }
+    audio.close()
+    free(hum)
+}

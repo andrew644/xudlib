@@ -14,6 +14,7 @@ package mint
 import std.strings
 import xud.load.fs as files
 import xud.load.png
+import xud.math
 
 const SPAN: usize = 840
 const HALFWAY: f32 = 0.5
@@ -350,6 +351,53 @@ fn picture() -> []u8 {
     return pixels
 }
 
+const HUM_FRAMES: usize = 96000
+const HUM_STEP: f32 = 0.02
+const AIR_FRAMES: usize = 96000
+const AIR_STEP: f32 = 0.008
+
+fn half_at(room: []u8, at: usize, half: u16) {
+    room[at] = half as u8
+    room[at + 1] = (half >> 8) as u8
+}
+
+fn whole_at(room: []u8, at: usize, whole: u32) {
+    half_at(room, at, whole as u16)
+    half_at(room, at + 2, ((whole >> 16) as u32) as u16)
+}
+
+fn mark(room: []u8, at: usize, token: string) {
+    for letter in 0..4 {
+        room[at + letter] = token[letter]
+    }
+}
+
+fn hum() -> []u8 {
+    return tune(HUM_FRAMES, HUM_STEP)
+}
+
+fn tune(frames: usize, step: f32) -> []u8 {
+    body := makes(u8, 44 + frames * 2)
+    mark(body, 0, "RIFF")
+    whole_at(body, 4, (36 + frames * 2) as u32)
+    mark(body, 8, "WAVE")
+    mark(body, 12, "fmt ")
+    whole_at(body, 16, 16)
+    half_at(body, 20, 1)
+    half_at(body, 22, 1)
+    whole_at(body, 24, 48000)
+    whole_at(body, 28, 96000)
+    half_at(body, 32, 2)
+    half_at(body, 34, 16)
+    mark(body, 36, "data")
+    whole_at(body, 40, (frames * 2) as u32)
+    for at in 0..frames {
+        wave := math.sin(at as f32 * step) * 12000.0
+        half_at(body, (44 + at * 2) as usize, wave as i16 as u16)
+    }
+    return body
+}
+
 fn say(path: string, wrote: bool) {
     if !wrote {
         println($"mint: {path} stayed unwritten")
@@ -378,5 +426,11 @@ fn main() {
     three_book := puppet_document()
     say("out/assets/puppet.gltf", files.write_file("out/assets/puppet.gltf", three_book.bytes()))
     three_book.destroy()
-    println("mint: two documents, one side-car each, one picture, and one puppet")
+    sound := hum()
+    say("out/assets/hum.wav", files.write_file("out/assets/hum.wav", sound))
+    free(sound)
+    air := tune(AIR_FRAMES, AIR_STEP)
+    say("out/assets/air.wav", files.write_file("out/assets/air.wav", air))
+    free(air)
+    println("mint: two documents, one side-car each, one picture, one puppet, and two sounds")
 }

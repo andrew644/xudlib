@@ -1,0 +1,33 @@
+package hello_font
+
+import xud.game
+import xud.shapes
+import xud.camera
+import xud.text
+import xud.math
+
+fn main() {
+    g := game.start("xudlib: hello font")
+    defer g.close()
+
+    cam := camera.orbit(math.vec3(0.0, 1.0, 0.0), 7.0)
+    face := text.plain()
+    baked := text.load("out/kern.ttf", 26.0)
+    match baked {
+        Ok(which) => face = which,
+        Err(why) => println("hello_font: the face stayed a file, the plain letters stand in"),
+    }
+
+    for !g.should_close() {
+        dt := g.frame_time()
+        cam.turn(0.5, dt)
+
+        g.begin_frame()
+        shapes.cube(math.vec3(0.0, 1.0, 0.0), 2.0, 2.0, 2.0, math.GOLD)
+        shapes.grid(40.0, 2.0)
+        text.draw(face, 40.0, 220.0, "Hello, xudlib!", math.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 })
+        text.draw(face, 40.0, 260.0, "AV AV AV - the kerning shows", math.SILVER)
+        text.draw_aligned(face, 480.0, 320.0, "centered at the middle", math.GOLD, 0.5)
+        g.end_frame(cam)
+    }
+}

@@ -1,0 +1,64 @@
+package camera_first_person
+
+import xud.game
+import xud.shapes
+import xud.camera
+import xud.input
+import xud.math
+
+const KEY_W: usize = 87
+const KEY_A: usize = 65
+const KEY_S: usize = 83
+const KEY_D: usize = 68
+const WALK: f32 = 5.0
+
+fn main() {
+    g := game.start("xudlib: first person")
+    defer g.close()
+
+    cam := camera.at_origin(math.vec3(0.0, 1.7, 8.0))
+
+    for !g.should_close() {
+        dt := g.frame_time()
+        if input.down(input.LEFT) {
+            cam.turn(-1.6, dt)
+        }
+        if input.down(input.RIGHT) {
+            cam.turn(1.6, dt)
+        }
+        if input.down(input.UP) {
+            cam.tilt(0.8 * dt)
+        }
+        if input.down(input.DOWN) {
+            cam.tilt(0.0 - 0.8 * dt)
+        }
+
+        ahead := cam.forward()
+        flat := math.vec3(ahead.x, 0.0, ahead.z).normalized()
+        right := math.vec3(0.0 - flat.z, 0.0, flat.x)
+        if input.down(KEY_W) {
+            cam.position = cam.position.add(flat.scaled(WALK * dt))
+        }
+        if input.down(KEY_S) {
+            cam.position = cam.position.add(flat.scaled(0.0 - WALK * dt))
+        }
+        if input.down(KEY_A) {
+            cam.position = cam.position.add(right.scaled(0.0 - WALK * dt))
+        }
+        if input.down(KEY_D) {
+            cam.position = cam.position.add(right.scaled(WALK * dt))
+        }
+        cam.settle()
+
+        g.begin_frame()
+        for row in 0..6 {
+            for col in 0..6 {
+                x := (col as f32 - 2.5) * 5.0
+                z := (row as f32 - 2.5) * 5.0
+                shapes.cube(math.vec3(x, 0.7, z), 1.0, 1.4, 1.0, math.GOLD)
+            }
+        }
+        shapes.grid(100.0, 5.0)
+        g.end_frame(cam)
+    }
+}

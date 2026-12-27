@@ -1,0 +1,62 @@
+package hello_audio_stream
+
+import xud.game
+import xud.shapes
+import xud.camera
+import xud.input
+import xud.audio
+import xud.math
+
+fn main() {
+    g := game.start("xudlib: streamed music")
+    defer g.close()
+
+    woke := audio.start()
+    match woke {
+        Ok(_) => {},
+        Err(why) => println("hello_audio_stream: no device woke, the picture plays alone"),
+    }
+    tune := make(audio.Snd)
+    heard := false
+    match audio.play_music("out/assets/air.wav") {
+        Ok(voice) => {
+            *tune = voice
+            heard = true
+        },
+        Err(why) => println("hello_audio_stream: the tune stayed unwritten"),
+    }
+
+    cam := camera.orbit(math.vec3(0.0, 1.0, 0.0), 7.0)
+    for !g.should_close() {
+        dt := g.frame_time()
+        cam.turn(0.5, dt)
+        if heard && input.tapped(input.SPACE) {
+            if audio.playing(*tune) {
+                audio.stop(*tune)
+            } else {
+                audio.play(*tune)
+            }
+        }
+
+        g.begin_frame()
+        swell: f32 = 0.6
+        if heard {
+            swell = 0.6 + (audio.cursor(*tune) as f32) * 0.00002
+        }
+        for row in 0..5 {
+            for col in 0..5 {
+                x := (col as f32 - 2.0) * 2.5
+                z := (row as f32 - 2.0) * 2.5
+                shapes.cube(math.vec3(x, swell * 0.5, z), 1.0, swell, 1.0,
+                    math.Color { r: 0.3, g: 0.8, b: 0.5, a: 1.0 })
+            }
+        }
+        shapes.grid(40.0, 2.0)
+        g.end_frame(cam)
+    }
+    if heard {
+        audio.bury(*tune)
+    }
+    audio.close()
+    free(tune)
+}

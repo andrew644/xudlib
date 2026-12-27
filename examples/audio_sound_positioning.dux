@@ -1,0 +1,61 @@
+package audio_sound_positioning
+
+import xud.game
+import xud.shapes
+import xud.camera
+import xud.input
+import xud.audio
+import xud.math
+
+const LAMPS: i64 = 5
+const RADIUS: f32 = 6.0
+
+fn lamp_at(at: i64) -> math.Vec3 {
+    angle := (at as f32) * math.radians(72.0)
+    return math.vec3(math.cos(angle) * RADIUS, 0.5, math.sin(angle) * RADIUS)
+}
+
+fn main() {
+    g := game.start("xudlib: sound positioning")
+    defer g.close()
+
+    woke := audio.start()
+    match woke {
+        Ok(_) => {},
+        Err(why) => println("sound_positioning: no device woke, the picture plays alone"),
+    }
+    audio.set_radius(14.0)
+    hum := make(audio.Snd)
+    heard := false
+    match audio.load("out/assets/hum.wav") {
+        Ok(voice) => {
+            *hum = voice
+            heard = true
+        },
+        Err(why) => println("sound_positioning: the hum stayed unwritten"),
+    }
+
+    cam := camera.orbit(math.vec3(0.0, 1.5, 0.0), 12.0)
+    lamp: i64 = 0
+    for !g.should_close() {
+        dt := g.frame_time()
+        cam.turn(0.4, dt)
+        if heard && input.tapped(input.SPACE) {
+            audio.play_at(*hum, lamp_at(lamp))
+            lamp = (lamp + 1) % LAMPS
+        }
+        audio.listen(cam.position)
+
+        g.begin_frame()
+        for at in 0..LAMPS {
+            shapes.cube(lamp_at(at), 0.8, 0.8, 0.8, math.GOLD)
+        }
+        shapes.grid(40.0, 2.0)
+        g.end_frame(cam)
+    }
+    if heard {
+        audio.bury(*hum)
+    }
+    audio.close()
+    free(hum)
+}

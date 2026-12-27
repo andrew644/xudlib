@@ -144,6 +144,13 @@ duxc build examples/hello_model.dux -o out/hello_model
 duxc build examples/hello_textured_model.dux -o out/hello_textured_model
 duxc build examples/hello_animated_model.dux -o out/hello_animated_model
 duxc build examples/own_pass.dux -o out/own_pass
+duxc build examples/models_waving_cubes.dux -o out/models_waving_cubes
+duxc build examples/camera_free.dux -o out/camera_free
+duxc build examples/camera_first_person.dux -o out/camera_first_person
+duxc build examples/hello_font.dux -o out/hello_font
+duxc build examples/hello_audio.dux -o out/hello_audio
+duxc build examples/hello_audio_stream.dux -o out/hello_audio_stream
+duxc build examples/audio_sound_positioning.dux -o out/audio_sound_positioning
 
 step "the lighting example runs"
 XUD_HIDDEN=1 XUD_FRAMES=8 XUD_SHOT=out/models_lighting.png ./out/models_lighting
@@ -166,10 +173,17 @@ XUD_HIDDEN=1 XUD_FRAMES=8 XUD_SHOT=out/own_pass.png ./out/own_pass > out/own_pas
 grep -q "leaked" out/own_pass.log && { echo "own_pass leaked"; cat out/own_pass.log; exit 1; }
 grep -q "screenshot=true" out/own_pass.log || { echo "own_pass saved no screenshot"; exit 1; }
 
+step "the camera, font, and audio examples run"
+for made in models_waving_cubes camera_free camera_first_person hello_font hello_audio hello_audio_stream audio_sound_positioning; do
+    XUD_HIDDEN=1 XUD_FRAMES=8 XUD_AUDIO=null XUD_SHOT=out/$made.png ./out/$made > out/$made.log 2>&1 || { cat out/$made.log; exit 1; }
+    grep -q "leaked" out/$made.log && { echo "$made leaked"; cat out/$made.log; exit 1; }
+    grep -q "screenshot=true" out/$made.log || { echo "$made saved no screenshot"; exit 1; }
+done
+
 step "every example answers --headless"
 duxc build examples/hello_window.dux -o out/hello_window 2>/dev/null || true
-for made in hello_window hello_model hello_textured_model hello_animated_model models_lighting showcase own_pass anchor; do
-    XUD_SHOT=out/headless_$made.png out/$made --headless > out/headless_$made.log 2>&1 || { echo "$made --headless failed"; cat out/headless_$made.log; exit 1; }
+for made in hello_window hello_model hello_textured_model hello_animated_model models_lighting showcase own_pass anchor models_waving_cubes camera_free camera_first_person hello_font hello_audio hello_audio_stream audio_sound_positioning; do
+    XUD_SHOT=out/headless_$made.png XUD_AUDIO=null out/$made --headless > out/headless_$made.log 2>&1 || { echo "$made --headless failed"; cat out/headless_$made.log; exit 1; }
     grep -q "leaked" out/headless_$made.log && { echo "$made --headless leaked"; cat out/headless_$made.log; exit 1; }
     grep -q "screenshot=true" out/headless_$made.log || { echo "$made --headless saved no screenshot"; cat out/headless_$made.log; exit 1; }
 done
