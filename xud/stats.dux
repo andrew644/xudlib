@@ -38,3 +38,11 @@ fn adapter() -> []u8 {
 fn api() -> u32 {
     return tally.api()
 }
+
+fn instances() -> u64 {
+    return tally.instances()
+}
+
+fn instanced_saved() -> u64 {
+    return tally.instanced_saved()
+}

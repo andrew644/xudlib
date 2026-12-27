@@ -43,6 +43,24 @@ Pipeline binds since the process started — the state changes that separate one
 the next. A frame that binds one pipeline and draws fifty times is one batch; one that
 flip-flops between two pipelines fifty times is fifty.
 
+### `instances`
+
+```dux
+fn instances() -> u64
+```
+
+Instances drawn through the instanced path (§10.3) since the process started. A field of three
+hundred cubes that survives the cull counts three hundred, in one draw.
+
+### `instanced_saved`
+
+```dux
+fn instanced_saved() -> u64
+```
+
+The draws the instanced path did *not* have to record: each field of `n` instances saves
+`n - 1`. `draws() + instanced_saved()` is what an engine without instancing would have drawn.
+
 ## Pipeline counts
 
 ### `pipelines`
