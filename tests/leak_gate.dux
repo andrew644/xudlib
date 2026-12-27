@@ -1,0 +1,122 @@
+package leak_gate
+
+import xud.gfx
+import xud.gfx.core
+import xud.gfx.shapes.kit
+import xud.pass.scene
+import xud.load.fs as files
+import xud.light
+import xud.model
+import xud.audio
+import xud.math
+
+private extern "C" {
+    fn sin(x: f64) -> f64
+}
+
+private fn poke16(room: []u8, at: usize, half: u16) {
+    room[at] = half as u8
+    room[at + 1] = (half >> 8) as u8
+}
+
+private fn poke32(room: []u8, at: usize, whole: u32) {
+    poke16(room, at, whole as u16)
+    poke16(room, at + 2, (whole >> 16) as u32 as u16)
+}
+
+private fn stamp(room: []u8, at: usize, mark: string) {
+    for one in 0..4 {
+        room[at + one] = mark[one]
+    }
+}
+
+private fn write_wav(path: string, frames: usize, step: f32) {
+    body := makes(u8, 44 + frames * 2)
+    stamp(body, 0, "RIFF")
+    poke32(body, 4, (36 + frames * 2) as u32)
+    stamp(body, 8, "WAVE")
+    stamp(body, 12, "fmt ")
+    poke32(body, 16, 16)
+    poke16(body, 20, 1)
+    poke16(body, 22, 1)
+    poke32(body, 24, 48000)
+    poke32(body, 28, 96000)
+    poke16(body, 32, 2)
+    poke16(body, 34, 16)
+    stamp(body, 36, "data")
+    poke32(body, 40, (frames * 2) as u32)
+    for at in 0..frames {
+        angle := (at as f32) * step
+        sample := sin(angle as f64) as f32 * 12000.0
+        poke16(body, (44 + at * 2) as usize, sample as i16 as u16)
+    }
+    wrote := files.write_file(path, body)
+    if !wrote {
+        panic("the wav stayed unwritten")
+    }
+    free(body)
+}
+
+fn main() {
+    made := gfx.headless(true)
+    renderer := match made {
+        Ok(inner) => inner,
+        Err(why) => panic("the renderer stayed asleep"),
+    }
+    engine := gfx.engine(&renderer)
+    rig_cell := make(scene.Scene)
+    *rig_cell = match scene.born(engine, 64, 64, 1, light.BUFFER_WORDS) {
+        Ok(rig) => rig,
+        Err(why) => panic("the frame graph would not form"),
+    }
+    spun_cell := make(kit.Kit5)
+    *spun_cell = match kit.make_lit(engine, rig_cell) {
+        Ok(turns) => turns,
+        Err(why) => panic("the lit kit would not spin"),
+    }
+
+    write_wav("out/leak_gate.wav", 2400, 0.05)
+    model.bind(engine, rig_cell)
+    hero := match model.load("out/assets/hero.gltf") {
+        Ok(kept) => kept,
+        Err(why) => panic("the hero stayed in the box"),
+    }
+    tank := match model.load("out/assets/tank.gltf") {
+        Ok(kept) => kept,
+        Err(why) => panic("the tank stayed in the box"),
+    }
+    same := match model.load("out/assets/hero.gltf") {
+        Ok(kept) => kept,
+        Err(why) => panic("the hero vanished on the second ask"),
+    }
+    assert(same.at == hero.at)
+    assert(model.pieces(hero) > 0)
+    assert(model.pieces(tank) >= 2)
+    face := match model.picture("out/assets/face.png") {
+        Ok(slot) => slot,
+        Err(why) => panic("the face would not hang on the wall"),
+    }
+    assert(face >= 0)
+
+    match audio.start() {
+        Ok(_) => {},
+        Err(why) => panic("the audio engine stayed asleep"),
+    }
+    hum := match audio.load("out/leak_gate.wav") {
+        Ok(sound) => sound,
+        Err(why) => panic("the hum stayed unwritten"),
+    }
+    audio.play(hum)
+    assert(audio.length(hum) > 0)
+    audio.stop(hum)
+    audio.bury(hum)
+
+    model.unbind()
+    audio.close()
+    kit.put_lit(engine, spun_cell)
+    scene.bury(engine, rig_cell)
+    free(spun_cell)
+    free(rig_cell)
+    gfx.destroy(&renderer)
+    println("leak_gate: models=2 pictures=1 sounds=1 unloaded=all")
+}

@@ -98,6 +98,12 @@ duxc run tests/audio/case_audio.dux
 step "the pipeline cache blob"
 duxc run tests/render/case_pipeline_cache.dux
 
+step "the leak gate"
+duxc run tests/leak_gate.dux > out/leak_gate.log 2>&1 || { cat out/leak_gate.log; exit 1; }
+grep -q "leaked" out/leak_gate.log && { echo "the leak gate leaked"; cat out/leak_gate.log; exit 1; }
+grep -qi "validation" out/leak_gate.log && { echo "the leak gate drew complaints"; cat out/leak_gate.log; exit 1; }
+grep -q "unloaded=all" out/leak_gate.log || { echo "the leak gate did not unload"; cat out/leak_gate.log; exit 1; }
+
 step "the light cull"
 duxc run tests/render/case_light_cull.dux
 
