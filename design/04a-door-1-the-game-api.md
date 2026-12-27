@@ -19,7 +19,7 @@ import xud.light
 fn main() {
     g := game.start(game.Desc {
         title: "rogue", width: 1600, height: 900,
-        samples: game.SAMPLES_4,          ⚑ needs nothing; a plain enum
+        samples: game.SAMPLES_4,          // no flags shim; a plain enum
         vsync: true,
     })
     defer g.close()
@@ -38,7 +38,7 @@ fn main() {
 
     for !g.should_close() {
         dt := g.frame_time()
-        hero.animate(dt)                       ⚑ vertex skinning is M7; today: rigid nodes only
+        hero.animate(dt)                       // skinning landed with M7
         cam.update(g.input(), dt)
 
         g.begin_frame()

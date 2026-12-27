@@ -33,7 +33,7 @@ barriers a race.
 |---|---|---|
 | Validation layers | all advertised layers enabled, `VK_LAYER_KHRONOS_validation` expected present (verified installed) | none |
 | `VK_EXT_debug_utils` messenger | **installed**, with the severity bits set to error+warn+perf+validation and the message callback running on the submitting thread (it is a C callback, and M0 delivers that ability: §15 L-3). Messages land in the engine's own ring buffer, counted, and the overlay's last line is `validation: N` | n/a |
-| Object names | `vkSetDebugUtilsObjectNameEXT` on every image, buffer, and pipeline at creation ⚑ (L-3 / M0) — `tex:hero_armor`, `buf:draw_list[2]`, `pass:main` | off |
+| Object names | `vkSetDebugUtilsObjectNameEXT` on every image, buffer, and pipeline at creation (the L-3 ability M0 delivered makes it writable in Dux) — `tex:hero_armor`, `buf:draw_list[2]`, `pass:main` | off |
 | Debug markers | `vkCmdBeginDebugUtilsLabelEXT` per pass, so RenderDoc/validation output reads `pass: main`, not `#1247` | off |
 | Stats | draw calls, triangles, pipelines, instanced batches, descriptor updates, arena bytes, staging bytes high-water, GPU timestamps where the queue supports `pipelineStatisticsQuery`/timestamp queries | a one-line `g.stats()` string, always available, zero cost when the overlay is off |
 | Leaks | every handle table reports its live count at `g.close()`; a non-zero count is a test failure (§13.4) | off |

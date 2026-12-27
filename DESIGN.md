@@ -7,9 +7,8 @@ read this file, then open only the parts the task touches.
 Status: **the seven load-bearing questions were ruled on 2026-11-28 (R1–R7 below); §17 holds the
 15 that remain.** The rulings and what they change are collected directly below and in §18; the
 proposals that remain are marked as such. Code samples are written in the surface syntax of Dux as
-it exists today (`~/repos/duxlang/example/*.dux` is normative); a `⚑` marks a line that needs an
-item from §15 — and because of ruling R2, every ⚑ is scheduled to land before the code that needs
-it.
+it exists today (`~/repos/duxlang/example/*.dux` is normative); a `⚑` marked a line that needed an
+item from §15 — and M0 landed 2026-11-29, so no `⚑` is left standing anywhere in this document.
 
 ### Rulings received
 

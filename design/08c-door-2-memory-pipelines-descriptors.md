@@ -52,7 +52,7 @@ Three sets, and a plan to make them boring:
   S3.1), plus one pool per frame with a fixed layout. `vkUpdateDescriptorSets` runs on load, not
   per draw.
 - A `layout.dux` builds set layouts from a Dux-side description list so no call site hand-writes
-  a `VkDescriptorSetLayoutBinding` ⚑ — and because M0 delivers the union item (L-2), the
+  a `VkDescriptorSetLayoutBinding` — and because M0 delivered the union item (L-2), the
   union-typed writes (`VkWriteDescriptorSet`) are built by that same module rather than by a shim.
 
 ### 8.10 Buffers, images, samplers
@@ -67,7 +67,8 @@ Three sets, and a plan to make them boring:
   row padding recomputed on the CPU (the classic 4-byte alignment bug gets a test, §13.2).
 - Samplers: three hand-made objects (linear-clamp, nearest-clamp, linear-repeat-aniso16) plus a
   per-texture override slot. Filter/wrap are door-1 setters.
-- Every resource gets a debug name through `VK_EXT_debug_utils` ⚑ (L-3, in M0), so RenderDoc and
+- Every resource gets a debug name through `VK_EXT_debug_utils` (the callback and typedef work of
+  L-3, landed in M0, is what lets it be written in Dux), so RenderDoc and
   the validation layer speak in `tex:hero_armor` and `pass:main` instead of object addresses. This
   is one of the concrete reasons R2 puts the language work first: the debuggability of the whole
   engine depends on it.
