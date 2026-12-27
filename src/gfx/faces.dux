@@ -36,6 +36,7 @@ struct Face {
     line: f32,
     plain: bool,
     marks: []Glyph,
+    kern: []f32,
 }
 
 struct Lane {
@@ -351,12 +352,37 @@ fn load(made: *Faces, path: string, height: f32) -> Result<i64, error.Error> {
         }
     }
     free(baked)
+    face_row.kern = pairings(head, step, height)
     (*made).used_row = (*made).used_row + (bottom as usize)
     (*made).dirty = true
     (*made).faces[room] = *face_row
     free(face_row)
     (*made).live = (*made).live + 1
     return Ok(room as i64)
+}
+
+private fn pairings(head: *u8, step: c_int, height: f32) -> []f32 {
+    reader := make(stbtt_raw.stbtt.stbtt_fontinfo)
+    if stbtt_raw.stbtt.stbtt_InitFont(reader, head, step) == 0 {
+        free(reader)
+        return makes(f32, 0)
+    }
+    scale := stbtt_raw.stbtt.stbtt_ScaleForPixelHeight(reader, height)
+    table := makes(f32, 96 * 96)
+    for before in 32..128 {
+        for after in 32..128 {
+            table[(before - 32) * 96 + (after - 32)] = scale * (stbtt_raw.stbtt.stbtt_GetCodepointKernAdvance(reader, before as c_int, after as c_int) as f32)
+        }
+    }
+    free(reader)
+    return table
+}
+
+private fn kerning(face_row: *Face, before: u8, after: u8) -> f32 {
+    if (*face_row).kern.len() == 0 || before < 32 || before >= 128 || after < 32 || after >= 128 {
+        return 0.0
+    }
+    return (*face_row).kern[(((before - 32) as usize) * 96) + ((after - 32) as usize)]
 }
 
 fn line_height(made: *Faces, at: i64) -> f32 {
@@ -369,13 +395,20 @@ fn width(made: *Faces, which: i64, text: string) -> f32 {
     face_row := &(*made).faces[slot]
     span: f32 = 0.0
     step := 0
+    prior: u8 = 0
+    seen := false
     for at in 0..text.len() {
         mark := text[step]
         if (*face_row).plain && mark >= 97 && mark <= 122 {
             mark = (mark - 32) as u8
         }
         if mark < 128 {
+            if seen {
+                span = span + kerning(face_row, prior, mark)
+            }
             span = span + (*face_row).marks[mark].advance
+            prior = mark
+            seen = true
         }
         step = step + 1
     }
@@ -406,12 +439,17 @@ fn draw(made: *Faces, which: i64, x: f32, y: f32, text: string, tone: math.Color
     face_row := &(*made).faces[slot]
     pen := x
     step := 0
+    prior: u8 = 0
+    seen := false
     for at in 0..text.len() {
         mark := text[step]
         if (*face_row).plain && mark >= 97 && mark <= 122 {
             mark = (mark - 32) as u8
         }
         if mark < 128 {
+            if seen {
+                pen = pen + kerning(face_row, prior, mark)
+            }
             chip := (*face_row).marks[mark]
             if chip.x1 > chip.x0 && chip.y1 > chip.y0 && (*made).written + 6 <= QUAD_ROOM {
                 left := pen + chip.xoff
@@ -434,6 +472,8 @@ fn draw(made: *Faces, which: i64, x: f32, y: f32, text: string, tone: math.Color
                 (*made).written = (*made).written + 48
             }
             pen = pen + chip.advance
+            prior = mark
+            seen = true
         }
         step = step + 1
     }
@@ -487,6 +527,7 @@ fn bury(made: *Faces) {
         if (*made).faces[slot].born {
             free((*made).faces[slot].ttf)
             free((*made).faces[slot].marks)
+            free((*made).faces[slot].kern)
         }
     }
     free((*made).faces)

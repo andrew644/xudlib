@@ -3,8 +3,9 @@ package case_text
 // The letters arrive on the GPU: a face is baked into the atlas, the
 // batch is a handful of quads, and the frame comes back with the words
 // where they were placed. The plain face proves the built-in route; the
-// .ttf (when this box has one) proves stb_truetype. Both must put light
-// where the line was drawn and leave the empty band dark.
+// minted fixture (out/kern.ttf) proves stb_truetype and its kerning, and
+// the system face stands in only when the fixture cannot bake. Both must
+// put light where the line was drawn and leave the empty band dark.
 
 import xud.gfx.core
 import xud.gfx.faces
@@ -87,13 +88,23 @@ fn main() {
         Err(why) => panic("the letters would not open"),
     }
     plain := faces.plain(sheet)
-    got := faces.load(sheet, "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf", 16.0)
-    face := match got {
-        Ok(which) => which,
-        Err(why) => plain,
+    got := faces.load(sheet, "out/kern.ttf", 16.0)
+    face := plain
+    fixture := false
+    match got {
+        Ok(which) => {
+            face = which
+            fixture = true
+        },
+        Err(why) => {},
     }
-    if face == plain {
-        println("case_text: no ttf on this box, the plain face stands in")
+    if !fixture {
+        println("case_text: the fixture would not bake, the system face stands in")
+        fell := faces.load(sheet, "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf", 16.0)
+        match fell {
+            Ok(which) => face = which,
+            Err(why) => println("case_text: no ttf on this box, the plain face stands in"),
+        }
     }
 
     plain_wide := faces.width(sheet, plain, "II")
@@ -101,6 +112,19 @@ fn main() {
     assert(faces.line_height(sheet, plain) > 12.0)
     ttf_wide := faces.width(sheet, face, "Hello")
     assert(ttf_wide > 10.0)
+    if fixture {
+        a_wide := faces.width(sheet, face, "A")
+        v_wide := faces.width(sheet, face, "V")
+        av_wide := faces.width(sheet, face, "AV")
+        to_wide := faces.width(sheet, face, "To")
+        o_wide := faces.width(sheet, face, "o")
+        t_wide := faces.width(sheet, face, "T")
+        assert(a_wide > 11.9 && a_wide < 12.1)
+        assert(av_wide > 22.3 && av_wide < 22.5)
+        assert(av_wide + 1.5 < a_wide + v_wide)
+        assert(to_wide + 0.9 < t_wide + o_wide)
+        println("case_text: kerning AV {} To {}", av_wide, to_wide)
+    }
 
     bench := cmd.Pool { handle: 0 as rawptr, buffer: 0 as rawptr }
     worker := match cmd.begin_once(&slot.device, &bench) {

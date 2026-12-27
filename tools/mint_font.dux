@@ -1,0 +1,272 @@
+package mint_font
+
+// The fixture face the text cases bake: ninety-seven glyphs drawn as one
+// block, a cmap that maps ASCII 32..127 onto them, a legacy kern table with
+// three pairs, and metrics chosen so the numbers a test expects are exact:
+// units per em 1000, so a 16 px bake scales every advance by 0.016 and a
+// block's 750-unit advance lands at twelve pixels, the space's 500 at eight,
+// and the A/V kern of -100 at -1.6. Written by hand, table by table, so the
+// repository carries no binary font and the stb route always runs.
+
+import xud.load.fs as files
+
+const MARKS: usize = 97
+const EMPTY: usize = 10
+const BLOCK: usize = 34
+const BEFORE: i64 = 600
+const ABOVE: i64 = 800
+const STEP: i64 = 750
+const GAP: i64 = 500
+
+private fn two(out: []u8, at: usize, value: i64) {
+    out[at] = ((value >> 8) & (0xFF as i64)) as u8
+    out[at + 1] = (value & (0xFF as i64)) as u8
+}
+
+private fn four(out: []u8, at: usize, value: i64) {
+    two(out, at, (value >> 16) & (0xFFFF as i64))
+    two(out, at + 2, value & (0xFFFF as i64))
+}
+
+private fn plate(book: usize) -> string {
+    if book == 0 {
+        return "cmap"
+    }
+    if book == 1 {
+        return "glyf"
+    }
+    if book == 2 {
+        return "head"
+    }
+    if book == 3 {
+        return "hhea"
+    }
+    if book == 4 {
+        return "hmtx"
+    }
+    if book == 5 {
+        return "kern"
+    }
+    if book == 6 {
+        return "loca"
+    }
+    return "maxp"
+}
+
+private fn stamp(out: []u8, at: usize, book: usize) {
+    name := plate(book)
+    for letter in 0..(4 as usize) {
+        out[at + letter] = name[letter]
+    }
+}
+
+private fn fit(span: usize) -> usize {
+    return ((span + 3) / 4) * 4
+}
+
+private fn block(out: []u8, at: usize) {
+    two(out, at, 1)
+    two(out, at + 2, 0)
+    two(out, at + 4, 0)
+    two(out, at + 6, BEFORE)
+    two(out, at + 8, ABOVE)
+    two(out, at + 10, 3)
+    two(out, at + 12, 0)
+    for flag in 0..(4 as usize) {
+        out[at + 13 + flag] = 1
+    }
+    two(out, at + 17, 0)
+    two(out, at + 19, BEFORE)
+    two(out, at + 21, 0)
+    two(out, at + 23, 0 - BEFORE)
+    two(out, at + 25, 0)
+    two(out, at + 27, 0)
+    two(out, at + 29, ABOVE)
+    two(out, at + 31, 0 - ABOVE)
+}
+
+private fn sheet(out: []u8, at: usize) {
+    two(out, at, 0)
+    two(out, at + 2, 1)
+    two(out, at + 4, 3)
+    two(out, at + 6, 1)
+    four(out, at + 8, 12)
+    two(out, at + 12, 4)
+    two(out, at + 14, 40)
+    two(out, at + 16, 0)
+    two(out, at + 18, 6)
+    two(out, at + 20, 4)
+    two(out, at + 22, 1)
+    two(out, at + 24, 2)
+    two(out, at + 26, 31)
+    two(out, at + 28, 127)
+    two(out, at + 30, 65535)
+    two(out, at + 32, 0)
+    two(out, at + 34, 0)
+    two(out, at + 36, 32)
+    two(out, at + 38, 128)
+    two(out, at + 40, 0)
+    two(out, at + 42, 0 - 31)
+    two(out, at + 44, 1)
+    two(out, at + 46, 0)
+    two(out, at + 48, 0)
+    two(out, at + 50, 0)
+}
+
+private fn bones(out: []u8, at: usize) {
+    for mark in 0..(2 as usize) {
+        for clear in 0..EMPTY {
+            out[at + mark * EMPTY + clear] = 0
+        }
+    }
+    for mark in 2..MARKS {
+        block(out, at + (EMPTY * 2) + BLOCK * (mark - 2))
+    }
+}
+
+private fn loca(out: []u8, at: usize) {
+    four(out, at, 0)
+    four(out, at + 4, EMPTY as i64)
+    for mark in 2..MARKS {
+        four(out, at + mark * 4, ((EMPTY * 2) + BLOCK * (mark - 2)) as i64)
+    }
+    four(out, at + MARKS * 4, ((EMPTY * 2) + BLOCK * (MARKS - 2)) as i64)
+}
+
+private fn metrics(out: []u8, at: usize) {
+    for mark in 0..MARKS {
+        step := STEP
+        if mark == 1 {
+            step = GAP
+        }
+        two(out, at + mark * 4, step)
+        two(out, at + mark * 4 + 2, 0)
+    }
+}
+
+private fn pairs(out: []u8, at: usize) {
+    two(out, at, 0)
+    two(out, at + 2, 1)
+    two(out, at + 4, 0)
+    two(out, at + 6, 34)
+    two(out, at + 8, 1)
+    two(out, at + 10, 3)
+    two(out, at + 12, 12)
+    two(out, at + 14, 1)
+    two(out, at + 16, 6)
+    two(out, at + 18, 34)
+    two(out, at + 20, 55)
+    two(out, at + 22, 0 - 100)
+    two(out, at + 24, 53)
+    two(out, at + 26, 80)
+    two(out, at + 28, 0 - 60)
+    two(out, at + 30, 55)
+    two(out, at + 32, 34)
+    two(out, at + 34, 0 - 100)
+}
+
+private fn crown(out: []u8, at: usize) {
+    four(out, at, 0x00010000)
+    four(out, at + 4, 0x00010000)
+    four(out, at + 8, 0)
+    four(out, at + 12, 0x5F0F3CF5)
+    two(out, at + 16, 0x000B)
+    two(out, at + 18, 1000)
+    for zero in 20..(36 as usize) {
+        out[at + zero] = 0
+    }
+    two(out, at + 36, 0)
+    two(out, at + 38, 0)
+    two(out, at + 40, BEFORE)
+    two(out, at + 42, ABOVE)
+    two(out, at + 44, 0)
+    two(out, at + 46, 6)
+    two(out, at + 48, 2)
+    two(out, at + 50, 1)
+    out[at + 52] = 0
+}
+
+private fn breath(out: []u8, at: usize) {
+    four(out, at, 0x00010000)
+    two(out, at + 4, 800)
+    two(out, at + 6, 0 - 200)
+    two(out, at + 8, 0)
+    two(out, at + 10, STEP)
+    two(out, at + 12, 0)
+    two(out, at + 14, 150)
+    two(out, at + 16, BEFORE)
+    two(out, at + 18, 1)
+    two(out, at + 20, 0)
+    two(out, at + 22, 0)
+    two(out, at + 24, 0)
+    two(out, at + 26, 0)
+    two(out, at + 28, 0)
+    two(out, at + 30, 0)
+    two(out, at + 32, 0)
+    two(out, at + 34, MARKS as i64)
+}
+
+private fn tally(out: []u8, at: usize) {
+    four(out, at, 0x00005000)
+    two(out, at + 4, MARKS as i64)
+}
+
+fn main() {
+    sizes := makes(usize, 8)
+    sizes[0] = 52
+    sizes[1] = EMPTY * 2 + BLOCK * (MARKS - 2)
+    sizes[2] = 54
+    sizes[3] = 36
+    sizes[4] = MARKS * 4
+    sizes[5] = 38
+    sizes[6] = (MARKS + 1) * 4
+    sizes[7] = 6
+
+    span: usize = 12 + 16 * 8
+    for book in 0..(8 as usize) {
+        span = span + fit(sizes[book])
+    }
+    out := makes(u8, span)
+    for clear in 0..span {
+        out[clear] = 0
+    }
+
+    four(out, 0, 0x00010000)
+    two(out, 4, 8)
+    two(out, 6, 128)
+    two(out, 8, 3)
+    two(out, 10, 0)
+
+    where: usize = 12 + 16 * 8
+    for book in 0..(8 as usize) {
+        stamp(out, (12 + book * 16) as usize, book as usize)
+        four(out, (12 + book * 16 + 4) as usize, 0)
+        four(out, (12 + book * 16 + 8) as usize, where as i64)
+        four(out, (12 + book * 16 + 12) as usize, sizes[book] as i64)
+        where = where + fit(sizes[book])
+    }
+
+    cursor: usize = 12 + 16 * 8
+    sheet(out, cursor)
+    cursor = cursor + fit(sizes[0])
+    bones(out, cursor)
+    cursor = cursor + fit(sizes[1])
+    crown(out, cursor)
+    cursor = cursor + fit(sizes[2])
+    breath(out, cursor)
+    cursor = cursor + fit(sizes[3])
+    metrics(out, cursor)
+    cursor = cursor + fit(sizes[4])
+    pairs(out, cursor)
+    cursor = cursor + fit(sizes[5])
+    loca(out, cursor)
+    cursor = cursor + fit(sizes[6])
+    tally(out, cursor)
+
+    if !files.write_file("out/kern.ttf", out) {
+        println("mint_font: out/kern.ttf stayed unwritten")
+    }
+    println("mint_font: out/kern.ttf stands with {} glyphs and three kern pairs", MARKS)
+    free(out)
+    free(sizes)
+}

@@ -77,6 +77,9 @@ duxc run tests/render/case_shadow.dux
 step "the asset fixtures"
 duxc run tools/mint.dux
 
+step "the fixture face"
+duxc run tools/mint_font.dux
+
 step "the model case"
 duxc run tests/render/case_model.dux
 
