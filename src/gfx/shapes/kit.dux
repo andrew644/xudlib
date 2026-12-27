@@ -535,6 +535,7 @@ struct Draw5 {
     bone: i64,
     bones: []f32,
     field: []math.Mat4,
+    field_base: i64,
 }
 
 struct Slot5 {
@@ -668,6 +669,11 @@ fn put_lit(gfx: *core.Gfx, kit: *Kit5) {
     pipeline.close_builder(&(*kit).mind)
     for turn in 0..3 {
         slot := &(*kit).slots[turn]
+        for at in 0..slot.drawn {
+            if slot.records[at].field.len() > 0 {
+                free(slot.records[at].field)
+            }
+        }
         gfx.device.fns.unmap_memory(gfx.device.handle, (*slot).staging.chunk.memory)
         alloc.destroy_buffer(&gfx.device, &(*slot).staging)
         alloc.destroy_buffer(&gfx.device, &(*slot).vertex)
@@ -679,6 +685,11 @@ fn put_lit(gfx: *core.Gfx, kit: *Kit5) {
 
 fn open_frame_lit(kit: *Kit5, turn: usize) {
     slot := &(*kit).slots[turn]
+    for at in 0..slot.drawn {
+        if slot.records[at].field.len() > 0 {
+            free(slot.records[at].field)
+        }
+    }
     slot.cursor = 0
     slot.drawn = 0
 }
@@ -742,7 +753,7 @@ fn note_lit(slot: *Slot5, first: u32, lines: bool, look: Look, box: math.AABB) {
         first: first,
         count: (slot.cursor / LIT_BYTES) as u32 - first,
         lines: lines, look: look, box: box, held: None, bone: -1, bones: (*slot).blank,
-        field: (*slot).blanks,
+        field: (*slot).blanks, field_base: -1,
     }
     (*slot).drawn = (*slot).drawn + 1
 }
@@ -763,7 +774,7 @@ fn draw_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, held: *mesh.Mesh, look: Loo
         first: 0,
         count: (*held).marks,
         lines: false, look: look, box: box, held: Some(held), bone: bone, bones: bones,
-        field: (*slot).blanks,
+        field: (*slot).blanks, field_base: -1,
     }
     (*slot).drawn = (*slot).drawn + 1
 }
@@ -777,11 +788,15 @@ fn field_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, held: *mesh.Mesh, look: Lo
         grow_lit(gfx, kit, turn, 0, 1)
         slot = &(*kit).slots[turn]
     }
+    mine := makes(math.Mat4, poses.len())
+    for pose in 0..poses.len() {
+        mine[pose] = poses[pose]
+    }
     (*slot).records[(*slot).drawn] = Draw5 {
         first: 0,
         count: (*held).marks,
         lines: false, look: look, box: box, held: Some(held), bone: -1, bones: slot.blank,
-        field: poses,
+        field: mine, field_base: -2,
     }
     (*slot).drawn = (*slot).drawn + 1
 }
@@ -1080,31 +1095,38 @@ fn upload_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr) {
     // words land in the scene's bone buffer before the frame's first draw
     // reads them. Copies cannot be recorded inside the render pass, so they
     // are recorded here, where the vertices' copy already is.
-    for at in 0..slot.drawn {
-        record := slot.records[at]
-        if record.bone >= 0 && !record.lines {
-            scene.paint_bones(gfx, (*kit).rig, worker, turn as i64, record.bone as usize, record.bones)
+    widest: u64 = 0
+    for lean in 0..slot.drawn {
+        span := slot.records[lean].field.len()
+        if span > widest {
+            widest = span
         }
     }
-}
-
-fn posed(box: math.AABB, m: *math.Mat4) -> math.AABB {
-    cx := (box.min.x + box.max.x) * 0.5
-    cy := (box.min.y + box.max.y) * 0.5
-    cz := (box.min.z + box.max.z) * 0.5
-    ex := (box.max.x - box.min.x) * 0.5
-    ey := (box.max.y - box.min.y) * 0.5
-    ez := (box.max.z - box.min.z) * 0.5
-    x := m.m[0] * cx + m.m[4] * cy + m.m[8] * cz + m.m[12]
-    y := m.m[1] * cx + m.m[5] * cy + m.m[9] * cz + m.m[13]
-    z := m.m[2] * cx + m.m[6] * cy + m.m[10] * cz + m.m[14]
-    rx := math.abs(m.m[0]) * ex + math.abs(m.m[4]) * ey + math.abs(m.m[8]) * ez
-    ry := math.abs(m.m[1]) * ex + math.abs(m.m[5]) * ey + math.abs(m.m[9]) * ez
-    rz := math.abs(m.m[2]) * ex + math.abs(m.m[6]) * ey + math.abs(m.m[10]) * ez
-    return math.AABB {
-        min: math.Vec3 { x: x - rx, y: y - ry, z: z - rz },
-        max: math.Vec3 { x: x + rx, y: y + ry, z: z + rz },
+    table := makes(f32, widest * 16)
+    for at in 0..slot.drawn {
+        row := &slot.records[at]
+        if row.bone >= 0 && !row.lines {
+            scene.paint_bones(gfx, (*kit).rig, worker, turn as i64, row.bone as usize, row.bones)
+        }
+        if row.field.len() > 0 {
+            for pose in 0..row.field.len() {
+                seat := &row.field[pose]
+                for word in 0..16 {
+                    table[pose * 16 + word] = seat.m[word]
+                }
+            }
+            base := scene.fields_room((*kit).rig, row.field.len() * 16)
+            if base < 0 {
+                row.field_base = -1
+            } else {
+                span := row.field.len() * 64
+                tally.staged(span as u64)
+                scene.paint_fields(gfx, (*kit).rig, worker, turn as i64, base as usize, table[0..(row.field.len() * 16)])
+                row.field_base = base
+            }
+        }
     }
+    free(table)
 }
 
 fn paint_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, view_proj: math.Mat4, frustum: *math.Frustum) {
@@ -1123,17 +1145,9 @@ fn paint_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, view_proj:
     push[28] = 0.0
     push[29] = 0.0
     bound: rawptr = 0 as rawptr
-    widest: u64 = 0
-    for lean in 0..slot.drawn {
-        span := slot.records[lean].field.len()
-        if span > widest {
-            widest = span
-        }
-    }
-    table := makes(f32, widest * 16)
     for at in 0..slot.drawn {
         record := slot.records[at]
-        if !(*frustum).has_aabb(record.box) && record.field.len() == 0 {
+        if record.field.len() == 0 && !(*frustum).has_aabb(record.box) {
             continue
         }
         rite := &(*kit).pbr
@@ -1164,36 +1178,38 @@ fn paint_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, view_proj:
             push[31] = 1.0
         }
         if record.field.len() > 0 && !record.lines {
-            kept: u64 = 0
-            for pose in 0..record.field.len() {
-                seat := &record.field[pose]
-                if (*frustum).has_aabb(posed(record.box, seat)) {
-                    for word in 0..16 {
-                        table[kept * 16 + word] = seat.m[word]
-                    }
-                    kept = kept + 1
-                }
-            }
-            if kept == 0 {
+            if record.field_base < 0 {
                 continue
             }
-            base := scene.fields_room((*kit).rig, kept * 16)
-            if base < 0 {
-                continue
-            }
-            scene.paint_fields(gfx, (*kit).rig, worker, turn as i64, base as usize, table[0..kept*16])
             if bound != (*kit).pbr_field.pipeline {
                 tally.batch()
                 fns.cmd_bind_pipeline(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS, (*kit).pbr_field.pipeline)
                 scene.bind_scene(gfx, (*kit).rig, worker, (*kit).pbr_field.layout)
                 bound = (*kit).pbr_field.pipeline
             }
-            push[29] = (base as usize / 16) as f32
+            sheet := slot.vertex.handle
+            if Some(carried) := record.held {
+                sheet = (*carried).sheet.handle
+            }
+            if seen != sheet {
+                handles[0] = sheet
+                fns.cmd_bind_vertex_buffers(worker, 0, 1, &handles[0] as rawptr, Some(&offsets[0] as rawptr))
+                seen = sheet
+            }
+            for word in 0..12 {
+                push[16 + word] = record.look.words[word]
+            }
+            push[28] = 0.0
+            push[29] = (record.field_base / 16) as f32
+            push[30] = record.look.map as f32
+            push[31] = 0.0
+            if record.look.bare {
+                push[31] = 1.0
+            }
             fns.cmd_push_constants(worker, (*kit).pbr_field.layout, raw.vk.VK_SHADER_STAGE_ALL, 0, LIT_PUSH, &push[0] as rawptr)
             tally.drew()
-            tally.instanced(kept as u64)
-            fns.cmd_draw(worker, record.count, kept as u32, record.first, 0)
-            push[29] = 0.0
+            tally.instanced(record.field.len() as u64)
+            fns.cmd_draw(worker, record.count, record.field.len() as u32, record.first, 0)
             continue
         }
         if !(*frustum).has_aabb(record.box) {
@@ -1210,7 +1226,6 @@ fn paint_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, view_proj:
         fns.cmd_draw(worker, record.count, 1, record.first, 0)
     }
     free(push)
-    free(table)
 }
 
 fn cast_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, light_view_proj: math.Mat4) {

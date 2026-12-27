@@ -98,6 +98,20 @@ frustum cull as the kit's shapes, by the box the loader kept from the file. Like
 this is a per-frame call between `open_frame_lit` and `paint_lit`; with no shelf bound it is
 quiet.
 
+### `field`
+
+```dux
+fn field(carried: *kit.Kit5, turn: usize, at: MeshHandle, poses: []math.Mat4)
+```
+
+One model, many poses, one instanced draw per piece (§10.3). Every `math.Mat4` in `poses` is a
+copy of the whole model — a model matrix in the author's world — and the whole field costs one
+draw call per piece, not one per pose; the instance table rides the scene's set and the vertex
+stage picks each copy's matrix by `gl_InstanceIndex`. The poses are copied on the spot, so the
+caller's slice may be freed as soon as the call returns. A field larger than the instance table
+(4096 matrices a frame) is skipped whole, like any other over-budget upload. `stats.instances()`
+and `stats.instanced_saved()` report what the field drew and what it did not have to.
+
 ### `painted`
 
 ```dux

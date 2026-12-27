@@ -91,7 +91,7 @@ private fn make_staging(born: *device.Device, bytes: u64) -> Result<Staging, err
 }
 
 fn staging_room(rig_words: usize) -> u64 {
-    return (FRAME_WORDS * 4 + BOUNDS_WORDS * 4 + rig_words * 4 + BONE_ROOM * 4) as u64
+    return (FRAME_WORDS * 4 + BOUNDS_WORDS * 4 + rig_words * 4 + BONE_ROOM * 4 + FIELD_WORDS * 4) as u64
 }
 
 fn born(gfx: *core.Gfx, width: u32, height: u32, samples: u32, rig_words: usize) -> Result<Scene, error.Error> {

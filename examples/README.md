@@ -5,7 +5,7 @@ built by the gate (`tools/test.sh`), answers `--headless` with a stamped PNG (§
 under the leak checks. The design doc's 1.0 bar (§16) is: every one of the 24 ported, or
 explicitly dropped with its reason written here.
 
-## Ported (14)
+## Ported (15)
 
 | xudlibc | xudlib | What proves it |
 |---|---|---|
@@ -23,6 +23,7 @@ explicitly dropped with its reason written here.
 | `models_waving_cubes.c` | `models_waving_cubes.dux` | the arena's per-frame rebuild under the budget case |
 | `core_rendertarget.c` | `own_pass.dux` (+ `case_rendertarget`) | §8.12's escape hatch, reviewed against the design |
 | `models_geometric_shapes.c` | `models_geometric_shapes.dux` | the solid shelf: `case_shapes` bakes and culls all six |
+| `models_instanced_field.c` | `models_instanced_field.dux` | 169 poses, two draws: `instances=2704 saved=2688` on the last line (§10.3) |
 
 Beyond the 24: `models_lighting`'s sibling `hello_animated_model.dux` (skinning, M7) and
 `showcase.dux` (the whole rig at once).
@@ -33,7 +34,17 @@ Beyond the 24: `models_lighting`'s sibling `hello_animated_model.dux` (skinning,
 |---|---|
 | `hello_ui.c` | §1.1 puts an immediate-mode UI toolkit out of v1 ("no 2D engine", and ImGui is C++ which §9.1's interop rules exclude). The stat overlay and `xud/text` are the HUD surface a 3D engine owes; a widget library is a project in disguise. |
 
-## Waiting on their feature (9)
+## Waiting on their port (2)
+
+The features shipped; the ports have not been written yet. These are the collision shelf's
+examples — `math.resolve_aabb` and `math.sweep_sphere` are in and tested (§10.4):
+
+| xudlibc | Needs |
+|---|---|
+| `models_box_collisions.c` | a paddle, a crate, and `math.resolve_aabb` |
+| `breakout_3d.c` | the paddle, a ball, and `math.sweep_sphere` |
+
+## Waiting on their feature (7)
 
 Each of these is blocked on one named §10 feature, and the feature is the milestone, not the
 example:
@@ -43,9 +54,6 @@ example:
 | `core_world_screen.c` | `cam.project`/`pick_ray` — the screen↔world pair (§10.2) |
 | `core_3d_picking.c` | `g.pick_ray` / `g.pick_at` — AABB broad phase + triangle narrow phase (§10.4) |
 | `models_mesh_picking.c` | the same, against loaded meshes (§10.4) |
-| `models_box_collisions.c` | `math.resolve_aabb` — smallest-axis push-out (§10.4) |
-| `breakout_3d.c` | `math.resolve_aabb` + swept sphere, then a paddle and a ball (§10.4) |
 | `models_yaw_pitch_roll.c` | posed draws — a `Quat` on `shapes.cube` (the transform hierarchy, §10.1) |
 | `models_mesh_generation.c` | procedural meshes through door 1 — authoring vertices into the arena (§10.1) |
 | `models_heightmap_rendering.c` | a heightmap mesh and `ground_y` bilinear lookup (§10.4) |
-| `models_instanced_field.c` | instanced draws — one indirect draw per `(mesh, material)` (§10.3; this is also the draw-call budget line in §14) |

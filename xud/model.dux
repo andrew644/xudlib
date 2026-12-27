@@ -79,6 +79,25 @@ fn draw(carried: *kit.Kit5, turn: usize, at: MeshHandle) {
     }
 }
 
+// One model, many poses, one instanced draw per piece (§10.3): every pose is
+// a copy of the whole model, and the whole field costs one draw per piece
+// instead of one per pose. The poses are model matrices in the author's
+// world, and they are copied on the spot — `poses` may be freed immediately.
+fn field(carried: *kit.Kit5, turn: usize, at: MeshHandle, poses: []math.Mat4) {
+    if !standing() {
+        return
+    }
+    home := hold[2] as *cache.Cache
+    rig := hold[1] as *scene.Scene
+    gfx := hold[0] as *core.Gfx
+    rows := cache.pieces(home, at)
+    for piece in 0..rows.len() {
+        held := &rows[piece].held
+        tone := kit.toned(rig, &rows[piece].look)
+        kit.field_lit(gfx, carried, turn, held, tone, rows[piece].box, poses)
+    }
+}
+
 // How many animations the model's file left behind.
 fn clips(at: MeshHandle) -> usize {
     if !standing() {
