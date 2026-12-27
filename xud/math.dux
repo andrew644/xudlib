@@ -1040,6 +1040,89 @@ impl Capsule {
     }
 }
 
+fn aabb_hits_sphere(box: AABB, ball: Sphere) -> bool {
+    nx := clamp(ball.center.x, box.min.x, box.max.x)
+    ny := clamp(ball.center.y, box.min.y, box.max.y)
+    nz := clamp(ball.center.z, box.min.z, box.max.z)
+    dx := ball.center.x - nx
+    dy := ball.center.y - ny
+    dz := ball.center.z - nz
+    return dx * dx + dy * dy + dz * dz <= ball.radius * ball.radius
+}
+
+fn ray_hits_triangle(ray: Ray, a: Vec3, b: Vec3, c: Vec3) -> Option<f32> {
+    edge_one := b.sub(a)
+    edge_two := c.sub(a)
+    p := ray.direction.cross(edge_two)
+    det := edge_one.dot(p)
+    if det > -0.00001 && det < 0.00001 {
+        return None
+    }
+    one_over := 1.0 / det
+    s := ray.origin.sub(a)
+    u := s.dot(p) * one_over
+    if u < 0.0 || u > 1.0 {
+        return None
+    }
+    q := s.cross(edge_one)
+    v := ray.direction.dot(q) * one_over
+    if v < 0.0 || u + v > 1.0 {
+        return None
+    }
+    hit := edge_two.dot(q) * one_over
+    if hit <= 0.0 {
+        return None
+    }
+    return Some(hit)
+}
+
+fn resolve_aabb(moving: AABB, still: AABB) -> Vec3 {
+    if !moving.intersects(still) {
+        return Vec3.zero()
+    }
+    push_x := moving.center().x - still.center().x
+    push_y := moving.center().y - still.center().y
+    push_z := moving.center().z - still.center().z
+    deep_x := (moving.size().x + still.size().x) * 0.5 - math.abs(push_x)
+    deep_y := (moving.size().y + still.size().y) * 0.5 - math.abs(push_y)
+    deep_z := (moving.size().z + still.size().z) * 0.5 - math.abs(push_z)
+    if deep_x <= deep_y && deep_x <= deep_z {
+        return Vec3 { x: sign_of(push_x) * deep_x, y: 0.0, z: 0.0 }
+    }
+    if deep_y <= deep_z {
+        return Vec3 { x: 0.0, y: sign_of(push_y) * deep_y, z: 0.0 }
+    }
+    return Vec3 { x: 0.0, y: 0.0, z: sign_of(push_z) * deep_z }
+}
+
+private fn sign_of(x: f32) -> f32 {
+    if x < 0.0 {
+        return -1.0
+    }
+    return 1.0
+}
+
+fn sweep_sphere(origin: Vec3, velocity: Vec3, radius: f32, walls: []AABB) -> f32 {
+    best: f32 = 1.0
+    path := Ray { origin: origin, direction: velocity }
+    for at in 0..walls.len() {
+        grown := walls[at].grown(radius)
+        if grown.contains_point(origin) {
+            return 0.0
+        }
+        found := grown.ray_hit(path)
+        match found {
+            Some(t) => {
+                if t < best {
+                    best = t
+                }
+            },
+            None => {},
+        }
+    }
+    return best
+}
+
 struct Color {
     r: f32,
     g: f32,

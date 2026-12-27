@@ -419,3 +419,67 @@ fn ortho_frames_its_box_the_way_look_at_hands_it() {
     middle := o.project(math.Vec3 { x: 0.0, y: 0.0, z: -20.0 }.point4())
     assert(middle.z > 0.0 && middle.z < 1.0)
 }
+
+#[test]
+fn a_sphere_meets_a_box_on_the_nearest_face() {
+    box := math.AABB.new(math.Vec3 { x: -1.0, y: -1.0, z: -1.0 }, math.Vec3 { x: 1.0, y: 1.0, z: 1.0 })
+    near := math.Sphere.new(math.Vec3 { x: 1.4, y: 0.0, z: 0.0 }, 0.5)
+    far := math.Sphere.new(math.Vec3 { x: 2.0, y: 0.0, z: 0.0 }, 0.5)
+    corner := math.Sphere.new(math.Vec3 { x: 1.6, y: 1.6, z: 0.0 }, 0.5)
+    assert(math.aabb_hits_sphere(box, near))
+    assert(!math.aabb_hits_sphere(box, far))
+    assert(!math.aabb_hits_sphere(box, corner))
+    assert(math.aabb_hits_sphere(box, math.Sphere.new(math.Vec3.zero(), 0.1)))
+}
+
+#[test]
+fn a_ray_crosses_a_triangle_where_the_slab_says() {
+    a := math.Vec3 { x: -1.0, y: -1.0, z: 0.0 }
+    b := math.Vec3 { x: 1.0, y: -1.0, z: 0.0 }
+    c := math.Vec3 { x: 0.0, y: 1.0, z: 0.0 }
+    straight := math.Ray.new(math.Vec3 { x: 0.0, y: 0.0, z: 2.0 }, math.Vec3 { x: 0.0, y: 0.0, z: -1.0 })
+    direct := math.ray_hits_triangle(straight, a, b, c)
+    assert(direct.is_some())
+    assert(same(direct.unwrap(), 2.0))
+    aside := math.Ray.new(math.Vec3 { x: 4.0, y: 4.0, z: 2.0 }, math.Vec3 { x: 0.0, y: 0.0, z: -1.0 })
+    assert(math.ray_hits_triangle(aside, a, b, c).is_none())
+    edge_on := math.Ray.new(math.Vec3 { x: 0.0, y: 0.0, z: 2.0 }, math.Vec3 { x: 1.0, y: 0.0, z: 0.0 })
+    assert(math.ray_hits_triangle(edge_on, a, b, c).is_none())
+    behind := math.Ray.new(math.Vec3 { x: 0.0, y: 0.0, z: 2.0 }, math.Vec3 { x: 0.0, y: 0.0, z: 1.0 })
+    assert(math.ray_hits_triangle(behind, a, b, c).is_none())
+}
+
+#[test]
+fn a_box_pushes_a_box_apart_on_the_shallowest_axis() {
+    still := math.AABB.new(math.Vec3 { x: -1.0, y: -1.0, z: -1.0 }, math.Vec3 { x: 1.0, y: 1.0, z: 1.0 })
+    moving := math.AABB.new(math.Vec3 { x: 0.5, y: -0.5, z: -0.5 }, math.Vec3 { x: 2.5, y: 1.5, z: 1.5 })
+    push := math.resolve_aabb(moving, still)
+    assert(same(push.x, 0.5))
+    assert(same(push.y, 0.0))
+    assert(same(push.z, 0.0))
+    settled := math.AABB.new(moving.min.add(push), moving.max.add(push))
+    assert(!settled.intersects(still) || same(settled.min.x, 1.0))
+    apart := math.AABB.new(math.Vec3 { x: 3.0, y: 0.0, z: 0.0 }, math.Vec3 { x: 4.0, y: 1.0, z: 1.0 })
+    assert(math.resolve_aabb(apart, still).x == 0.0)
+    below := math.AABB.new(math.Vec3 { x: -0.5, y: 0.5, z: -0.5 }, math.Vec3 { x: 0.5, y: 2.5, z: 0.5 })
+    up := math.resolve_aabb(below, still)
+    assert(same(up.x, 0.0))
+    assert(same(up.y, 0.5))
+}
+
+#[test]
+fn a_sphere_scans_its_way_up_to_the_wall() {
+    wall := math.AABB.new(math.Vec3 { x: -1.0, y: -1.0, z: -1.0 }, math.Vec3 { x: 1.0, y: 1.0, z: 1.0 })
+    walls := makes(math.AABB, 1)
+    walls[0] = wall
+    straight := math.Vec3 { x: 4.0, y: 0.0, z: 0.0 }
+    touch := math.sweep_sphere(math.Vec3 { x: -2.0, y: 0.0, z: 0.0 }, straight, 0.5, walls)
+    assert(same(touch, 0.125))
+    miss := math.sweep_sphere(math.Vec3 { x: -2.0, y: 3.0, z: 0.0 }, straight, 0.5, walls)
+    assert(same(miss, 1.0))
+    inside := math.sweep_sphere(math.Vec3.zero(), straight, 0.5, walls)
+    assert(same(inside, 0.0))
+    away := math.sweep_sphere(math.Vec3 { x: -2.0, y: 0.0, z: 0.0 }, math.Vec3 { x: -4.0, y: 0.0, z: 0.0 }, 0.5, walls)
+    assert(same(away, 1.0))
+    free(walls)
+}
