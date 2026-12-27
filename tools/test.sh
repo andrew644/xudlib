@@ -151,6 +151,7 @@ duxc build examples/hello_font.dux -o out/hello_font
 duxc build examples/hello_audio.dux -o out/hello_audio
 duxc build examples/hello_audio_stream.dux -o out/hello_audio_stream
 duxc build examples/audio_sound_positioning.dux -o out/audio_sound_positioning
+duxc build examples/models_geometric_shapes.dux -o out/models_geometric_shapes
 
 step "the lighting example runs"
 XUD_HIDDEN=1 XUD_FRAMES=8 XUD_SHOT=out/models_lighting.png ./out/models_lighting
@@ -174,7 +175,7 @@ grep -q "leaked" out/own_pass.log && { echo "own_pass leaked"; cat out/own_pass.
 grep -q "screenshot=true" out/own_pass.log || { echo "own_pass saved no screenshot"; exit 1; }
 
 step "the camera, font, and audio examples run"
-for made in models_waving_cubes camera_free camera_first_person hello_font hello_audio hello_audio_stream audio_sound_positioning; do
+for made in models_waving_cubes camera_free camera_first_person hello_font hello_audio hello_audio_stream audio_sound_positioning models_geometric_shapes; do
     XUD_HIDDEN=1 XUD_FRAMES=8 XUD_AUDIO=null XUD_SHOT=out/$made.png ./out/$made > out/$made.log 2>&1 || { cat out/$made.log; exit 1; }
     grep -q "leaked" out/$made.log && { echo "$made leaked"; cat out/$made.log; exit 1; }
     grep -q "screenshot=true" out/$made.log || { echo "$made saved no screenshot"; exit 1; }
@@ -182,7 +183,7 @@ done
 
 step "every example answers --headless"
 duxc build examples/hello_window.dux -o out/hello_window 2>/dev/null || true
-for made in hello_window hello_model hello_textured_model hello_animated_model models_lighting showcase own_pass anchor models_waving_cubes camera_free camera_first_person hello_font hello_audio hello_audio_stream audio_sound_positioning; do
+for made in hello_window hello_model hello_textured_model hello_animated_model models_lighting showcase own_pass anchor models_waving_cubes camera_free camera_first_person hello_font hello_audio hello_audio_stream audio_sound_positioning models_geometric_shapes; do
     XUD_SHOT=out/headless_$made.png XUD_AUDIO=null out/$made --headless > out/headless_$made.log 2>&1 || { echo "$made --headless failed"; cat out/headless_$made.log; exit 1; }
     grep -q "leaked" out/headless_$made.log && { echo "$made --headless leaked"; cat out/headless_$made.log; exit 1; }
     grep -q "screenshot=true" out/headless_$made.log || { echo "$made --headless saved no screenshot"; cat out/headless_$made.log; exit 1; }

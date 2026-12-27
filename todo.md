@@ -12,8 +12,6 @@ every `⚑` out of the design, and 13 of xudlibc's 24 examples ported — see
   projection; unlocks `core_world_screen`, `core_3d_picking`, `models_mesh_picking`.
 - The collision maths (§10.4): `math.resolve_aabb` and `math.sweep_sphere` with ring-1 tests;
   unlocks `models_box_collisions` and `breakout_3d`.
-- The primitive shelf in `xud/shapes` (§6): sphere, cylinder, capsule, arena-backed; unlocks
-  `models_geometric_shapes`.
 - Heightmap mesh + `ground_y` (§10.4); unlocks `models_heightmap_rendering`.
 - §14's budgets on one real GPU — the box `ADMIN.md` asks for; until then the gate prints
   llvmpipe numbers and says so.

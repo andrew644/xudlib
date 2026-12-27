@@ -5,7 +5,7 @@ built by the gate (`tools/test.sh`), answers `--headless` with a stamped PNG (§
 under the leak checks. The design doc's 1.0 bar (§16) is: every one of the 24 ported, or
 explicitly dropped with its reason written here.
 
-## Ported (13)
+## Ported (14)
 
 | xudlibc | xudlib | What proves it |
 |---|---|---|
@@ -22,6 +22,7 @@ explicitly dropped with its reason written here.
 | `models_lighting.c` | `models_lighting.dux` | `case_shadow`, `case_light_cull` |
 | `models_waving_cubes.c` | `models_waving_cubes.dux` | the arena's per-frame rebuild under the budget case |
 | `core_rendertarget.c` | `own_pass.dux` (+ `case_rendertarget`) | §8.12's escape hatch, reviewed against the design |
+| `models_geometric_shapes.c` | `models_geometric_shapes.dux` | the solid shelf: `case_shapes` bakes and culls all six |
 
 Beyond the 24: `models_lighting`'s sibling `hello_animated_model.dux` (skinning, M7) and
 `showcase.dux` (the whole rig at once).
@@ -32,7 +33,7 @@ Beyond the 24: `models_lighting`'s sibling `hello_animated_model.dux` (skinning,
 |---|---|
 | `hello_ui.c` | §1.1 puts an immediate-mode UI toolkit out of v1 ("no 2D engine", and ImGui is C++ which §9.1's interop rules exclude). The stat overlay and `xud/text` are the HUD surface a 3D engine owes; a widget library is a project in disguise. |
 
-## Waiting on their feature (10)
+## Waiting on their feature (9)
 
 Each of these is blocked on one named §10 feature, and the feature is the milestone, not the
 example:
@@ -44,7 +45,6 @@ example:
 | `models_mesh_picking.c` | the same, against loaded meshes (§10.4) |
 | `models_box_collisions.c` | `math.resolve_aabb` — smallest-axis push-out (§10.4) |
 | `breakout_3d.c` | `math.resolve_aabb` + swept sphere, then a paddle and a ball (§10.4) |
-| `models_geometric_shapes.c` | the primitive shelf in `xud/shapes` — sphere, cylinder, capsule (§6's shapes, arena-backed) |
 | `models_yaw_pitch_roll.c` | posed draws — a `Quat` on `shapes.cube` (the transform hierarchy, §10.1) |
 | `models_mesh_generation.c` | procedural meshes through door 1 — authoring vertices into the arena (§10.1) |
 | `models_heightmap_rendering.c` | a heightmap mesh and `ground_y` bilinear lookup (§10.4) |
