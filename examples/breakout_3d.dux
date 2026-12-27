@@ -1,0 +1,165 @@
+package breakout_3d
+
+// Paddle, ball, a wall of bricks — the port of xudlibc's `breakout_3d.c`.
+// The ball's frame is one `math.sweep_sphere`: the sphere asks how far it
+// may travel this frame against every expanded brick, slides to the hit,
+// reflects off the face it struck, and knocks that brick out of the wall
+// (§10.4). The maths is the engine's; the paddle and the bricks are the
+// game's.
+
+import xud.game
+import xud.shapes
+import xud.camera
+import xud.input
+import xud.math
+
+const KEY_A: usize = 65
+const KEY_D: usize = 68
+
+const COLS: usize = 7
+const ROWS: usize = 4
+const BRICKS: usize = COLS * ROWS
+
+const WIDE: f32 = 12.0
+const BALL_R: f32 = 0.35
+const SPEED: f32 = 9.0
+
+private fn brick_at(at: usize) -> math.AABB {
+    row := at / COLS
+    col := at % COLS
+    x := (col as f32 - (COLS as f32 - 1.0) * 0.5) * 1.8
+    z := -6.0 - (row as f32) * 1.2
+    return math.AABB {
+        min: math.vec3(x - 0.8, 0.0, z - 0.4),
+        max: math.vec3(x + 0.8, 0.8, z + 0.4),
+    }
+}
+
+private fn walls_of(live: []bool, paddle: math.AABB) -> []math.AABB {
+    rows := makes(math.AABB, BRICKS + 4)
+    for at in 0..BRICKS {
+        if live[at] {
+            rows[at] = brick_at(at as usize)
+        } else {
+            rows[at] = math.AABB { min: math.vec3(0.0, -1000.0, 0.0), max: math.vec3(0.1, -999.0, 0.1) }
+        }
+    }
+    rows[BRICKS] = math.AABB { min: math.vec3(-WIDE - 1.0, -1.0, -12.0), max: math.vec3(-WIDE, 4.0, 8.0) }
+    rows[BRICKS + 1] = math.AABB { min: math.vec3(WIDE, -1.0, -12.0), max: math.vec3(WIDE + 1.0, 4.0, 8.0) }
+    rows[BRICKS + 2] = math.AABB { min: math.vec3(-WIDE - 1.0, -1.0, -12.0), max: math.vec3(WIDE + 1.0, 4.0, -11.0) }
+    rows[BRICKS + 3] = paddle
+    return rows
+}
+
+private fn bounce_axis(hit: math.Vec3, wall: math.AABB) -> usize {
+    grown := wall.grown(BALL_R)
+    middle := grown.center()
+    over_x := math.abs(math.abs(hit.x - middle.x) - (grown.max.x - middle.x))
+    over_y := math.abs(math.abs(hit.y - middle.y) - (grown.max.y - middle.y))
+    over_z := math.abs(math.abs(hit.z - middle.z) - (grown.max.z - middle.z))
+    if over_x <= over_y && over_x <= over_z {
+        return 0
+    }
+    if over_y <= over_z {
+        return 1
+    }
+    return 2
+}
+
+fn main() {
+    g := game.start("xudlib: breakout")
+    defer g.close()
+
+    live := makes(bool, BRICKS)
+    defer free(live)
+    for at in 0..BRICKS {
+        live[at] = true
+    }
+    ball := math.vec3(0.0, BALL_R + 0.4, 4.0)
+    going := math.vec3(2.5, 0.0, -SPEED).normalized().scaled(SPEED)
+    paddle_x: f32 = 0.0
+    cam := camera.at_origin(math.vec3(0.0, 9.0, 11.0))
+    knocked: i64 = 0
+
+    for !g.should_close() {
+        dt := g.frame_time()
+        if input.down(KEY_A) {
+            paddle_x = paddle_x - 9.0 * dt
+        }
+        if input.down(KEY_D) {
+            paddle_x = paddle_x + 9.0 * dt
+        }
+        if paddle_x < 0.0 - WIDE + 1.5 {
+            paddle_x = 0.0 - WIDE + 1.5
+        }
+        if paddle_x > WIDE - 1.5 {
+            paddle_x = WIDE - 1.5
+        }
+        paddle := math.AABB {
+            min: math.vec3(paddle_x - 1.5, 0.0, 5.0),
+            max: math.vec3(paddle_x + 1.5, 0.6, 5.6),
+        }
+
+        walls := walls_of(live, paddle)
+        step := going.scaled(dt)
+        from := ball
+        t := math.sweep_sphere(from, step, BALL_R, walls)
+        ball = from.add(step.scaled(t))
+        if t < 0.999 {
+            path := math.Ray { origin: from, direction: step }
+            struck: i64 = -1
+            best: f32 = 2.0
+            for at in 0..walls.len() {
+                found := walls[at].grown(BALL_R).ray_hit(path)
+                match found {
+                    Some(near) => {
+                        if near < best {
+                            best = near
+                            struck = at
+                        }
+                    },
+                    None => {},
+                }
+            }
+            if struck >= 0 && struck < BRICKS as i64 {
+                live[struck] = false
+                knocked = knocked + 1
+            }
+            if struck >= 0 {
+                face := bounce_axis(ball, walls[struck as usize])
+                if face == 0 {
+                    going.x = 0.0 - going.x
+                }
+                if face == 1 {
+                    going.y = 0.0 - going.y
+                }
+                if face == 2 {
+                    going.z = 0.0 - going.z
+                }
+            }
+        }
+        if ball.z > 7.0 || ball.y < -1.0 {
+            ball = math.vec3(0.0, BALL_R + 0.4, 4.0)
+            going = math.vec3(2.5, 0.0, -SPEED).normalized().scaled(SPEED)
+        }
+        free(walls)
+
+        g.begin_frame()
+        for at in 0..BRICKS {
+            if live[at] {
+                middle := brick_at(at as usize).center()
+                tone := math.Color { r: 0.8, g: 0.25, b: 0.25, a: 1.0 }
+                if at / COLS % 2 == 1 {
+                    tone = math.Color { r: 0.3, g: 0.55, b: 0.85, a: 1.0 }
+                }
+                shapes.cube(math.vec3(middle.x, 0.4, middle.z), 1.6, 0.8, 0.8, tone)
+            }
+        }
+        shapes.cube(math.vec3(paddle_x, 0.3, 5.3), 3.0, 0.6, 0.6, math.GOLD)
+        shapes.sphere(ball, BALL_R, math.Color { r: 0.95, g: 0.95, b: 0.95, a: 1.0 })
+        shapes.grid(80.0, 5.0)
+        g.end_frame(cam)
+    }
+
+    println($"breakout_3d: knocked out {knocked} of {BRICKS}")
+}
