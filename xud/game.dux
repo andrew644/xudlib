@@ -8,9 +8,13 @@ import xud.platform.glfw
 import xud.vk.error
 import xud.vk.instance
 import xud.vk.raw
+import xud.pass.pipeline
+import xud.pass.post
+import xud.pass.scene
 import xud.shapes
 import xud.stats
 import xud.text
+import xud.light
 import xud.audio
 import xud.args
 import xud.input
@@ -27,7 +31,6 @@ struct Game {
     renderer: door2.Renderer,
     surface: rawptr,
     board: door2.Screen,
-    shapes_kit: kit.Kit,
     seen_at: *display.Shown,
     idle: bool,
     previous: f64,
@@ -35,10 +38,15 @@ struct Game {
     limit: u64,
     counted: u64,
     title_room: []u8,
-    the_pass: door2.Pass,
     laps: u32,
     clock: f32,
     fps: u32,
+    mind: pipeline.Builder,
+    spun: *kit.Kit5,
+    rig: *scene.Scene,
+    cull: *pipeline.Rite,
+    tone: *pipeline.Rite,
+    chain: *post.Post,
 }
 
 private fn wants_hidden() -> bool {
@@ -77,6 +85,86 @@ private fn worth_another_go(why: error.Error) -> bool {
     }
 }
 
+private fn cull_pipe(mind: *pipeline.Builder, rig: *scene.Scene) -> pipeline.Rite {
+    set := makes(rawptr, 1)
+    set[0] = (*rig).layout_cull
+    made := match pipeline.bake_compute(mind, "cs/light_cull", set) {
+        Ok(rite) => rite,
+        Err(why) => panic("the cull would not bake"),
+    }
+    free(set)
+    return made
+}
+
+private fn tone_pipe(mind: *pipeline.Builder, rig: *scene.Scene, format: c_uint) -> pipeline.Rite {
+    sets := makes(rawptr, 1)
+    sets[0] = (*rig).layout_tone
+    flat := makes(pipeline.Attribute, 0)
+    shown := makes(u32, 1)
+    shown[0] = format as u32
+    wish := pipeline.Recipe {
+        vs: "vs/fullscreen", fs: "fs/tonemap", stride: 0, rows: flat,
+        samples: raw.vk.VK_SAMPLE_COUNT_1_BIT as u32,
+        colours: shown, depth: raw.vk.VK_FORMAT_UNDEFINED as u32,
+        test: false, write: false, biased: false, blend: false, back_cull: false,
+        lines: false, skinned: false, push: 16, sets: sets,
+    }
+    made := match pipeline.bake(mind, &wish) {
+        Ok(rite) => rite,
+        Err(why) => panic("the tonemap would not bake"),
+    }
+    free(sets)
+    free(flat)
+    free(shown)
+    return made
+}
+
+private fn forge(g: *Game, width: u32, height: u32) {
+    engine := door2.engine(&(*g).renderer)
+    rig_cell := make(scene.Scene)
+    *rig_cell = match scene.born(engine, width, height, door2.screen_samples(&(*g).board) as u32, light.BUFFER_WORDS) {
+        Ok(rig) => rig,
+        Err(why) => panic("the frame graph would not form"),
+    }
+    (*g).rig = rig_cell
+    spun_cell := make(kit.Kit5)
+    *spun_cell = match kit.make_lit(engine, rig_cell) {
+        Ok(turns) => turns,
+        Err(why) => panic("the lit kit would not spin"),
+    }
+    (*g).spun = spun_cell
+    cull_cell := make(pipeline.Rite)
+    *cull_cell = cull_pipe(&(*g).mind, rig_cell)
+    (*g).cull = cull_cell
+    tone_cell := make(pipeline.Rite)
+    *tone_cell = tone_pipe(&(*g).mind, rig_cell, door2.screen_format(&(*g).board))
+    (*g).tone = tone_cell
+    chain_cell := make(post.Post)
+    *chain_cell = match post.open(engine, rig_cell, &(*g).mind, post.Wish { bloom: true, fxaa: false }) {
+        Ok(chain) => chain,
+        Err(why) => panic("the post chain would not open"),
+    }
+    (*g).chain = chain_cell
+}
+
+private fn melt(g: *Game) {
+    engine := door2.engine(&(*g).renderer)
+    post.close(engine, (*g).chain)
+    kit.put_lit(engine, (*g).spun)
+    scene.bury(engine, (*g).rig)
+    pipeline.close_builder(&(*g).mind)
+    free((*g).chain)
+    free((*g).spun)
+    free((*g).rig)
+    free((*g).cull)
+    free((*g).tone)
+    (*g).chain = 0 as *post.Post
+    (*g).spun = 0 as *kit.Kit5
+    (*g).rig = 0 as *scene.Scene
+    (*g).cull = 0 as *pipeline.Rite
+    (*g).tone = 0 as *pipeline.Rite
+}
+
 fn start(title: string) -> Game {
     room := makes(u8, title.len() + 1)
     for at in 0..title.len() {
@@ -109,29 +197,29 @@ fn start(title: string) -> Game {
         Ok(made) => made,
         Err(why) => panic("no swapchain for this window"),
     }
-    built := kit.make_kit(door2.engine(&renderer), door2.screen_format(&board), door2.screen_samples(&board))
-    kit_home := match built {
-        Ok(made) => made,
-        Err(why) => panic("no kit to draw shapes with"),
-    }
-    text.forge(door2.engine(&renderer), door2.screen_format(&board) as u32,
-        raw.vk.VK_FORMAT_D32_SFLOAT as u32, door2.screen_samples(&board) as u32)
-    blank := door2.no_pass()
-    return Game {
+    engine := door2.engine(&renderer)
+    game := Game {
         window: win, renderer: renderer, surface: surf, board: board,
-        shapes_kit: kit_home, seen_at: 0 as *display.Shown,
+        seen_at: 0 as *display.Shown,
         idle: true, previous: glfw.now(), seconds: 1.0 / 60.0,
         limit: frame_limit(), counted: 0, title_room: room,
         laps: 0, clock: 0.0, fps: 0,
-        the_pass: blank,
+        mind: pipeline.open_builder(engine),
+        spun: 0 as *kit.Kit5, rig: 0 as *scene.Scene,
+        cull: 0 as *pipeline.Rite, tone: 0 as *pipeline.Rite,
+        chain: 0 as *post.Post,
     }
+    forge(&game, win.width, win.height)
+    text.forge(engine, door2.screen_format(&board) as u32,
+        raw.vk.VK_FORMAT_D32_SFLOAT as u32, raw.vk.VK_SAMPLE_COUNT_1_BIT as u32)
+    return game
 }
 
 impl Game {
         fn close(self: *Game) {
         audio.close()
         door2.wait_idle(&(*self).renderer)
-        kit.put_kit(door2.engine(&(*self).renderer), &(*self).shapes_kit)
+        melt(self)
         text.bury()
         door2.destroy_screen(&(*self).renderer, &(*self).board)
         door2.drop_surface(&(*self).renderer, (*self).surface)
@@ -172,6 +260,9 @@ impl Game {
             Ok(_) => {},
             Err(why) => panic("the swapchain refused to be remade"),
         }
+        melt(self)
+        (*self).mind = pipeline.open_builder(door2.engine(&(*self).renderer))
+        forge(self, (*self).window.width, (*self).window.height)
     }
     opened := door2.show(&(*self).renderer, &(*self).board)
     see := match opened {
@@ -195,11 +286,11 @@ impl Game {
         (*self).seen_at = home
     }
     *(*self).seen_at = see
-    night := math.Color { r: 0.055, g: 0.09, b: 0.13, a: 1.0 }
-    opened_pass := door2.begin_pass(&(*self).renderer, (*self).seen_at, night)
-    (*self).the_pass = opened_pass
-    shapes.bind(door2.engine(&(*self).renderer), &(*self).shapes_kit, door2.frame_of(&see) as usize)
-    kit.open_frame(&(*self).shapes_kit, door2.frame_of(&see) as usize)
+    light.reset()
+    turn := door2.frame_of(&see) as usize
+    scene.open_lane((*self).rig, turn as i64)
+    kit.open_frame_lit((*self).spun, turn)
+    shapes.bind(door2.engine(&(*self).renderer), (*self).spun, turn)
     text.begin((*self).window.width as f32, (*self).window.height as f32)
     }
 
@@ -208,11 +299,75 @@ impl Game {
         return
     }
     home := (*self).seen_at
+    engine := door2.engine(&(*self).renderer)
+    rig := (*self).rig
+    spun := (*self).spun
     lens := cam
     lens.fit((*self).window.width as f32, (*self).window.height as f32)
     turn := door2.frame_of(home) as usize
-    kit.upload(door2.engine(&(*self).renderer), &(*self).shapes_kit, turn, (*self).the_pass.spare())
-    kit.paint(door2.engine(&(*self).renderer), &(*self).shapes_kit, turn, home.buffer, lens.view_proj, &lens.frustum)
+    worker := (*home).buffer
+
+    light_vp := math.Mat4.identity()
+    row := makes(f32, scene.frame_words())
+    match light.sun() {
+        Some(beam) => {
+            row[0] = beam.direction.x
+            row[1] = beam.direction.y
+            row[2] = beam.direction.z
+            if beam.casts_shadow {
+                row[3] = 1.0
+            }
+            row[4] = beam.color.r
+            row[5] = beam.color.g
+            row[6] = beam.color.b
+            row[7] = beam.gain
+            away := beam.direction.scaled(-30.0)
+            light_view := math.Mat4.look_at(away, math.vec3(0.0, 0.0, 0.0), math.vec3(0.0, 0.0, -1.0))
+            light_proj := math.Mat4.ortho(-15.0, 15.0, -15.0, 15.0, 0.5, 70.0)
+            light_vp = light_proj.mul(light_view)
+        },
+        None => {},
+    }
+    row[8] = light.ambient_tone().r
+    row[9] = light.ambient_tone().g
+    row[10] = light.ambient_tone().b
+    row[11] = light.ambient_gain()
+    row[12] = lens.position.x
+    row[13] = lens.position.y
+    row[14] = lens.position.z
+    for word in 0..16 {
+        row[16 + word] = light_vp.m[word]
+        row[32 + word] = light_vp.m[word]
+    }
+    row[48] = 20.0
+    row[49] = 60.0
+    row[50] = (*home).width as f32
+    row[51] = (*home).height as f32
+    row[52] = lens.near
+    row[53] = lens.far
+    boxes := scene.pack_boxes(&lens.view_proj, lens.near, lens.far)
+    marks := makes(scene.Push, 3)
+    marks[0] = scene.write_frame(rig, turn as i64, row)
+    marks[1] = scene.write_rig(rig, turn as i64, light.packed())
+    marks[2] = scene.write_bounds(rig, turn as i64, boxes)
+    scene.land(engine, rig, worker, turn as i64, marks)
+    kit.upload_lit(engine, spun, turn, worker)
+    for sheet_at in 0..(scene.SHEETS as usize) {
+        scene.begin_shadow(engine, rig, worker, sheet_at)
+        kit.cast_lit(engine, spun, turn, worker, light_vp)
+        scene.end_shadow(engine, rig, worker)
+    }
+    scene.let_shadow_read(engine, rig, worker)
+    scene.cull(engine, rig, worker, (*self).cull.pipeline, (*self).cull.layout)
+    scene.begin_main(engine, rig, worker, light.ambient_tone())
+    kit.paint_lit(engine, spun, turn, worker, lens.view_proj, &lens.frustum)
+    scene.end_main(engine, rig, worker)
+    grade := makes(f32, 4)
+    grade[0] = 1.0
+    grade[1] = 0.004
+    grade[2] = 1.0
+    post.run(engine, rig, (*self).chain, worker, (*self).tone, (*home).image, (*home).view, grade, false)
+
     plain := text.plain()
     line := $"{(*self).fps} FPS"
     size := $"{(*self).window.width} x {(*self).window.height}"
@@ -230,9 +385,6 @@ impl Game {
     text.draw(plain, 8.0, 88.0, bytes, math.SILVER)
     text.draw(plain, 8.0, 108.0, said, math.SILVER)
     text.draw(plain, 8.0, 128.0, api, math.SILVER)
-    text.upload((*self).the_pass.spare())
-    text.paint(home.buffer)
-    (*self).the_pass.end()
     free(line)
     free(size)
     free(drawn)
@@ -241,6 +393,15 @@ impl Game {
     free(said)
     free(api)
     free(name)
+    text.upload(worker)
+    scene.begin_overlay(engine, rig, worker, (*home).image, (*home).view)
+    text.paint(worker)
+    scene.end_overlay(engine, rig, worker, (*home).image, true)
+
+    free(row)
+    free(boxes)
+    free(marks)
+    free(grade)
     trace := shot_path()
     taking := (*self).limit != 0 && (*self).counted + 1 == (*self).limit && trace.len() > 0
     room := make(door2.Shot)

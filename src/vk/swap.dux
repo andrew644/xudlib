@@ -21,7 +21,7 @@ struct Choice {
 }
 
 fn wants(format: c_uint, space: c_uint) -> bool {
-    return format == raw.vk.VK_FORMAT_B8G8R8A8_SRGB as c_uint && space == raw.vk.VK_COLOR_SPACE_SRGB_NONLINEAR_KHR as c_uint
+    return format == raw.vk.VK_FORMAT_B8G8R8A8_UNORM as c_uint && space == raw.vk.VK_COLOR_SPACE_SRGB_NONLINEAR_KHR as c_uint
 }
 
 fn accepts(format: c_uint) -> bool {

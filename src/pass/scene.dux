@@ -342,6 +342,7 @@ fn pack_boxes(view_proj: *math.Mat4, near: f32, far: f32) -> []f32 {
 }
 
 fn land(gfx: *core.Gfx, scene: *Scene, worker: rawptr, lane: i64, rows: []Push) {
+    tally.began_frame()
     fns := &gfx.device.fns
     staging := &(*scene).stagings[lane]
     for at in 0..rows.len() {
@@ -357,6 +358,7 @@ fn land(gfx: *core.Gfx, scene: *Scene, worker: rawptr, lane: i64, rows: []Push) 
             dstOffset: 0,
             size: rows[at].bytes as c_ulong,
         }
+        tally.staged(rows[at].bytes)
         fns.cmd_copy_buffer(worker, (*staging).block.handle, block, 1, &copy as rawptr)
     }
     let_words := raw.vk.VkMemoryBarrier2 {

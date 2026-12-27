@@ -19,9 +19,9 @@ batch is counted, so the text the stat line draws is never in its own numbers.
 fn frames() -> u64
 ```
 
-Frames begun since the process started. A frame counts when its scene opens — door 1's
-`begin_frame`, door 2's own recording — and a frame skipped before it opened (an image
-that never arrived) is not in the total.
+Frames begun since the process started. A frame counts when its first writes land — the
+graph's `scene.land`, or the moment a simple scene opens — and a frame skipped before it
+opened (an image that never arrived) is not in the total.
 
 ### `draws`
 

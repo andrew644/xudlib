@@ -84,13 +84,13 @@ the gap and motion stays wall-clock honest.
 fn begin_frame(self: *Game)
 ```
 
-Pumps events, catches resizes (remaking the swapchain where the extent changed), waits the
-in-flight fence, acquires the next image, and opens the render pass with a dark-navy clear
-(color cleared, depth cleared to 1.0). Between this and `end_frame` the draw list is live:
-`xud/shapes` calls record into the frame slot that owns this exact image, so three frames
-fill, draw, and present without any CPU-side waiting. If the window is currently zero-sized
-(minimised) or the swapchain says *out of date*, the frame is abandoned quietly — `end_frame`
-will answer with doing nothing, and the loop simply tries again.
+Pumps events, catches resizes (remaking the swapchain and the whole pass graph where the
+extent changed), acquires the next image, and opens the frame's lane: the light rig is reset
+— `xud/light` statements describe this frame only — and the frame slot for this exact image
+is opened for `xud/shapes`. Between this and `end_frame` the draw list is live, and three
+frames fill, draw, and present without any CPU-side waiting. If the window is currently
+zero-sized (minimised) or the swapchain says *out of date*, the frame is abandoned quietly —
+`end_frame` will answer with doing nothing, and the loop simply tries again.
 
 ### `end_frame`
 
@@ -98,21 +98,24 @@ will answer with doing nothing, and the loop simply tries again.
 fn end_frame(self: *Game, cam: camera.Camera)
 ```
 
-Uploads this frame's vertices on the frame's second command buffer (before the render pass,
-in submit order), uploads nothing it does not need: records whose AABB leaves `cam.frustum`
-are dropped, batched runs rebind pipelines only when the topology changes, and the camera's
-`view_proj` rides in push constants. Then it closes the render pass, submits, and presents.
-A stale-swapchain `OUT_OF_DATE`/`SUBOPTIMAL` here skips the frame quietly; the next
-`begin_frame` remakes. Settles the input states and updates the frame clock as it goes, so
-`frame_time` reads this interval on the next lap.
+Assembles the frame's numbers from `cam` and the light rig — the camera box, the packed rig,
+the per-cascade light matrices — and lands them, then records the fixed graph onto the frame's
+command buffer: the sun's two shadow sheets (which this frame's shapes cast into), the light-
+cull compute, the HDR main pass cleared to the frame's ambient with the shapes drawn inside
+it, the tonemap with its bloom chain, and the overlay pass the stat line rides in. Uploads
+nothing it does not need: records whose AABB leaves `cam.frustum` are dropped, batched runs
+rebind pipelines only when the topology changes, and the camera's `view_proj` rides in push
+constants. Then it submits and presents. A stale-swapchain `OUT_OF_DATE`/`SUBOPTIMAL` here
+skips the frame quietly; the next `begin_frame` remakes. Settles the input states and updates
+the frame clock as it goes, so `frame_time` reads this interval on the next lap.
 
 ## The overlay line
 
 Since M8 the loop hangs its own stat line: lines of the plain face at the top-left — `NN FPS`,
 the window extent, and the `xud/stats` fields (draws, batches and frames; pipelines total and
 born this frame; staging bytes; validation messages; the adapter and its API version) — batched
-by `xud/text`, uploaded on the spare, and painted
-after the shapes. A game draws its own words between `begin_frame` and `end_frame` with
+by `xud/text` and painted in the frame's own overlay pass, over the toned image and after the
+shapes. A game draws its own words between `begin_frame` and `end_frame` with
 `overlay.text` or `xud/text` directly.
 
 ## Not yet

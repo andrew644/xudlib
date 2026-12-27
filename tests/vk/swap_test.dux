@@ -30,26 +30,45 @@ fn capacity(
 }
 
 #[test]
-fn the_srgb_format_wins_even_when_it_is_not_first() {
+fn the_unorm_format_wins_even_when_it_is_not_first() {
     room := makes(raw.vk.VkSurfaceFormatKHR, 3)
     room[0] = raw.vk.VkSurfaceFormatKHR {
         format: raw.vk.VK_FORMAT_R8G8B8A8_UNORM,
         colorSpace: raw.vk.VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,
     }
     room[1] = raw.vk.VkSurfaceFormatKHR {
-        format: raw.vk.VK_FORMAT_B8G8R8A8_UNORM,
-        colorSpace: raw.vk.VK_COLOR_SPACE_DISPLAY_P3_NONLINEAR_EXT,
+        format: raw.vk.VK_FORMAT_B8G8R8A8_SRGB,
+        colorSpace: raw.vk.VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,
     }
     room[2] = raw.vk.VkSurfaceFormatKHR {
-        format: raw.vk.VK_FORMAT_B8G8R8A8_SRGB,
+        format: raw.vk.VK_FORMAT_B8G8R8A8_UNORM,
         colorSpace: raw.vk.VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,
     }
     got := match swap.pick_format(room[0..3]) {
         Some(f) => f,
         None => panic("the preferred format went unseen"),
     }
-    assert(got.format == raw.vk.VK_FORMAT_B8G8R8A8_SRGB)
+    assert(got.format == raw.vk.VK_FORMAT_B8G8R8A8_UNORM)
     assert(got.colorSpace == raw.vk.VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)
+    free(room)
+}
+
+#[test]
+fn an_srgb_only_surface_still_gets_its_srgb() {
+    room := makes(raw.vk.VkSurfaceFormatKHR, 2)
+    room[0] = raw.vk.VkSurfaceFormatKHR {
+        format: raw.vk.VK_FORMAT_R8G8B8A8_UNORM,
+        colorSpace: raw.vk.VK_COLOR_SPACE_DISPLAY_P3_NONLINEAR_EXT,
+    }
+    room[1] = raw.vk.VkSurfaceFormatKHR {
+        format: raw.vk.VK_FORMAT_B8G8R8A8_SRGB,
+        colorSpace: raw.vk.VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,
+    }
+    got := match swap.pick_format(room[0..2]) {
+        Some(f) => f,
+        None => panic("no format was answered"),
+    }
+    assert(got.format == raw.vk.VK_FORMAT_B8G8R8A8_SRGB)
     free(room)
 }
 

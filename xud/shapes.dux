@@ -2,11 +2,12 @@ package xud.shapes
 
 import xud.gfx.core
 import xud.gfx.shapes.kit
+import xud.material
 import xud.math
 
 private global hold: [u64, 3] = [0 # 3]
 
-fn bind(gfx: *core.Gfx, kit: *kit.Kit, turn: usize) {
+fn bind(gfx: *core.Gfx, kit: *kit.Kit5, turn: usize) {
     hold[0] = gfx as u64
     hold[1] = kit as u64
     hold[2] = turn as u64
@@ -20,7 +21,9 @@ fn cube(at: math.Vec3, wide: f32, tall: f32, deep: f32, tone: math.Color) {
     if !bound() {
         return
     }
-    kit.cube(hold[0] as *core.Gfx, hold[1] as *kit.Kit, hold[2] as usize, at, wide, tall, deep, tone)
+    glow := material.unlit(tone)
+    kit.cube_lit(hold[0] as *core.Gfx, hold[1] as *kit.Kit5, hold[2] as usize,
+        at, wide, tall, deep, kit.tone_of(&glow))
 }
 
 fn grid(span: f32, step: f32) {
@@ -28,6 +31,7 @@ fn grid(span: f32, step: f32) {
         return
     }
     grey := math.Color { r: 0.22, g: 0.26, b: 0.30, a: 1.0 }
-    kit.grid(hold[0] as *core.Gfx, hold[1] as *kit.Kit, hold[2] as usize, span, step, grey)
+    glow := material.unlit(grey)
+    kit.grid_lit(hold[0] as *core.Gfx, hold[1] as *kit.Kit5, hold[2] as usize,
+        span, step, kit.tone_of(&glow))
 }
-

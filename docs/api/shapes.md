@@ -25,7 +25,8 @@ fn cube(at: math.Vec3, wide: f32, tall: f32, deep: f32, tone: math.Color)
 
 A box centred at `at`, spanning `wide` on X, `tall` on Y, `deep` on Z, filled with `tone`
 (linear color; alpha is honored). Thirty-six vertices, twelve triangles, flat-shaded — the
-unlit shader is the whole material. Its AABB takes part in the frame's frustum cull: call it
+colour rides the HDR frame as a bare, unlit record, so the tone map has the last word on it.
+Its AABB takes part in the frame's frustum cull: call it
 every frame between `begin_frame` and `end_frame`, wherever the box should be at that instant.
 
 ### `grid`
@@ -46,7 +47,7 @@ in front of the camera.
 ### `bind`
 
 ```dux
-fn bind(gfx: *core.Gfx, kit: *kit.Kit, turn: usize)
+fn bind(gfx: *core.Gfx, kit: *kit.Kit5, turn: usize)
 ```
 
 Opens the draw list on the frame slot `turn`, and is called by `xud/game` from `begin_frame`;
@@ -58,6 +59,7 @@ so a stray `cube` outside a loop cannot corrupt a frame.
 ## Not yet
 
 `shapes.line`, `shapes.tri`, and `shapes.text` (the §11 overlay's tenant) arrive as their
-first callers do; the arena and the cull they would share are already built. Depth-tested
-transparency, a lit material, and per-shape transforms are door-2 territory: `xud/gfx`
-publishes the same kit's pieces for anyone who wants them directly.
+first callers do; the arena and the cull they would share are already built. The colours
+arrive at the HDR frame as bare — glowing — records, so the tone map has the last word on
+them; lit materials and per-shape transforms are door-2 territory: `xud/gfx` publishes the
+same kit's pieces for anyone who wants them directly.

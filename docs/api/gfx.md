@@ -248,9 +248,12 @@ fn screen(renderer: *Renderer, surface: rawptr, width: u32, height: u32, vsync: 
 ```
 
 Creates the swapchain for `surface` at `width` × `height` and spins the wheel. The format is
-`B8G8R8A8_SRGB` when offered; the present mode is the first of FIFO, FIFO_RELAXED and MAILBOX the
-surface offers, and `vsync: false` asks for MAILBOX first instead (§8.4's preference order).
-Image count is the surface's minimum plus one, clamped to its maximum.
+`B8G8R8A8_UNORM` with the sRGB-nonlinear space when offered — the frame's own tone map applies
+the sRGB transfer in the shader, so the swapchain is not asked to encode it a second time — and
+falls back to `B8G8R8A8_SRGB` on a surface that offers only that. The present mode is the first
+of FIFO, FIFO_RELAXED and MAILBOX the surface offers, and `vsync: false` asks for MAILBOX first
+instead (§8.4's preference order). Image count is the surface's minimum plus one, clamped to its
+maximum.
 
 ### `destroy_screen`
 
