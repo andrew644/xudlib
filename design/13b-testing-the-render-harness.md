@@ -38,7 +38,8 @@ and it is the one that fails loudest during development, which is the point.
 
 ### 13.5 Examples as tests, and tests as documentation
 
-Each of the 24 examples ported from xudlibc (§9.4) has a `--headless` flag added by the harness:
+Each example ported from xudlibc (§9.4 — the running tally and each verdict live in
+[`examples/README.md`](../examples/README.md)) has a `--headless` flag added by the harness:
 it renders one frame to `out/<name>.png`, prints the stats line, and exits 0. That makes the
 example list also be the smoke-test list, and it means a PR that breaks text rendering breaks
 `examples/hello_font.dux --headless`, which is a reviewable failure. The interactive path (a real
