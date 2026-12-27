@@ -75,6 +75,28 @@ fn carry(born: *device.Device, worker: rawptr, words: []f32, joints: []u8) -> Re
     return Ok(Mesh { sheet: sheet, staging: staging, marks: marks as u32 })
 }
 
+// The vertices as the host still has them: the staging block the mesh was
+// uploaded from is kept for the life of the mesh, so a narrow-phase pick can
+// read a triangle without a GPU round trip. The copy belongs to the caller.
+fn words(born: *device.Device, made: *Mesh) -> []f32 {
+    room := (*made).marks as u64 * bytes()
+    held := makes(f32, (*made).marks as usize * WORDS)
+    if made.staging.handle == 0 as rawptr || held.len() == 0 {
+        return held
+    }
+    mapped: rawptr = 0 as rawptr
+    ask := born.fns.map_memory(born.handle, made.staging.chunk.memory, 0, room as c_ulong, 0, &mapped)
+    if ask != 0 {
+        return held
+    }
+    room_read := mapped as *f32
+    for word in 0..held.len() {
+        held[word] = room_read[word]
+    }
+    born.fns.unmap_memory(born.handle, made.staging.chunk.memory)
+    return held
+}
+
 // A mesh that never came back from the GPU keeps its staging block too, so
 // both come down together.
 fn put(born: *device.Device, made: *Mesh) {

@@ -236,6 +236,37 @@ impl Game {
         free((*self).title_room)
     }
 
+    // The window's current extents, the pixels a projection is worth in.
+    fn extents(self: *Game) -> (f32, f32) {
+        return ((*self).window.width as f32, (*self).window.height as f32)
+    }
+
+    // The cursor's pixel answered as a ray in the world the camera looks
+    // through: `cam.pick_ray` through the window's own extents, so what the
+    // example points at is what the eye saw (§10.2).
+    fn pick_ray(self: *Game, cam: camera.Camera) -> math.Ray {
+        lens := cam
+        lens.fit((*self).window.width as f32, (*self).window.height as f32)
+        return lens.pick_ray(input.cursor_x() as f32, input.cursor_y() as f32,
+            (*self).window.width as f32, (*self).window.height as f32)
+    }
+
+    // The screen↔world pair the picking examples ask for: point the cursor
+    // at the frame and the nearest node under it answers — node, piece,
+    // triangle, distance, uv, the world point (§10.4). A miss answers None.
+    fn pick_at(self: *Game, cam: camera.Camera, root: nodes.Node) -> Option<nodes.Pick> {
+        return nodes.pick_ray(&root, self.pick_ray(cam))
+    }
+
+    // A world place answered in pixels of this window — where a label for a
+    // node would sit. None means the place is behind the eye; a place off
+    // the window's edge answers with a depth of -1 and honest pixels.
+    fn project(self: *Game, cam: camera.Camera, at: math.Vec3) -> Option<(f32, f32, f32)> {
+        lens := cam
+        lens.fit((*self).window.width as f32, (*self).window.height as f32)
+        return lens.project(at, (*self).window.width as f32, (*self).window.height as f32)
+    }
+
     fn should_close(self: *Game) -> bool {
     if glfw.closing(&(*self).window) {
         return true

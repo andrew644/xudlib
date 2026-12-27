@@ -147,6 +147,19 @@ asked for, the box the loader kept. `scene.draw` batches nodes through this; a g
 the same view for its own draw can take it here. The slice belongs to the cache — read it,
 do not free it, and do not keep it across `unbind`.
 
+### `words`
+
+```dux
+fn words(at: MeshHandle, piece: usize) -> []f32
+```
+
+The host's copy of one piece's vertices — fourteen words apiece, the §8.10 layout — copied out
+of the staging block the mesh was uploaded from. This is the CPU's way into a mesh's triangles:
+`nodes.pick_ray`'s narrow phase reads pieces through it. The copy belongs to the caller and
+must be freed; with no shelf bound, or a piece the handle does not have, the answer is an empty
+run. Mapping a mesh costs a call into the allocator, so ask once per gesture, not per mouse
+message.
+
 ### `painted`
 
 ```dux

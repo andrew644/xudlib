@@ -1,0 +1,82 @@
+package core_world_screen
+
+// World to screen and back (§10.2): the same matrices that pull the world
+// onto the window answer both ways. A ring of tanks is projected to pixels
+// each frame — the ones in view answer with a place on screen and a depth,
+// the ones behind the eye answer nothing — and the ray that `pick_ray`
+// builds for a lamp's pixel comes back pointing at the lamp it saw.
+
+import xud.camera
+import xud.game
+import xud.math
+import xud.model
+import xud.nodes as scene
+import xud.shapes
+
+const ASSET: string = "out/assets/tank.gltf"
+const RING: usize = 8
+
+fn main() {
+    g := game.start("xudlib: world and screen")
+    defer g.close()
+
+    asked := model.load(ASSET)
+    if !asked.is_ok() {
+        println("core_world_screen wants out/assets/tank.gltf — run `duxc run tools/mint.dux`")
+        return
+    }
+    tank := asked.unwrap()
+
+    root := scene.make(math.Vec3.zero())
+    lamps := makes(scene.Node, RING)
+    for at in 0..RING {
+        angle := (at as f32 / RING as f32) * 2.0 * math.PI
+        lamp := scene.make(math.vec3(math.cos(angle) * 6.0, 0.0, math.sin(angle) * 6.0))
+        scene.wear(lamp, tank)
+        scene.spin(lamp, math.Quat.from_yaw(-angle))
+        scene.attach(lamp, root)
+        lamps[at] = *lamp
+    }
+    aim := &lamps[0]
+
+    seen: usize = 0
+    homing: usize = 0
+    eye := math.vec3(0.0, 5.0, 12.0)
+    for !g.should_close() {
+        scene.update(root)
+        lens := camera.at_origin(eye)
+        lens.aim(math.vec3(0.0, 0.5, 0.0))
+        lens.settle()
+        wide := g.extents().0
+        tall := g.extents().1
+        lens.fit(wide, tall)
+
+        g.begin_frame()
+        shapes.grid(40.0, 5.0)
+        scene.draw(root)
+        g.end_frame(lens)
+
+        asked_screen := g.project(lens, aim.position)
+        if asked_screen.is_some() {
+            seen = seen + 1
+            pixel := asked_screen.unwrap()
+            back := lens.pick_ray(pixel.0, pixel.1, wide, tall)
+            lean := math.atan2(-back.direction.x, -back.direction.z)
+            want := math.atan2(-(aim.position.x - lens.position.x), -(aim.position.z - lens.position.z))
+            gap := lean - want
+            if gap > math.PI {
+                gap = gap - 2.0 * math.PI
+            }
+            if gap < 0.0 - math.PI {
+                gap = gap + 2.0 * math.PI
+            }
+            if gap < 0.12 && 0.0 - gap < 0.12 {
+                homing = homing + 1
+            }
+        }
+    }
+    free(lamps)
+    println($"core_world_screen: projected={seen} homing={homing}")
+    assert(seen > 0)
+    assert(homing == seen)
+}

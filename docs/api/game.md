@@ -118,6 +118,48 @@ by `xud/text` and painted in the frame's own overlay pass, over the toned image 
 shapes. A game draws its own words between `begin_frame` and `end_frame` with
 `overlay.text` or `xud/text` directly.
 
+## Picking and projecting
+
+The cursor's side of §10.2 and §10.4, with the window's real extents applied. A game picking
+against its own boxes or triangles, rather than a node tree, can call `cam.pick_ray` and the
+`math` ray tests directly and skip these.
+
+### `extents`
+
+```dux
+fn extents(self: *Game) -> (f32, f32)
+```
+
+The window's current `width, height` in pixels — the numbers a projection is worth in, for a
+game calling `cam.project` or `cam.pick_ray` itself.
+
+### `pick_ray`
+
+```dux
+fn pick_ray(self: *Game, cam: camera.Camera) -> math.Ray
+```
+
+The cursor's pixel answered as a world ray through `cam`: `cam.pick_ray` after fitting the
+camera to this window's extents, so the ray means exactly the pixel the eye saw.
+
+### `pick_at`
+
+```dux
+fn pick_at(self: *Game, cam: camera.Camera, root: nodes.Node) -> Option<nodes.Pick>
+```
+
+The gesture the picking examples want: the cursor's ray walked against a node tree, nearest
+triangle wins (`nodes.pick_ray`). `None` when the cursor points at nothing wearable.
+
+### `project`
+
+```dux
+fn project(self: *Game, cam: camera.Camera, at: math.Vec3) -> Option<(f32, f32, f32)>
+```
+
+A world place answered as `x, y, depth` pixels of this window — `None` behind the eye, depth
+`-1` off the frame's edge — for labels that track a node.
+
 ## Not yet
 
 `g.clear(color)` will name the clear tone, and `g.pick(px, py)` will arrive with the first

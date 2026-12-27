@@ -306,3 +306,127 @@ fn clear() {
     block_count = 0
     cursor = BLOCK
 }
+
+struct Pick {
+    node: *Node,
+    piece: usize,
+    triangle: usize,
+    t: f32,
+    u: f32,
+    v: f32,
+    point: math.Vec3,
+}
+
+private global best_node: u64 = 0
+private global best_piece: usize = 0
+private global best_triangle: usize = 0
+private global best_t: f32 = 0.0
+private global best_u: f32 = 0.0
+private global best_v: f32 = 0.0
+private global best_point: math.Vec3 = math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+private global found: bool = false
+
+fn pick_ray(root: *Node, ray: math.Ray) -> Option<Pick> {
+    // one walk, the nearest triangle answers
+    if root == 0 as *Node {
+        return None
+    }
+    found = false
+    best_t = 0.0
+    scan_pick(root, ray)
+    if !found {
+        return None
+    }
+    return Some(Pick {
+        node: best_node as *Node,
+        piece: best_piece,
+        triangle: best_triangle,
+        t: best_t,
+        u: best_u,
+        v: best_v,
+        point: best_point,
+    })
+}
+
+private fn scan_pick(node: *Node, ray: math.Ray) {
+    if !node.visible {
+        return
+    }
+    if node.has_mesh {
+        parts := model.parts(node.mesh)
+        for piece in 0..parts.len() {
+            shelf_box := kit.posed(parts[piece].box, &node.world)
+            entry := math.ray_hits_aabb(ray, shelf_box)
+            if entry.is_some() {
+                cast_pick(node, piece as usize, ray)
+            }
+        }
+    }
+    child := node.first_child
+    for child != 0 as *Node {
+        scan_pick(child, ray)
+        child = child.next_sibling
+    }
+}
+
+private fn cast_pick(node: *Node, piece: usize, ray: math.Ray) {
+    words := model.words(node.mesh, piece)
+    corners := words.len() / 14 / 3
+    for leaf in 0..corners {
+        base := (leaf * 3 * 14) as usize
+        a := stood(node, words, base)
+        b := stood(node, words, base + 14)
+        c := stood(node, words, base + 28)
+        hit := math.ray_hits_triangle(ray, a, b, c)
+        if !hit.is_some() {
+            continue
+        }
+        t := hit.unwrap()
+        if found && t >= best_t {
+            continue
+        }
+        point := ray.point_at(t)
+        first := uv_of(words, base)
+        second := uv_of(words, base + 14)
+        third := uv_of(words, base + 28)
+        bary := barycentric(a, b, c, point)
+        found = true
+        best_node = node as u64
+        best_piece = piece
+        best_triangle = leaf as usize
+        best_t = t
+        best_u = first.0 * bary.0 + second.0 * bary.1 + third.0 * bary.2
+        best_v = first.1 * bary.0 + second.1 * bary.1 + third.1 * bary.2
+        best_point = point
+    }
+    free(words)
+}
+
+private fn stood(node: *Node, words: []f32, at: usize) -> math.Vec3 {
+    flat := math.vec4(words[at], words[at + 1], words[at + 2], 1.0)
+    out := node.world.project(flat)
+    return math.vec3(out.x, out.y, out.z)
+}
+
+private fn uv_of(words: []f32, at: usize) -> (f32, f32) {
+    return (words[at + 6], words[at + 7])
+}
+
+private fn barycentric(a: math.Vec3, b: math.Vec3, c: math.Vec3, p: math.Vec3) -> (f32, f32, f32) {
+    v0 := b.sub(a)
+    v1 := c.sub(a)
+    v2 := p.sub(a)
+    dot00 := v0.dot(v0)
+    dot01 := v0.dot(v1)
+    dot02 := v0.dot(v2)
+    dot11 := v1.dot(v1)
+    dot12 := v1.dot(v2)
+    denom := dot00 * dot11 - dot01 * dot01
+    if denom > -0.0000001 && denom < 0.0000001 {
+        return (1.0, 0.0, 0.0)
+    }
+    one_over := 1.0 / denom
+    v_b := (dot11 * dot02 - dot01 * dot12) * one_over
+    v_c := (dot00 * dot12 - dot01 * dot02) * one_over
+    return (1.0 - v_b - v_c, v_b, v_c)
+}

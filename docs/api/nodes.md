@@ -168,18 +168,58 @@ fn clear()
 Every node the shelf ever handed out goes back at once. `xud/game.close()` runs it; pointers
 into the tree are dust after this.
 
+## Picking
+
+### `Pick`
+
+```dux
+struct Pick {
+    node: *Node,
+    piece: usize,
+    triangle: usize,
+    t: f32,
+    u: f32,
+    v: f32,
+    point: math.Vec3,
+}
+```
+
+What a ray crossed: the node it hit first, which piece of its mesh and which triangle of that
+piece, how far along the ray (`t`, in ray-direction units — multiply by the direction's length
+for world distance), the triangle's texture coordinates at the crossing, and the world point
+itself.
+
+### `pick_ray`
+
+```dux
+fn pick_ray(root: *Node, ray: math.Ray) -> Option<Pick>
+```
+
+One walk of the tree, answered with the nearest triangle the ray crossed (§10.4). Each visible
+node's piece boxes are tested in world space first — the same posed boxes the draw batches —
+and only a box the ray enters pays for the narrow phase: the piece's vertices are read from
+the host's copy of its buffer, taken through world, and crossed triangle by triangle. A node
+hidden with `visible` is neither drawn nor picked; the ray needs no normalization, and `t`
+comes back in its units.
+
+The narrow phase asks `model.words` for the piece's vertices, which maps the mesh's staging
+block — cheap per pick, not something to run a thousand times a frame. A game that only needs
+"which crate is the cursor over" can answer it with `math.ray_hits_aabb` against the boxes and
+never ask a triangle.
+
 ## Seeing it run
 
 ```
 duxc run examples/models_yaw_pitch_roll.dux   # a gyroscope of nested nodes and a ring of tanks
 duxc run examples/models_mesh_generation.dux  # authored meshes worn by nodes
 duxc test xud/nodes.dux                       # the tree's own ring of unit tests
+duxc run examples/core_3d_picking.dux         # rays answered with node, triangle, uv and point
 ```
 
 ## Not yet
 
-Nodes are transforms and a mesh handle — no lights, no colliders, no camera hung on a bone;
-those are the rest of §10. A node with an animated model wears the file's bind pose: `play` and
+Nodes are transforms and a mesh handle — no lights, no colliders of their own beyond the
+pick's boxes, no camera hung on a bone; those are the rest of §10. A node with an animated model wears the file's bind pose: `play` and
 `animate` still talk to `model.draw`, not through the hierarchy. The batch table holds
 `BATCHES = 64` distinct (piece, material) runs a frame; a busier frame loses the overflow to
 the cull's silence rather than corrupting what fit, and the same holds past 4096 poses of one

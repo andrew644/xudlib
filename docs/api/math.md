@@ -766,6 +766,36 @@ fn aabb_hits_sphere(box: AABB, ball: Sphere) -> bool
 Box against sphere by the nearest-point-on-the-box test — the mixed pair broad phase meets
 whenever a character (sphere) leans on scenery (boxes).
 
+### `ray_hits_aabb`
+
+```dux
+fn ray_hits_aabb(ray: Ray, box: AABB) -> Option<f32>
+```
+
+The slab test: the distance along the ray to the box's near face, `0.0` from inside, `None`
+for a miss or a box wholly behind. Picking's broad phase — every node piece's world box gets
+this before any triangle is asked.
+
+### `slab_ends`
+
+```dux
+fn slab_ends(low: f32, high: f32, place: f32, run: f32) -> (f32, f32)
+```
+
+One axis of the slab test: where the ray enters and leaves the band, along its own units,
+entry first whichever way `run` points. Exported for the ray tests and for anyone writing
+their own slab cast against a shape the shelf doesn't carry.
+
+### `ray_hits_sphere`
+
+```dux
+fn ray_hits_sphere(ray: Ray, ball: Sphere) -> Option<f32>
+```
+
+The quadratic, in the same manner as the box test: the distance to the sphere's near side,
+`0.0` from inside, `None` for a graze past it or a ball behind. The ray needs no
+normalization; the distance comes back in its units.
+
 ### `ray_hits_triangle`
 
 ```dux

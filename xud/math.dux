@@ -1050,6 +1050,78 @@ fn aabb_hits_sphere(box: AABB, ball: Sphere) -> bool {
     return dx * dx + dy * dy + dz * dz <= ball.radius * ball.radius
 }
 
+// The slab test: the ray lives if it is inside the box's slabs on all three
+// axes at once. The answer is the first t worth hitting — an origin already
+// inside the box answers from t = 0.
+fn ray_hits_aabb(ray: Ray, box: AABB) -> Option<f32> {
+    enter: f32 = 0.0
+    leave: f32 = F32_MAX
+    for axis in 0..3 {
+        low := pick3(axis, box.min.x, box.min.y, box.min.z)
+        high := pick3(axis, box.max.x, box.max.y, box.max.z)
+        place := pick3(axis, ray.origin.x, ray.origin.y, ray.origin.z)
+        run := pick3(axis, ray.direction.x, ray.direction.y, ray.direction.z)
+        slides := run > -0.0000001 && run < 0.0000001
+        if slides && (place < low || place > high) {
+            return None
+        }
+        edge := slab_ends(low, high, place, run)
+        near := edge.0
+        far := edge.1
+        if near > enter {
+            enter = near
+        }
+        if far < leave {
+            leave = far
+        }
+        if enter > leave {
+            return None
+        }
+    }
+    return Some(enter)
+}
+
+private fn pick3(axis: i64, x: f32, y: f32, z: f32) -> f32 {
+    if axis == 0 {
+        return x
+    }
+    if axis == 1 {
+        return y
+    }
+    return z
+}
+
+// Where a ray's axis line enters and leaves one slab of an AABB, nearest
+// end first — the two numbers the slab test compares per axis.
+fn slab_ends(low: f32, high: f32, place: f32, run: f32) -> (f32, f32) {
+    one_over := 1.0 / run
+    first := (low - place) * one_over
+    second := (high - place) * one_over
+    if first < second {
+        return (first, second)
+    }
+    return (second, first)
+}
+
+fn ray_hits_sphere(ray: Ray, ball: Sphere) -> Option<f32> {
+    to := ball.center.sub(ray.origin)
+    along := to.dot(ray.direction)
+    squared := to.dot(to) - along * along
+    reach := ball.radius * ball.radius
+    if squared > reach {
+        return None
+    }
+    back := math.sqrt(reach - squared)
+    near := along - back
+    if near >= 0.0 {
+            return Some(near)
+    }
+    if along + back >= 0.0 {
+            return Some(0.0)
+    }
+    return None
+}
+
 fn ray_hits_triangle(ray: Ray, a: Vec3, b: Vec3, c: Vec3) -> Option<f32> {
     edge_one := b.sub(a)
     edge_two := c.sub(a)

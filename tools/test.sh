@@ -146,6 +146,8 @@ duxc build examples/models_box_collisions.dux -o out/models_box_collisions
 duxc build examples/breakout_3d.dux -o out/breakout_3d
 duxc build examples/models_yaw_pitch_roll.dux -o out/models_yaw_pitch_roll
 duxc build examples/models_mesh_generation.dux -o out/models_mesh_generation
+duxc build examples/core_world_screen.dux -o out/core_world_screen
+duxc build examples/core_3d_picking.dux -o out/core_3d_picking
 duxc build examples/hello_textured_model.dux -o out/hello_textured_model
 duxc build examples/hello_animated_model.dux -o out/hello_animated_model
 duxc build examples/own_pass.dux -o out/own_pass
@@ -180,7 +182,7 @@ grep -q "leaked" out/own_pass.log && { echo "own_pass leaked"; cat out/own_pass.
 grep -q "screenshot=true" out/own_pass.log || { echo "own_pass saved no screenshot"; exit 1; }
 
 step "the camera, font, and audio examples run"
-for made in models_waving_cubes camera_free camera_first_person hello_font hello_audio hello_audio_stream audio_sound_positioning models_geometric_shapes models_box_collisions breakout_3d models_yaw_pitch_roll models_mesh_generation; do
+for made in models_waving_cubes camera_free camera_first_person hello_font hello_audio hello_audio_stream audio_sound_positioning models_geometric_shapes models_box_collisions breakout_3d models_yaw_pitch_roll models_mesh_generation core_world_screen core_3d_picking; do
     XUD_HIDDEN=1 XUD_FRAMES=8 XUD_AUDIO=null XUD_SHOT=out/$made.png ./out/$made > out/$made.log 2>&1 || { cat out/$made.log; exit 1; }
     grep -q "leaked" out/$made.log && { echo "$made leaked"; cat out/$made.log; exit 1; }
     grep -q "screenshot=true" out/$made.log || { echo "$made saved no screenshot"; exit 1; }

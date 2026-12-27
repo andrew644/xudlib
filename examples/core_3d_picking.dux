@@ -1,0 +1,92 @@
+package core_3d_picking
+
+// Picking through the triangle (§10.4): three tanks stand one behind the
+// other and the cursor's ray answers which one it hit, how far away it
+// was, and which triangle of it the ray crossed. Each frame aims the
+// cursor at a different tank; the nearest wins both phases, a ray past the
+// flank answers nothing, and the uv and world point the pick carries are
+// the ones the ray actually crossed.
+
+import xud.camera
+import xud.input
+import xud.game
+import xud.math
+import xud.model
+import xud.nodes as scene
+import xud.shapes
+
+const ASSET: string = "out/assets/tank.gltf"
+
+fn main() {
+    g := game.start("xudlib: 3d picking")
+    defer g.close()
+
+    asked := model.load(ASSET)
+    if !asked.is_ok() {
+        println("core_3d_picking wants out/assets/tank.gltf — run `duxc run tools/mint.dux`")
+        return
+    }
+    tank := asked.unwrap()
+    parts := model.parts(tank)
+    pieces := parts.len()
+
+    root := scene.make(math.Vec3.zero())
+    near := scene.make(math.vec3(0.0, 0.0, -4.0))
+    middle := scene.make(math.vec3(2.4, 0.0, -8.0))
+    beyond := scene.make(math.vec3(-2.4, 0.0, -8.0))
+    scene.wear(near, tank)
+    scene.wear(middle, tank)
+    scene.wear(beyond, tank)
+    scene.attach(near, root)
+    scene.attach(middle, root)
+    scene.attach(beyond, root)
+    scene.update(root)
+
+    deep := math.Ray.new(math.Vec3 { x: 0.0, y: 0.6, z: 0.0 }, math.vec3(0.0, -0.1, -1.0))
+    away := math.Ray.new(math.Vec3.zero(), math.vec3(40.0, 0.0, -1.0))
+    flank := scene.pick_ray(root, away)
+    depth := scene.pick_ray(root, deep)
+
+    aimed: usize = 0
+    frames: usize = 0
+    seen := g.pick_ray(camera.at_origin(math.Vec3.zero()))
+    for !g.should_close() {
+        frames = frames + 1
+        wide: f32 = 3.0
+        if frames == 2 {
+            wide = -3.0
+        }
+        cursor := camera.at_origin(math.Vec3.zero())
+        found := scene.pick_ray(root, math.Ray.new(math.Vec3.zero(), math.vec3(wide, 0.3, -8.0)))
+        if found.is_some() && found.unwrap().t > 5.0 {
+            aimed = aimed + 1
+        }
+        seen = g.pick_ray(cursor)
+
+        g.begin_frame()
+        shapes.grid(40.0, 5.0)
+        scene.draw(root)
+        g.end_frame(cursor)
+    }
+
+    assert(flank.is_none())
+    assert(depth.is_some())
+    assert(aimed > 0)
+    assert(frames > 2)
+    wide := g.extents().0
+    tall := g.extents().1
+    measured := camera.at_origin(math.Vec3.zero())
+    measured.fit(wide, tall)
+    pixel := measured.pick_ray(input.cursor_x() as f32, input.cursor_y() as f32, wide, tall)
+    agrees := math.abs(pixel.direction.x - seen.direction.x) < 1e-4 && math.abs(pixel.direction.z - seen.direction.z) < 1e-4
+    assert(agrees)
+
+    hit := depth.unwrap()
+    assert(hit.node == near)
+    assert(hit.piece < pieces)
+    assert(hit.u >= 0.0 && hit.u <= 1.0)
+    assert(hit.v >= 0.0 && hit.v <= 1.0)
+    assert(math.abs(hit.point.y) < 1e-3 || (hit.point.y > 0.0 && hit.point.y < 1.5))
+
+    println($"core_3d_picking: frames={frames} aimed={aimed} t={hit.t} piece={hit.piece} triangle={hit.triangle} uv={hit.u},{hit.v} point={hit.point.x},{hit.point.y},{hit.point.z}")
+}

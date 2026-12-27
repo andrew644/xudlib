@@ -116,6 +116,18 @@ fn author(name: string, words: []f32, tone: material.Material) -> Result<MeshHan
     return cache.author(hold[2] as *cache.Cache, name, words, tone)
 }
 
+// The host's copy of one piece's vertices — fourteen words apiece, the §8.10
+// layout — for anything that reads triangles on the CPU. A picker's narrow
+// phase is the customer; the copy belongs to the caller and must be freed.
+// With no shelf bound, or a piece the handle does not have, the answer is
+// an empty run.
+fn words(at: MeshHandle, piece: usize) -> []f32 {
+    if !standing() {
+        return makes(f32, 0)
+    }
+    return cache.piece_words(hold[2] as *cache.Cache, at, piece)
+}
+
 // The model's pieces, straight from the cache: the vertices on the card, the
 // material the document asked for, the box the loader kept. `scene.draw`
 // batches nodes by these; a game that wants the same view for its own draw

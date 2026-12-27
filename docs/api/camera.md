@@ -168,7 +168,35 @@ fn settle(self: *Camera)
 Rebuilds `view`, `proj`, `view_proj` and `frustum` from the numbers as they now stand. Every
 verb calls it; a game that writes the fields by hand calls it once before the frame ends.
 
+### `pick_ray`
+
+```dux
+fn pick_ray(self: *Camera, px: f32, py: f32, width: f32, height: f32) -> math.Ray
+```
+
+A mouse position and the window it sat in, answered as a ray in the world. The pixel is pushed
+back through the same `view_proj` that pulled the world onto it, so the ray means exactly what
+the eye saw — feed it to `nodes.pick_ray` or to `math.ray_hits_aabb` directly. The camera must
+be settled at the window's real extents (`fit`, or `xud/game`'s own end of frame) for the
+pixels to mean this window.
+
+### `project`
+
+```dux
+fn project(self: *Camera, at: math.Vec3, width: f32, height: f32) -> Option<(f32, f32, f32)>
+```
+
+The other direction: a world place answered as `x`, `y` and depth for this window. The depth is
+0 at the near plane and 1 at the far, or `-1` when the place lands outside the frame — the
+pixels still answer where it would have been, which is what a label tracking an
+off-screen node wants. `None` means the place is behind the eye. The projection carries
+Vulkan's Y flip, so `y` runs top to bottom as the framebuffer counts it.
+
+`project` and `pick_ray` are exact inverses: project a place, feed its pixels back, and the ray
+comes pointing at the place. `xud/game`'s `pick_ray`, `pick_at` and `project` wrap this pair
+with the window's own extents and the cursor.
+
 ## Not yet
 
-`pick_ray(px, py, viewport)` (§10.2's mouse-to-world ray) and the orthographic builders arrive
-with the milestone that needs a picking gesture; the frustum they would share is already here.
+The orthographic builders arrive with the milestone that needs one; the frustum they would
+share is already here.

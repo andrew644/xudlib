@@ -177,6 +177,17 @@ fn picture(home: *Cache, path: string) -> Result<i32, error.Error> {
     return made
 }
 
+// The host's copy of a piece's vertices, for anything that reads triangles
+// on the CPU — the picker's narrow phase above all.
+fn piece_words(home: *Cache, at: Handle, piece: usize) -> []f32 {
+    born := &(*(*home).gfx).device
+    rows := (*home).rows[at.at].pieces
+    if piece >= rows.len() {
+        return makes(f32, 0)
+    }
+    return mesh.words(born, &rows[piece].held)
+}
+
 fn pieces(home: *Cache, at: Handle) -> []Piece {
     return (*home).rows[at.at].pieces
 }

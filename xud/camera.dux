@@ -76,6 +76,40 @@ impl Camera {
         }
     }
 
+    // A mouse position and the window it sat in, answered as a ray in the
+    // engine's world: the pixel is pushed through the same matrices that
+    // pulled the world onto it, so the ray means exactly what the eye saw.
+    fn pick_ray(self, px: f32, py: f32, width: f32, height: f32) -> math.Ray {
+        flip := self.view_proj.inverted().unwrap_or(math.Mat4.identity())
+        nx := px / width * 2.0 - 1.0
+        ny := 1.0 - py / height * 2.0
+        near := walk(flip, nx, ny, 0.0)
+        far := walk(flip, nx, ny, 1.0)
+        return math.Ray.new(near, far.sub(near))
+    }
+
+    // The world's place answered in pixels of the window: screen_x, screen_y
+    // and how far along the view axis it stands (0 at near, 1 at far), or
+    // nothing when the place is behind the eye. The projection has the
+    // Vulkan Y flip baked in, so the pixel's y runs top to bottom as the
+    // framebuffer counts it.
+    fn project(self, at: math.Vec3, width: f32, height: f32) -> Option<(f32, f32, f32)> {
+        clip := self.view_proj.project(at.point4())
+        if clip.w <= 0.0 {
+            return None
+        }
+        nx := clip.x / clip.w
+        ny := clip.y / clip.w
+        depth := clip.z / clip.w
+        sx := (nx * 0.5 + 0.5) * width
+        sy := (ny * 0.5 + 0.5) * height
+        off: f32 = -1.0
+        if nx >= -1.0 && nx <= 1.0 && ny >= -1.0 && ny <= 1.0 && depth >= 0.0 && depth <= 1.0 {
+            off = depth
+        }
+        return Some((sx, sy, off))
+    }
+
     fn settle(self: *Camera) {
         self.view = self.looking()
         self.proj = math.Mat4.perspective(self.fov_y, self.aspect, self.near, self.far)
@@ -102,6 +136,19 @@ private fn standing(origin: math.Vec3) -> Camera {
     }
     made.settle()
     return made
+}
+
+// One clip point of the inverse walk: the matrix meeting the pixel's
+// (x, y, z, 1), divided through by w so it lands in world space.
+private fn walk(flip: math.Mat4, nx: f32, ny: f32, nz: f32) -> math.Vec3 {
+    x := flip.m[0] * nx + flip.m[4] * ny + flip.m[8] * nz + flip.m[12]
+    y := flip.m[1] * nx + flip.m[5] * ny + flip.m[9] * nz + flip.m[13]
+    z := flip.m[2] * nx + flip.m[6] * ny + flip.m[10] * nz + flip.m[14]
+    w := flip.m[3] * nx + flip.m[7] * ny + flip.m[11] * nz + flip.m[15]
+    if w == 0.0 {
+        return math.vec3(x, y, z)
+    }
+    return math.vec3(x / w, y / w, z / w)
 }
 
 fn at_origin(origin: math.Vec3) -> Camera {

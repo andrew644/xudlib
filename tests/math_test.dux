@@ -483,3 +483,37 @@ fn a_sphere_scans_its_way_up_to_the_wall() {
     assert(same(away, 1.0))
     free(walls)
 }
+
+#[test]
+fn a_ray_finds_the_first_face_of_a_box() {
+    box := math.AABB.new(math.Vec3 { x: -1.0, y: -1.0, z: -1.0 }, math.Vec3 { x: 1.0, y: 1.0, z: 1.0 })
+    straight := math.Ray.new(math.Vec3 { x: -4.0, y: 0.0, z: 0.0 }, math.Vec3 { x: 1.0, y: 0.0, z: 0.0 })
+    face := math.ray_hits_aabb(straight, box)
+    assert(face.is_some())
+    assert(same(face.unwrap(), 3.0))
+    side := math.Ray.new(math.Vec3 { x: -4.0, y: 2.0, z: 0.0 }, math.Vec3 { x: 1.0, y: 0.0, z: 0.0 })
+    assert(math.ray_hits_aabb(side, box).is_none())
+    behind := math.Ray.new(math.Vec3 { x: -4.0, y: 0.0, z: 0.0 }, math.Vec3 { x: -1.0, y: 0.0, z: 0.0 })
+    assert(math.ray_hits_aabb(behind, box).is_none())
+    inside := math.Ray.new(math.Vec3.zero(), math.Vec3 { x: 1.0, y: 1.0, z: 1.0 })
+    within := math.ray_hits_aabb(inside, box)
+    assert(within.is_some())
+    assert(same(within.unwrap(), 0.0))
+    corner := math.Ray.new(math.Vec3 { x: -3.0, y: 3.0, z: -3.0 }, math.vec3(1.0, -1.0, 1.0))
+    assert(math.ray_hits_aabb(corner, box).is_some())
+}
+
+#[test]
+fn a_ray_finds_the_near_side_of_a_ball() {
+    ball := math.Sphere { center: math.Vec3 { x: 2.0, y: 0.0, z: 0.0 }, radius: 1.0 }
+    straight := math.Ray.new(math.Vec3 { x: -2.0, y: 0.0, z: 0.0 }, math.Vec3 { x: 1.0, y: 0.0, z: 0.0 })
+    near := math.ray_hits_sphere(straight, ball)
+    assert(near.is_some())
+    assert(same(near.unwrap(), 3.0))
+    graze := math.Ray.new(math.Vec3 { x: -2.0, y: 1.2, z: 0.0 }, math.vec3(1.0, 0.2, 0.0))
+    assert(math.ray_hits_sphere(graze, ball).is_none())
+    within := math.Ray.new(math.Vec3 { x: 2.0, y: 0.5, z: 0.0 }, math.Vec3 { x: 1.0, y: 0.0, z: 0.0 })
+    assert(same(math.ray_hits_sphere(within, ball).unwrap(), 0.0))
+    distant := math.Ray.new(math.Vec3 { x: 6.0, y: 0.0, z: 0.0 }, math.Vec3 { x: 1.0, y: 0.0, z: 0.0 })
+    assert(math.ray_hits_sphere(distant, ball).is_none())
+}

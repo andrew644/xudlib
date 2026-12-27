@@ -1,11 +1,11 @@
-# The example set — the door-1 checklist (§9.4, §13.5)
+# Examples, and what each one proves
 
-xudlibc ships 24 examples; xudlib answers each one with a port or a decision. Every port is
-built by the gate (`tools/test.sh`), answers `--headless` with a stamped PNG (§13.3), and runs
+These are ports of the xudlibc example set — the same subjects, rendered through the public
+doors — plus a handful of our own. Every one builds and runs headless under Vulkan validation
 under the leak checks. The design doc's 1.0 bar (§16) is: every one of the 24 ported, or
-explicitly dropped with its reason written here.
+dropped with a reason written down.
 
-## Ported (19)
+## Ported (21)
 
 | xudlibc | xudlib | What proves it |
 |---|---|---|
@@ -28,9 +28,8 @@ explicitly dropped with its reason written here.
 | `breakout_3d.c` | `breakout_3d.dux` | the ball's frame is one `math.sweep_sphere`; bricks knock out on the hit face (§10.4) |
 | `models_yaw_pitch_roll.c` | `models_yaw_pitch_roll.dux` | the gyroscope: nested nodes each spinning one axis, a ring of tanks, one instanced draw (§10.1) |
 | `models_mesh_generation.c` | `models_mesh_generation.dux` | `model.author` files fourteen words a vertex; wave, cone and slab ring wear the nodes (§10.1) |
-
-Beyond the 24: `models_lighting`'s sibling `hello_animated_model.dux` (skinning, M7) and
-`showcase.dux` (the whole rig at once).
+| `core_world_screen.c` | `core_world_screen.dux` | `g.project` answers pixels, `cam.pick_ray` answers a world ray, and the round trip points back at what it saw (§10.2) |
+| `core_3d_picking.c` | `core_3d_picking.dux` | `nodes.pick_ray`: AABB broad phase, triangle narrow phase, nearest wins with uv and world point (§10.4) |
 
 ## Dropped with a reason (1)
 
@@ -38,14 +37,12 @@ Beyond the 24: `models_lighting`'s sibling `hello_animated_model.dux` (skinning,
 |---|---|
 | `hello_ui.c` | §1.1 puts an immediate-mode UI toolkit out of v1 ("no 2D engine", and ImGui is C++ which §9.1's interop rules exclude). The stat overlay and `xud/text` are the HUD surface a 3D engine owes; a widget library is a project in disguise. |
 
-## Waiting on their feature (5)
+## Waiting on their feature (2)
 
 Each of these is blocked on one named §10 feature, and the feature is the milestone, not the
 example:
 
 | xudlibc | Waiting on |
 |---|---|
-| `core_world_screen.c` | `cam.project`/`pick_ray` — the screen↔world pair (§10.2) |
-| `core_3d_picking.c` | `g.pick_ray` / `g.pick_at` — AABB broad phase + triangle narrow phase (§10.4) |
-| `models_mesh_picking.c` | the same, against loaded meshes (§10.4) |
+| `models_mesh_picking.c` | a mesh-library pick without a node arena — the picking core is ported (`core_3d_picking`), this one wants the original's part-indexed mesh API |
 | `models_heightmap_rendering.c` | a heightmap mesh and `ground_y` bilinear lookup (§10.4) |
