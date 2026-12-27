@@ -7,6 +7,7 @@ import xud.gfx.tally
 // after frame three — is this table's promise: ask twice, get a hit.
 
 import xud.gfx.core
+import xud.vk.device
 import xud.vk.raw
 import xud.vk.error
 
@@ -467,6 +468,7 @@ private fn birth(mind: *Builder, wish: *Recipe, key: u64) -> Result<Rite, error.
     pin2 := &every
     error.check(fns.create_graphics_pipelines(gfx.device.handle,
         (*mind).cache, 1, Some(pin2), None, &pipeline), "vkCreateGraphicsPipelines")?
+    device.name_pipeline(&gfx.device, pipeline, "pipe:graphics")
     tally.baked()
     fns.destroy_shader_module(gfx.device.handle, vs, None)
     if lit {
@@ -538,6 +540,7 @@ fn bake_compute(mind: *Builder, name: string, sets: []rawptr) -> Result<Rite, er
     pin2 := &every
     error.check(fns.create_compute_pipelines(gfx.device.handle,
         (*mind).cache, 1, Some(pin2), None, &pipeline), "vkCreateComputePipelines")?
+    device.name_pipeline(&gfx.device, pipeline, name)
     tally.baked()
     fns.destroy_shader_module(gfx.device.handle, code, None)
     free(desks)

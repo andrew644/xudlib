@@ -117,3 +117,63 @@ fn destroy(device: *Device) {
     device.fns.destroy_device(device.handle, None)
     device.handle = 0 as rawptr
 }
+fn name_buffer(born: *Device, handle: rawptr, name: string) {
+    name_thing(born, raw.vk.VK_OBJECT_TYPE_BUFFER, handle as u64, name)
+}
+
+fn name_image(born: *Device, handle: rawptr, name: string) {
+    name_thing(born, raw.vk.VK_OBJECT_TYPE_IMAGE, handle as u64, name)
+}
+
+fn name_pipeline(born: *Device, handle: rawptr, name: string) {
+    name_thing(born, raw.vk.VK_OBJECT_TYPE_PIPELINE, handle as u64, name)
+}
+
+private fn name_thing(born: *Device, kind: c_uint, handle: u64, name: string) {
+    pen := born.fns.set_debug_utils_object_name_ext
+    if (pen as rawptr) == 0 as rawptr {
+        return
+    }
+    label := makes(u8, name.len() + 1)
+    for at in 0..name.len() {
+        label[at] = name[at]
+    }
+    label[name.len()] = 0
+    note := raw.vk.VkDebugUtilsObjectNameInfoEXT {
+        sType: raw.vk.VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT,
+        pNext: 0 as rawptr,
+        objectType: kind,
+        objectHandle: handle,
+        pObjectName: (&label[0]) as *c_char,
+    }
+    pen(born.handle, Some(&note))
+    free(label)
+}
+
+fn label_begin(born: *Device, worker: rawptr, name: string) {
+    note := born.fns.cmd_begin_debug_utils_label_ext
+    if (note as rawptr) == 0 as rawptr {
+        return
+    }
+    label := makes(u8, name.len() + 1)
+    for at in 0..name.len() {
+        label[at] = name[at]
+    }
+    label[name.len()] = 0
+    scope := raw.vk.VkDebugUtilsLabelEXT {
+        sType: raw.vk.VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT,
+        pNext: 0 as rawptr,
+        pLabelName: (&label[0]) as *c_char,
+        color: [0.0, 0.0, 0.0, 0.0],
+    }
+    note(worker, Some(&scope))
+    free(label)
+}
+
+fn label_end(born: *Device, worker: rawptr) {
+    note := born.fns.cmd_end_debug_utils_label_ext
+    if (note as rawptr) == 0 as rawptr {
+        return
+    }
+    note(worker)
+}

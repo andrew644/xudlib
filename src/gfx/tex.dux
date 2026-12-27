@@ -47,6 +47,7 @@ fn carry(born: *device.Device, worker: rawptr, face: *image.Face, chain: []u8, d
     usage: c_uint = ((raw.vk.VK_IMAGE_USAGE_SAMPLED_BIT as u32) | (raw.vk.VK_IMAGE_USAGE_TRANSFER_DST_BIT as u32)) as c_uint
     sheet := alloc.layered_image(born, wide, tall, format(), raw.vk.VK_IMAGE_TILING_OPTIMAL,
         usage, raw.vk.VK_SAMPLE_COUNT_1_BIT, ONE, deep)?
+    device.name_image(born, sheet.handle, "tex:sprite")
     staging := alloc.create_buffer(born, chain.len() as u64,
         raw.vk.VK_BUFFER_USAGE_TRANSFER_SRC_BIT as c_uint, HOST_CACHED)?
     room: rawptr = 0 as rawptr

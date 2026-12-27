@@ -67,6 +67,12 @@ fn make_kit(gfx: *core.Gfx, format_wanted: c_uint, samples: c_uint) -> Result<Ki
     for turn in 1..3 {
         slots[turn] = open_slot(&gfx.device, FIRST_CAPACITY, FIRST_RECORDS)?
     }
+    names := ["buf:draw_list[0]", "buf:draw_list[1]", "buf:draw_list[2]"]
+    homes := ["buf:stage[0]", "buf:stage[1]", "buf:stage[2]"]
+    for turn in 0..3 {
+        device.name_buffer(&gfx.device, slots[turn].vertex.handle, names[turn])
+        device.name_buffer(&gfx.device, slots[turn].staging.handle, homes[turn])
+    }
     return Ok(Kit { ceremony: ceremony, line: line, slots: slots })
 }
 
@@ -639,6 +645,12 @@ fn make_lit(gfx: *core.Gfx, rig: *scene.Scene) -> Result<Kit5, error.Error> {
     slots: [Slot5, 3] = [first, first, first]
     for turn in 1..3 {
         slots[turn] = open_slot5(&gfx.device, FIRST_CAPACITY, FIRST_RECORDS)?
+    }
+    names := ["buf:lit_list[0]", "buf:lit_list[1]", "buf:lit_list[2]"]
+    homes := ["buf:lit_stage[0]", "buf:lit_stage[1]", "buf:lit_stage[2]"]
+    for turn in 0..3 {
+        device.name_buffer(&gfx.device, slots[turn].vertex.handle, names[turn])
+        device.name_buffer(&gfx.device, slots[turn].staging.handle, homes[turn])
     }
     return Ok(Kit5 {
         mind: mind, pbr: pbr, pbr_skin: pbr_skin, ruled: ruled, shade: shade, shaded: shaded,

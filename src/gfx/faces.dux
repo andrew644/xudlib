@@ -116,6 +116,7 @@ fn open(gfx: *core.Gfx, format: u32, depth: u32, samples: u32) -> Result<*Faces,
         raw.vk.VK_FORMAT_R8_UNORM, raw.vk.VK_IMAGE_TILING_OPTIMAL,
         raw.vk.VK_IMAGE_USAGE_SAMPLED_BIT | raw.vk.VK_IMAGE_USAGE_TRANSFER_DST_BIT, 1)?
     (*made).atlas = born
+    device.name_image(&gfx.device, born.handle, "tex:font_atlas")
     (*made).atlas_view = alloc.create_view(&gfx.device, born.handle, raw.vk.VK_FORMAT_R8_UNORM)?
     (*made).sight = desc.make_sampler(&gfx.device, true, true, None)?
     rows := makes(desc.Binding, 1)

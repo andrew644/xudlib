@@ -87,11 +87,13 @@ fn target(gfx: *Gfx, width: u32, height: u32) -> Result<Target, error.Error> {
     made := alloc.create_image(
         &gfx.device, width, height, raw.vk.VK_FORMAT_B8G8R8A8_UNORM,
         raw.vk.VK_IMAGE_TILING_OPTIMAL, usage)?
+    device.name_image(&gfx.device, made.handle, "tex:target")
     view := alloc.create_view(&gfx.device, made.handle, raw.vk.VK_FORMAT_B8G8R8A8_UNORM)?
     depth_usage: c_uint = raw.vk.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT as c_uint
     depth := alloc.create_image(
         &gfx.device, width, height, depth_format(),
         raw.vk.VK_IMAGE_TILING_OPTIMAL, depth_usage)?
+    device.name_image(&gfx.device, depth.handle, "tex:target_depth")
     depth_view := alloc.view_of(&gfx.device, depth.handle, depth_format(),
         raw.vk.VK_IMAGE_ASPECT_DEPTH_BIT)?
     return Ok(Target { width: width, height: height, image: made, view: view, depth: depth, depth_view: depth_view })

@@ -96,6 +96,9 @@ struct DeviceFns {
     cmd_dispatch: raw.vk.PFN_vkCmdDispatch,
     cmd_clear_depth_stencil: raw.vk.PFN_vkCmdClearDepthStencilImage,
     cmd_set_depth_bias: raw.vk.PFN_vkCmdSetDepthBias,
+    set_debug_utils_object_name_ext: raw.vk.PFN_vkSetDebugUtilsObjectNameEXT,
+    cmd_begin_debug_utils_label_ext: raw.vk.PFN_vkCmdBeginDebugUtilsLabelEXT,
+    cmd_end_debug_utils_label_ext: raw.vk.PFN_vkCmdEndDebugUtilsLabelEXT,
 }
 
 fn label_for(name: Option<*c_char>) -> string {
@@ -240,6 +243,9 @@ fn load_device_fns(instance: rawptr, device: rawptr) -> Result<DeviceFns, error.
     cmd_dispatch := want_device(get, device, c"vkCmdDispatch")? as raw.vk.PFN_vkCmdDispatch
     cmd_clear_depth_stencil := want_device(get, device, c"vkCmdClearDepthStencilImage")? as raw.vk.PFN_vkCmdClearDepthStencilImage
     cmd_set_depth_bias := want_device(get, device, c"vkCmdSetDepthBias")? as raw.vk.PFN_vkCmdSetDepthBias
+    set_debug_utils_object_name_ext := soft_device(get, device, c"vkSetDebugUtilsObjectNameEXT") as raw.vk.PFN_vkSetDebugUtilsObjectNameEXT
+    cmd_begin_debug_utils_label_ext := soft_device(get, device, c"vkCmdBeginDebugUtilsLabelEXT") as raw.vk.PFN_vkCmdBeginDebugUtilsLabelEXT
+    cmd_end_debug_utils_label_ext := soft_device(get, device, c"vkCmdEndDebugUtilsLabelEXT") as raw.vk.PFN_vkCmdEndDebugUtilsLabelEXT
     return Ok(DeviceFns {
         destroy_device: destroy_device,
         get_device_queue: get_device_queue,
@@ -313,5 +319,8 @@ fn load_device_fns(instance: rawptr, device: rawptr) -> Result<DeviceFns, error.
         cmd_dispatch: cmd_dispatch,
         cmd_clear_depth_stencil: cmd_clear_depth_stencil,
         cmd_set_depth_bias: cmd_set_depth_bias,
+        set_debug_utils_object_name_ext: set_debug_utils_object_name_ext,
+        cmd_begin_debug_utils_label_ext: cmd_begin_debug_utils_label_ext,
+        cmd_end_debug_utils_label_ext: cmd_end_debug_utils_label_ext,
     })
 }

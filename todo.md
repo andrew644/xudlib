@@ -15,4 +15,3 @@ every `⚑` out of the design, and 13 of xudlibc's 24 examples ported — see
 - Heightmap mesh + `ground_y` (§10.4); unlocks `models_heightmap_rendering`.
 - §14's budgets on one real GPU — the box `ADMIN.md` asks for; until then the gate prints
   llvmpipe numbers and says so.
-- §8.15's object names and debug markers (`vkSetDebugUtilsObjectNameEXT`, pass labels).
