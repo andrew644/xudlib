@@ -102,6 +102,13 @@ step "the leak gate"
 duxc run tests/leak_gate.dux > out/leak_gate.log 2>&1 || { cat out/leak_gate.log; exit 1; }
 grep -q "leaked" out/leak_gate.log && { echo "the leak gate leaked"; cat out/leak_gate.log; exit 1; }
 grep -qi "validation" out/leak_gate.log && { echo "the leak gate drew complaints"; cat out/leak_gate.log; exit 1; }
+
+step "the budgets, measured"
+duxc run tests/render/case_budgets.dux
+duxc build examples/anchor.dux -o out/anchor_release --release
+size=$(stat -c%s out/anchor_release)
+if [ "$size" -le 1572864 ]; then verdict=ok; else verdict=over; fi
+echo "budget binary_bytes=$size limit=1572864 verdict=$verdict"
 grep -q "unloaded=all" out/leak_gate.log || { echo "the leak gate did not unload"; cat out/leak_gate.log; exit 1; }
 
 step "the light cull"

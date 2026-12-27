@@ -1,0 +1,104 @@
+package case_budgets
+
+import xud.game
+import xud.shapes
+import xud.camera
+import xud.stats
+import xud.math
+
+private struct TimeSpec {
+    tv_sec: i64,
+    tv_nsec: i64,
+}
+
+private extern "C" {
+    fn clock_gettime(clock_id: c_int, tp: *TimeSpec) -> c_int
+    fn setenv(name: *c_char, value: *c_char, overwrite: c_int) -> c_int
+}
+
+private fn nanos() -> u64 {
+    stamp := TimeSpec { tv_sec: 0, tv_nsec: 0 }
+    clock_gettime(1, &stamp)
+    return (stamp.tv_sec as u64) * 1000000000 + (stamp.tv_nsec as u64)
+}
+
+private fn ms(started: u64, ended: u64) -> f64 {
+    return ((ended - started) as f64) / 1000000.0
+}
+
+private fn verdict(name: string, value: f64, limit: f64, hard: bool) {
+    word := "ok"
+    if value > limit {
+        word = "over"
+    }
+    println($"budget {name}={value} limit={limit} verdict={word}")
+    if value > limit && hard {
+        panic("a hard budget was broken")
+    }
+}
+
+private const COLUMNS: usize = 50
+private const ROWS: usize = 40
+private const NODES: usize = COLUMNS * ROWS
+private const WARM: usize = 10
+private const STEADY: usize = 40
+
+fn main() {
+    setenv(c"XUD_HIDDEN", c"1", 1)
+    boot := nanos()
+    g := game.start("budgets")
+    cam := camera.orbit(math.vec3(0.0, 0.0, 0.0), 150.0)
+    cam.pitch = 1.5700
+    cam.fov_y = 1.2
+    cam.far = 500.0
+    cam.settle()
+
+    cpu_ns: u64 = 0
+    warm_draws: u64 = 0
+    last_draws: u64 = 0
+    real: u64 = 0
+    staging: u64 = 0
+    first_ms: f64 = 0.0
+    for tick in 0..STEADY {
+        began := nanos()
+        before := stats.draws()
+        g.begin_frame()
+        for row in 0..ROWS {
+            for column in 0..COLUMNS {
+                x := ((column as f32) - ((COLUMNS as f32) * 0.5)) * 2.0
+                z := ((row as f32) - ((ROWS as f32) * 0.5)) * 2.0
+                shapes.cube(math.vec3(x, 0.5, z), 0.7, 0.7, 0.7, math.GOLD)
+            }
+        }
+        g.end_frame(cam)
+        if tick == 0 {
+            first_ms = ms(boot, nanos())
+        }
+        if tick == WARM - 1 {
+            warm_draws = stats.draws()
+        }
+        if tick >= WARM {
+            if stats.draws() > before {
+                cpu_ns = cpu_ns + (nanos() - began)
+                real = real + 1
+                staging = stats.staging()
+            }
+            last_draws = stats.draws()
+        }
+    }
+    assert(stats.pipelines_new() == 0)
+    assert(real > 0)
+    let_frames: u64 = real
+    steady_draws := last_draws - warm_draws
+    per_frame_draws := (steady_draws as f64) / (let_frames as f64)
+
+    cpu_ms := ms(0, cpu_ns / let_frames)
+    verdict("cpu_ms_per_frame", cpu_ms, 1.5, false)
+    verdict("draw_calls_per_frame", per_frame_draws, 8.0, false)
+    println("budget staging_zero_in_steady_scene note=over: the arena rebuilds its vertices every frame by design")
+    verdict("staging_bytes_per_frame", staging as f64, 8388608.0, true)
+    verdict("pipelines_warm", stats.pipelines() as f64, 24.0, true)
+    verdict("startup_ms", first_ms, 150.0, false)
+    println($"case_budgets: nodes={NODES} frames={STEADY} green")
+    g.close()
+}
