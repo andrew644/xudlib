@@ -5,7 +5,7 @@ built by the gate (`tools/test.sh`), answers `--headless` with a stamped PNG (§
 under the leak checks. The design doc's 1.0 bar (§16) is: every one of the 24 ported, or
 explicitly dropped with its reason written here.
 
-## Ported (17)
+## Ported (19)
 
 | xudlibc | xudlib | What proves it |
 |---|---|---|
@@ -26,6 +26,8 @@ explicitly dropped with its reason written here.
 | `models_instanced_field.c` | `models_instanced_field.dux` | 169 poses, two draws: `instances=2704 saved=2688` on the last line (§10.3) |
 | `models_box_collisions.c` | `models_box_collisions.dux` | the crate yard: `math.resolve_aabb` slides the player along crates (§10.4) |
 | `breakout_3d.c` | `breakout_3d.dux` | the ball's frame is one `math.sweep_sphere`; bricks knock out on the hit face (§10.4) |
+| `models_yaw_pitch_roll.c` | `models_yaw_pitch_roll.dux` | the gyroscope: nested nodes each spinning one axis, a ring of tanks, one instanced draw (§10.1) |
+| `models_mesh_generation.c` | `models_mesh_generation.dux` | `model.author` files fourteen words a vertex; wave, cone and slab ring wear the nodes (§10.1) |
 
 Beyond the 24: `models_lighting`'s sibling `hello_animated_model.dux` (skinning, M7) and
 `showcase.dux` (the whole rig at once).
@@ -36,7 +38,7 @@ Beyond the 24: `models_lighting`'s sibling `hello_animated_model.dux` (skinning,
 |---|---|
 | `hello_ui.c` | §1.1 puts an immediate-mode UI toolkit out of v1 ("no 2D engine", and ImGui is C++ which §9.1's interop rules exclude). The stat overlay and `xud/text` are the HUD surface a 3D engine owes; a widget library is a project in disguise. |
 
-## Waiting on their feature (7)
+## Waiting on their feature (5)
 
 Each of these is blocked on one named §10 feature, and the feature is the milestone, not the
 example:
@@ -46,6 +48,4 @@ example:
 | `core_world_screen.c` | `cam.project`/`pick_ray` — the screen↔world pair (§10.2) |
 | `core_3d_picking.c` | `g.pick_ray` / `g.pick_at` — AABB broad phase + triangle narrow phase (§10.4) |
 | `models_mesh_picking.c` | the same, against loaded meshes (§10.4) |
-| `models_yaw_pitch_roll.c` | posed draws — a `Quat` on `shapes.cube` (the transform hierarchy, §10.1) |
-| `models_mesh_generation.c` | procedural meshes through door 1 — authoring vertices into the arena (§10.1) |
 | `models_heightmap_rendering.c` | a heightmap mesh and `ground_y` bilinear lookup (§10.4) |

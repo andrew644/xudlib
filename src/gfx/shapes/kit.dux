@@ -1129,6 +1129,25 @@ fn upload_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr) {
     free(table)
 }
 
+fn posed(box: math.AABB, m: *math.Mat4) -> math.AABB {
+    cx := (box.min.x + box.max.x) * 0.5
+    cy := (box.min.y + box.max.y) * 0.5
+    cz := (box.min.z + box.max.z) * 0.5
+    ex := (box.max.x - box.min.x) * 0.5
+    ey := (box.max.y - box.min.y) * 0.5
+    ez := (box.max.z - box.min.z) * 0.5
+    x := m.m[0] * cx + m.m[4] * cy + m.m[8] * cz + m.m[12]
+    y := m.m[1] * cx + m.m[5] * cy + m.m[9] * cz + m.m[13]
+    z := m.m[2] * cx + m.m[6] * cy + m.m[10] * cz + m.m[14]
+    rx := math.abs(m.m[0]) * ex + math.abs(m.m[4]) * ey + math.abs(m.m[8]) * ez
+    ry := math.abs(m.m[1]) * ex + math.abs(m.m[5]) * ey + math.abs(m.m[9]) * ez
+    rz := math.abs(m.m[2]) * ex + math.abs(m.m[6]) * ey + math.abs(m.m[10]) * ez
+    return math.AABB {
+        min: math.Vec3 { x: x - rx, y: y - ry, z: z - rz },
+        max: math.Vec3 { x: x + rx, y: y + ry, z: z + rz },
+    }
+}
+
 fn paint_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, view_proj: math.Mat4, frustum: *math.Frustum) {
     fns := &gfx.device.fns
     slot := &(*kit).slots[turn]

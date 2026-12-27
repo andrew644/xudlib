@@ -366,6 +366,57 @@ fn load(home: *Cache, path: string) -> Result<Handle, error.Error> {
     return Ok(Handle { at: at })
 }
 
+// A mesh the program wrote itself: §8.10 vertices in hand, one piece, one
+// tone, stored under `name` like any loaded document. The same name asked
+// for twice answers the same handle — the author pays for the words once.
+fn author(home: *Cache, name: string, words: []f32, tone: material.Material) -> Result<Handle, error.Error> {
+    seen := already(home, name)
+    if seen >= 0 {
+        return Ok(Handle { at: seen as usize })
+    }
+    if (*home).used >= MODELS {
+        return Err(error.Error::OutOfMemory())
+    }
+    worker := bench(home)?
+    blank_marks := makes(u8, 0)
+    held := mesh.carry(&(*(*home).gfx).device, worker, words, blank_marks)?
+    free(blank_marks)
+    bones := makes(f32, 0)
+    label := makes(u8, name.len())
+    for step in 0..name.len() {
+        label[step] = name[step]
+    }
+    pieces := makes(Piece, 1)
+    pieces[0] = Piece {
+        held: held, look: tone, asset: label as string,
+        box: around(words), bone: -1, bones: bones[0..0],
+    }
+    settle(home, worker)?
+    at := (*home).used
+    path := makes(u8, name.len())
+    for step in 0..name.len() {
+        path[step] = name[step]
+    }
+    (*home).rows[at] = Row {
+        path: path as string, pieces: pieces, kept: true,
+        rest: makes(anim.Pose, 0), nodes: makes(anim.Pose, 0), clips: makes(gltf.Clip, 0),
+        worn: makes(Worn, 0), skin_of: makes(i64, 0), bones: bones,
+        seat: -1, going: 0, seconds: 0.0,
+    }
+    (*home).used = at + 1
+    return Ok(Handle { at: at })
+}
+
+private fn around(words: []f32) -> math.AABB {
+    room := math.AABB.empty()
+    for leaf in 0..words.len() / WORDS {
+        at := leaf * WORDS
+        corner := math.vec3(words[at], words[at + 1], words[at + 2])
+        room = room.merged(math.AABB { min: corner, max: corner })
+    }
+    return room
+}
+
 // The worker every upload of this load is recorded on: one command buffer,
 // opened for the first load and reset for each one after it has landed.
 private fn bench(home: *Cache) -> Result<rawptr, error.Error> {

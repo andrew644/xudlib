@@ -1,0 +1,150 @@
+package models_mesh_generation
+
+// Meshes the program wrote (§10.1): `model.author` takes fourteen words a
+// vertex and answers a handle, and the nodes wear what the frame invented.
+// Three makers run once at startup — a wave, a cone of quads, and a ring of
+// standing slabs — and the transform hierarchy draws them beside the grid.
+
+import xud.camera
+import xud.game
+import xud.material
+import xud.math
+import xud.model
+import xud.nodes as scene
+import xud.shapes
+import xud.stats
+
+const SIDE: usize = 16
+const WORDS: usize = 14
+
+private fn put(rows: []f32, at: usize, p: math.Vec3, n: math.Vec3, u: f32, v: f32) {
+    rows[at * WORDS + 0] = p.x
+    rows[at * WORDS + 1] = p.y
+    rows[at * WORDS + 2] = p.z
+    rows[at * WORDS + 3] = n.x
+    rows[at * WORDS + 4] = n.y
+    rows[at * WORDS + 5] = n.z
+    rows[at * WORDS + 6] = u
+    rows[at * WORDS + 7] = v
+    for tail in 8..WORDS {
+        rows[at * WORDS + tail] = 0.0
+    }
+}
+
+private fn wave() -> []f32 {
+    tris := (SIDE * SIDE * 2)
+    rows := makes(f32, tris * 3 * WORDS)
+    leaf := 0
+    for row in 0..SIDE {
+        for col in 0..SIDE {
+            x := (col as f32 - SIDE as f32 * 0.5) * 0.5
+            z := (row as f32 - SIDE as f32 * 0.5) * 0.5
+            step: f32 = 0.5
+            a := math.vec3(x, math.sin(x * 0.9) * 0.6, z)
+            b := math.vec3(x + step, math.sin((x + step) * 0.9) * 0.6, z)
+            c := math.vec3(x + step, math.sin((x + step) * 0.9) * 0.6, z + step)
+            d := math.vec3(x, math.sin(x * 0.9) * 0.6, z + step)
+            slope := math.cos(x * 0.9) * 0.9 * 0.6
+            tilted := math.vec3(0.0 - slope, 1.0, 0.0).normalized()
+            put(rows, leaf, a, tilted, 0.0, 0.0)
+            put(rows, (leaf + 1) as usize, c, tilted, 1.0, 1.0)
+            put(rows, (leaf + 2) as usize, d, tilted, 0.0, 1.0)
+            put(rows, (leaf + 3) as usize, a, tilted, 0.0, 0.0)
+            put(rows, (leaf + 4) as usize, b, tilted, 1.0, 0.0)
+            put(rows, (leaf + 5) as usize, c, tilted, 1.0, 1.0)
+            leaf = leaf + 6
+        }
+    }
+    return rows
+}
+
+private fn cone(tall: f32, spread: f32) -> []f32 {
+    slices := 24
+    rows := makes(f32, slices * 3 * WORDS)
+    for leaf in 0..slices {
+        a := (leaf as f32 / slices as f32) * 2.0 * math.PI
+        b := ((leaf + 1) as f32 / slices as f32) * 2.0 * math.PI
+        pa := math.vec3(math.cos(a) * spread, 0.0, math.sin(a) * spread)
+        pb := math.vec3(math.cos(b) * spread, 0.0, math.sin(b) * spread)
+        tip := math.vec3(0.0, tall, 0.0)
+        side := math.vec3(math.cos(a + 0.13), tall / spread, math.sin(a + 0.13)).normalized()
+        put(rows, (leaf * 3) as usize, pa, side, 0.0, 0.0)
+        put(rows, (leaf * 3 + 1) as usize, pb, side, 1.0, 0.0)
+        put(rows, (leaf * 3 + 2) as usize, tip, side, 0.5, 1.0)
+    }
+    return rows
+}
+
+private fn slabs() -> []f32 {
+    rows := makes(f32, 12 * 6 * WORDS)
+    up := math.vec3(0.0, 1.0, 0.0)
+    leaf := 0
+    for at in 0..12 {
+        angle := (at as f32 / 12.0) * 2.0 * math.PI
+        x := math.cos(angle) * 4.0
+        z := math.sin(angle) * 4.0
+        facing := math.vec3(math.cos(angle), 0.0, math.sin(angle))
+        flat := math.vec3(facing.z, 0.0, 0.0 - facing.x)
+        c0 := math.vec3(x, 0.0, z)
+        c1 := c0.add(flat.scaled(0.6))
+        c2 := c1.add(up.scaled(1.8))
+        c3 := c0.add(up.scaled(1.8))
+        put(rows, leaf, c0, facing, 0.0, 0.0)
+        put(rows, (leaf + 1) as usize, c2, facing, 1.0, 1.0)
+        put(rows, (leaf + 2) as usize, c3, facing, 0.0, 1.0)
+        put(rows, (leaf + 3) as usize, c0, facing, 0.0, 0.0)
+        put(rows, (leaf + 4) as usize, c1, facing, 1.0, 0.0)
+        put(rows, (leaf + 5) as usize, c2, facing, 1.0, 1.0)
+        leaf = leaf + 6
+    }
+    return rows
+}
+
+private fn made_of(r: f32, gg: f32, b: f32) -> material.Material {
+    return material.pbr(math.Color { r: r, g: gg, b: b, a: 1.0 }, 0.0, 0.6)
+}
+
+fn main() {
+    g := game.start("xudlib: mesh generation")
+    defer g.close()
+
+    water := wave()
+    asked_wave := model.author("made/wave", water, made_of(0.25, 0.45, 0.75))
+    free(water)
+    peaks := cone(2.4, 1.4)
+    asked_cone := model.author("made/cone", peaks, made_of(0.85, 0.6, 0.25))
+    free(peaks)
+    stones := slabs()
+    asked_slabs := model.author("made/slabs", stones, made_of(0.55, 0.55, 0.6))
+    free(stones)
+    if !asked_wave.is_ok() || !asked_cone.is_ok() || !asked_slabs.is_ok() {
+        println("models_mesh_generation could not author its meshes")
+        return
+    }
+
+    root := scene.make(math.Vec3.zero())
+    sea := scene.make(math.vec3(0.0, -0.4, 0.0))
+    scene.wear(sea, asked_wave.unwrap())
+    scene.attach(sea, root)
+    hill := scene.make(math.vec3(-4.0, 0.0, -4.0))
+    scene.wear(hill, asked_cone.unwrap())
+    scene.attach(hill, root)
+    ring := scene.make(math.vec3(0.0, 0.0, 0.0))
+    scene.wear(ring, asked_slabs.unwrap())
+    scene.attach(ring, root)
+
+    seconds: f32 = 0.0
+    for !g.should_close() {
+        dt := g.frame_time()
+        seconds = seconds + dt
+        scene.spin(ring, math.Quat.from_yaw(seconds * 0.4))
+        scene.update(root)
+
+        g.begin_frame()
+        shapes.grid(60.0, 5.0)
+        scene.draw(root)
+        g.end_frame(camera.at_origin(math.vec3(0.0, 8.0, 14.0)))
+    }
+    println($"models_mesh_generation: draws={stats.draws()} instances={stats.instances()}")
+    assert(stats.instances() >= 3)
+}

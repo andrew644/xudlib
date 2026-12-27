@@ -24,6 +24,7 @@ declaration in `xud/*.dux` and fails the build (§13.1, ring 4) unless:
 |---|---|---|
 | `xud/light.dux` | documented | M5's frame lights — ambient, a sun, bulbs and cones: [light.md](light.md) |
 | `xud/model.dux` | documented | M6's assets — paths in, meshes and textures out: [model.md](model.md) |
+| `xud/nodes.dux` | documented | §10.1's transform hierarchy — places, turns, one draw per run: [nodes.md](nodes.md) |
 | `xud/text.dux` | documented | M8's letters — faces, the atlas, one batch: [text.md](text.md) |
 | `xud/material.dux` | documented | M5's surface recipe — PBR, unlit, alpha: [material.md](material.md) |
 | `xud/overlay.dux` | documented | door 1's stat line: [overlay.md](overlay.md) |

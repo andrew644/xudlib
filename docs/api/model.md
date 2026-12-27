@@ -57,6 +57,15 @@ Closes the shelf: every model it holds comes down in reverse creation order — 
 first, then the pictures they sampled — and the shelf is gone. `model.load` after this fails
 until `bind` runs again.
 
+### `nil`
+
+```dux
+fn nil() -> MeshHandle
+```
+
+A handle that wears nothing: the value a `Node` or a slot holds before anything is hung on it.
+It answers `0` to `parts` and draws nothing; it is not an error, just nothing.
+
 ### `load`
 
 ```dux
@@ -111,6 +120,32 @@ stage picks each copy's matrix by `gl_InstanceIndex`. The poses are copied on th
 caller's slice may be freed as soon as the call returns. A field larger than the instance table
 (4096 matrices a frame) is skipped whole, like any other over-budget upload. `stats.instances()`
 and `stats.instanced_saved()` report what the field drew and what it did not have to.
+
+### `author`
+
+```dux
+fn author(name: string, words: []f32, tone: material.Material) -> Result<MeshHandle, error.Error>
+```
+
+A mesh the program wrote itself (§10.1). `words` is the §8.10 vertex layout in hand — fourteen
+words apiece: position, normal, uv, one word of packed joint bytes, four weights, and the pad —
+and the whole run uploads as one device-local buffer, under `name`, answered as a handle like
+any loaded file. The authored mesh takes part in everything a loaded one does except animation:
+`parts`, `bound`, the frustum cull and `field` all read it the same way. Asking for the same
+`name` twice answers the first making and reads `words` once, so an example that regenerates a
+level by name pays for the vertices the first time only. With no shelf bound the call answers
+an error rather than loading into nowhere.
+
+### `parts`
+
+```dux
+fn parts(at: MeshHandle) -> []cache.Piece
+```
+
+The model's pieces straight from the cache: the vertices on the card, the material the document
+asked for, the box the loader kept. `scene.draw` batches nodes through this; a game that wants
+the same view for its own draw can take it here. The slice belongs to the cache — read it,
+do not free it, and do not keep it across `unbind`.
 
 ### `painted`
 

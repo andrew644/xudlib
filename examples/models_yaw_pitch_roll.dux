@@ -1,0 +1,69 @@
+package models_yaw_pitch_roll
+
+// Yaw, pitch and roll, the xudlibc demo told through the transform
+// hierarchy (§10.1): a gyroscope of three nested nodes, each spinning about
+// one axis and wearing its parent's turn, ringed by a field of tanks that
+// are nodes too — and leave the frame as one instanced draw.
+
+import xud.camera
+import xud.game
+import xud.math
+import xud.model
+import xud.nodes as scene
+import xud.shapes
+import xud.stats
+
+const ASSET: string = "out/assets/tank.gltf"
+const RING: usize = 10
+
+fn main() {
+    g := game.start("xudlib: yaw, pitch, roll")
+    defer g.close()
+
+    asked := model.load(ASSET)
+    if !asked.is_ok() {
+        println("models_yaw_pitch_roll wants out/assets/tank.gltf — run `duxc run tools/mint.dux`")
+        return
+    }
+    tank := asked.unwrap()
+
+    root := scene.make(math.Vec3.zero())
+    gyre := scene.make(math.Vec3.zero())
+    scene.attach(gyre, root)
+    pitch := scene.make(math.vec3(2.2, 0.0, 0.0))
+    scene.attach(pitch, gyre)
+    roll := scene.make(math.vec3(2.2, 0.0, 0.0))
+    scene.attach(roll, pitch)
+    scene.wear(gyre, tank)
+    scene.wear(pitch, tank)
+    scene.wear(roll, tank)
+    scene.grow(gyre, math.vec3(0.5, 0.5, 0.5))
+    scene.grow(pitch, math.vec3(0.35, 0.35, 0.35))
+    scene.grow(roll, math.vec3(0.25, 0.25, 0.25))
+
+    for at in 0..RING {
+        angle := (at as f32 / RING as f32) * 2.0 * math.PI
+        crate := scene.make(math.vec3(math.cos(angle) * 7.0, 0.0, math.sin(angle) * 7.0))
+        scene.wear(crate, tank)
+        scene.spin(crate, math.Quat.from_yaw(-angle))
+        scene.attach(crate, root)
+    }
+
+    seconds: f32 = 0.0
+    for !g.should_close() {
+        dt := g.frame_time()
+        seconds = seconds + dt
+        scene.spin(gyre, math.Quat.from_yaw(seconds * 0.9))
+        scene.spin(pitch, math.Quat.from_pitch(seconds * 1.4))
+        scene.spin(roll, math.Quat.from_roll(seconds * 2.1))
+        scene.update(root)
+
+        g.begin_frame()
+        shapes.grid(60.0, 5.0)
+        scene.draw(root)
+        g.end_frame(camera.at_origin(math.vec3(0.0, 8.0, 14.0)))
+    }
+
+    println($"models_yaw_pitch_roll: nodes={RING + 3} draws={stats.draws()} instances={stats.instances()}")
+    assert(stats.instances() > (RING * 2) as u64)
+}

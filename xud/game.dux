@@ -11,6 +11,8 @@ import xud.vk.raw
 import xud.pass.pipeline
 import xud.pass.post
 import xud.pass.scene
+import xud.model
+import xud.nodes
 import xud.shapes
 import xud.stats
 import xud.text
@@ -132,6 +134,7 @@ private fn forge(g: *Game, width: u32, height: u32) {
         Ok(turns) => turns,
         Err(why) => panic("the lit kit would not spin"),
     }
+    model.bind(engine, rig_cell)
     (*g).spun = spun_cell
     cull_cell := make(pipeline.Rite)
     *cull_cell = cull_pipe(&(*g).mind, rig_cell)
@@ -219,6 +222,8 @@ impl Game {
         fn close(self: *Game) {
         audio.close()
         door2.wait_idle(&(*self).renderer)
+        nodes.clear()
+        model.unbind()
         melt(self)
         text.bury()
         door2.destroy_screen(&(*self).renderer, &(*self).board)
@@ -291,6 +296,7 @@ impl Game {
     scene.open_lane((*self).rig, turn as i64)
     kit.open_frame_lit((*self).spun, turn)
     shapes.bind(door2.engine(&(*self).renderer), (*self).spun, turn)
+    nodes.bind(door2.engine(&(*self).renderer), (*self).spun, turn)
     text.begin((*self).window.width as f32, (*self).window.height as f32)
     }
 

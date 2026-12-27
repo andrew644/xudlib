@@ -1,0 +1,308 @@
+// The transform hierarchy (§10.1): a tree of nodes, each with a position, a
+// rotation and a scale, pointing at a loaded model. Nodes are made once with
+// `scene.make` and `scene.attach`, moved with `scene.place`, and the world
+// matrices come out of one `scene.update` walk that skips whole clean
+// subtrees. `scene.draw` folds every visible node into the frame's lit kit,
+// and nodes that share a model and a material leave as one instanced draw
+// (§10.3), so a static level of a thousand crates costs one draw.
+//
+// Nodes live in the scene's own arena, not the frame's: a tree is long-lived
+// and the frame arena would delete it (§4.2). `scene.clear` returns the
+// whole arena; until then a `*Node` stays put and stays valid. The `user`
+// slot is the game's — the engine never reads it.
+package xud.nodes
+
+import xud.gfx.core
+import xud.gfx.mesh
+import xud.gfx.shapes.kit
+import xud.material
+import xud.math
+import xud.model
+
+private const BLOCK: usize = 128
+private const BATCHES: usize = 64
+
+struct Node {
+    position: math.Vec3,
+    rotation: math.Quat,
+    scale: math.Vec3,
+    local: math.Mat4,
+    world: math.Mat4,
+    parent: *Node,
+    first_child: *Node,
+    next_sibling: *Node,
+    mesh: model.MeshHandle,
+    has_mesh: bool,
+    tone: material.Material,
+    visible: bool,
+    dirty: bool,
+    user: rawptr,
+}
+
+private struct Batch {
+    held: *mesh.Mesh,
+    base: math.AABB,
+    look: kit.Look,
+    poses: []math.Mat4,
+    count: usize,
+    room: usize,
+}
+
+private global shelf: [u64, 3] = [0 # 3]
+private const BLOCKS: usize = 256
+private global blocks: [u64, BLOCKS] = [0 # BLOCKS]
+private global block_count: usize = 0
+private global cursor: usize = BLOCK
+
+private fn fresh() -> *Node {
+    if cursor >= BLOCK {
+        if block_count >= BLOCKS {
+            return 0 as *Node
+        }
+        room := makes(Node, BLOCK)
+        for at in 0..BLOCK {
+            room[at] = blank()
+        }
+        blocks[block_count] = &room[0] as u64
+        block_count = block_count + 1
+        cursor = 0
+    }
+    at := cursor
+    cursor = cursor + 1
+    base := blocks[block_count - 1] as *Node
+    return &base[at]
+}
+
+private fn blank() -> Node {
+    white := math.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
+    return Node {
+        position: math.Vec3.zero(),
+        rotation: math.Quat.identity(),
+        scale: math.vec3(1.0, 1.0, 1.0),
+        local: math.Mat4.identity(),
+        world: math.Mat4.identity(),
+        parent: 0 as *Node,
+        first_child: 0 as *Node,
+        next_sibling: 0 as *Node,
+        mesh: model.nil(),
+        has_mesh: false,
+        tone: material.pbr(white, 0.0, 0.5),
+        visible: true,
+        dirty: true,
+        user: 0 as rawptr,
+    }
+}
+
+fn make(position: math.Vec3) -> *Node {
+    made := fresh()
+    made.position = position
+    return made
+}
+
+fn attach(child: *Node, to: *Node) {
+    if child == to || to == 0 as *Node {
+        return
+    }
+    child.parent = to
+    child.next_sibling = to.first_child
+    to.first_child = child
+    mark(child)
+}
+
+fn detach(child: *Node) {
+    at := child.parent
+    if at == 0 as *Node {
+        return
+    }
+    if at.first_child == child {
+        at.first_child = child.next_sibling
+    } else {
+        walk := at.first_child
+        for walk != 0 as *Node {
+            if walk.next_sibling == child {
+                walk.next_sibling = child.next_sibling
+                break
+            }
+            walk = walk.next_sibling
+        }
+    }
+    child.parent = 0 as *Node
+    child.next_sibling = 0 as *Node
+    mark(child)
+}
+
+fn place(node: *Node, position: math.Vec3) {
+    node.position = position
+    mark(node)
+}
+
+fn spin(node: *Node, rotation: math.Quat) {
+    node.rotation = rotation
+    mark(node)
+}
+
+fn grow(node: *Node, scale: math.Vec3) {
+    node.scale = scale
+    mark(node)
+}
+
+fn wear(node: *Node, at: model.MeshHandle) {
+    node.mesh = at
+    node.has_mesh = true
+}
+
+fn painted(node: *Node, tone: material.Material) {
+    node.tone = tone
+}
+
+private fn mark(node: *Node) {
+    node.dirty = true
+}
+
+fn update(root: *Node) {
+    if root == 0 as *Node {
+        return
+    }
+    refresh(root, root.dirty)
+}
+
+private fn refresh(node: *Node, parent_changed: bool) -> bool {
+    changed := parent_changed
+    if node.dirty || parent_changed {
+        turned := node.rotation.to_mat4()
+        standing := math.Mat4.translate(node.position)
+        wide := math.Mat4.scaled_by(node.scale)
+        node.local = standing.mul(turned.mul(wide))
+        if node.parent == 0 as *Node {
+            node.world = node.local
+        } else {
+            node.world = (*node.parent).world.mul(node.local)
+        }
+        node.dirty = false
+        changed = true
+    }
+    child := node.first_child
+    for child != 0 as *Node {
+        refresh(child, changed)
+        child = child.next_sibling
+    }
+    return changed
+}
+
+// The whole tree's poses, walked for the draw: `at` gets the node's world
+// matrix and the node's model pieces, batched by (piece, look).
+fn bind(gfx: *core.Gfx, spun: *kit.Kit5, turn: usize) {
+    shelf[0] = gfx as u64
+    shelf[1] = spun as u64
+    shelf[2] = turn as u64
+}
+
+private fn bound() -> bool {
+    return shelf[0] != 0
+}
+
+fn draw(root: *Node) {
+    if !bound() || root == 0 as *Node {
+        return
+    }
+    gfx := shelf[0] as *core.Gfx
+    spun := shelf[1] as *kit.Kit5
+    turn := shelf[2] as usize
+    rows := makes(Batch, BATCHES)
+    used: usize = 0
+    used = walk_tree(gfx, spun, turn, root, rows, used)
+    for at in 0..used {
+        if rows[at].count > 0 {
+            kit.field_lit(gfx, spun, turn, rows[at].held, rows[at].look,
+                rows[at].base, rows[at].poses[0..rows[at].count])
+        }
+        free(rows[at].poses)
+    }
+    free(rows)
+}
+
+private fn walk_tree(gfx: *core.Gfx, spun: *kit.Kit5, turn: usize, node: *Node,
+    rows: []Batch, used: usize) -> usize {
+    kept := used
+    if node.visible {
+        if node.has_mesh {
+            kept = batch_node(gfx, spun, node, rows, kept)
+        }
+        child := node.first_child
+        for child != 0 as *Node {
+            kept = walk_tree(gfx, spun, turn, child, rows, kept)
+            child = child.next_sibling
+        }
+    }
+    return kept
+}
+
+private fn batch_node(gfx: *core.Gfx, spun: *kit.Kit5, node: *Node, rows: []Batch, used: usize) -> usize {
+    parts := model.parts(node.mesh)
+    for piece in 0..parts.len() {
+        row := &parts[piece]
+        look := kit.toned((*spun).rig, &row.look)
+        seat := seat_of(rows, used, &row.held, look)
+        if seat < 0 && used >= BATCHES {
+            continue
+        }
+        if seat < 0 {
+            rows[used] = Batch {
+                held: &row.held,
+                base: kit.posed(row.box, &node.world),
+                look: look,
+                poses: makes(math.Mat4, 64),
+                count: 1,
+                room: 64,
+            }
+            rows[used].poses[0] = node.world
+            used = used + 1
+            continue
+        }
+        batch := &rows[seat]
+        if batch.count >= batch.room {
+            wider := makes(math.Mat4, batch.room * 2)
+            for at in 0..batch.count {
+                wider[at] = batch.poses[at]
+            }
+            free(batch.poses)
+            batch.poses = wider
+            batch.room = batch.room * 2
+        }
+        batch.poses[batch.count] = node.world
+        batch.count = batch.count + 1
+        batch.base = batch.base.merged(kit.posed(row.box, &node.world))
+    }
+    return used
+}
+
+private fn seat_of(rows: []Batch, used: usize, held: *mesh.Mesh, look: kit.Look) -> i64 {
+    for at in 0..used {
+        if rows[at].held == held && same_look(rows[at].look, look) {
+            return at as i64
+        }
+    }
+    return -1
+}
+
+private fn same_look(a: kit.Look, b: kit.Look) -> bool {
+    if a.glow != b.glow || a.bare != b.bare || a.map != b.map {
+        return false
+    }
+    for word in 0..12 {
+        if a.words[word] != b.words[word] {
+            return false
+        }
+    }
+    return true
+}
+
+// Return the whole arena. Every `*Node` the game kept is invalid after this.
+fn clear() {
+    for at in 0..block_count {
+        free(blocks[at] as *Node)
+        blocks[at] = 0
+    }
+    block_count = 0
+    cursor = BLOCK
+}

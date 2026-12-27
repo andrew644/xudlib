@@ -25,6 +25,12 @@ private global hold: [u64, 3] = [0 # 3]
 
 type MeshHandle = cache.Handle
 
+// The handle that wears nothing: the answer a game keeps before `load` has
+// named anything, and the one `scene.Node` holds until `scene.wear`.
+fn nil() -> MeshHandle {
+    return cache.Handle { at: 0 }
+}
+
 // The rig these paths are relative to and the cache they land in. One shelf
 // per program, the same way a game has one set of assets.
 fn bind(gfx: *core.Gfx, rig: *scene.Scene) {
@@ -96,6 +102,29 @@ fn field(carried: *kit.Kit5, turn: usize, at: MeshHandle, poses: []math.Mat4) {
         tone := kit.toned(rig, &rows[piece].look)
         kit.field_lit(gfx, carried, turn, held, tone, rows[piece].box, poses)
     }
+}
+
+// A mesh the program wrote itself (§10.1): §8.10 vertices in hand — fourteen
+// words apiece, position, normal, uv, one word of joint bytes, four weights,
+// a pad — filed under `name` and answered as a handle like any loaded file.
+// A name asked for twice answers the first making, so a procedural level can
+// be re-authored by name each frame and paid for once.
+fn author(name: string, words: []f32, tone: material.Material) -> Result<MeshHandle, error.Error> {
+    if !standing() {
+        return Err(error.Error::Internal("no shelf to author into"))
+    }
+    return cache.author(hold[2] as *cache.Cache, name, words, tone)
+}
+
+// The model's pieces, straight from the cache: the vertices on the card, the
+// material the document asked for, the box the loader kept. `scene.draw`
+// batches nodes by these; a game that wants the same view for its own draw
+// can take it here.
+fn parts(at: MeshHandle) -> []cache.Piece {
+    if !standing() {
+        return makes(cache.Piece, 0)
+    }
+    return cache.pieces(hold[2] as *cache.Cache, at)
 }
 
 // How many animations the model's file left behind.
