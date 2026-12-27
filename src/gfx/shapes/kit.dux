@@ -102,21 +102,25 @@ fn grow(gfx: *core.Gfx, kit: *Kit, turn: usize, bytes: u64, records: usize) {
     for room < (*slot).drawn + records {
         room = room * 2
     }
-    if want != (*slot).capacity {
-        born := &gfx.device
-        old := *slot
-        fresh := open_slot(born, want, room)
-        if fresh.is_ok() {
-            born.fns.unmap_memory(born.handle, old.staging.chunk.memory)
-            alloc.destroy_buffer(born, &old.staging)
-            alloc.destroy_buffer(born, &old.vertex)
-            free(old.records)
-            *slot = fresh.unwrap()
+    born := &gfx.device
+    old := *slot
+    fresh := open_slot(born, want, room)
+    if fresh.is_ok() {
+        moved := fresh.unwrap()
+        words := (old.cursor / 4) as usize
+        for at in 0..words {
+            poke(moved.mapped, at as u64, *((old.mapped as *f32).offset(at as i64)))
         }
-    } else if room != (*slot).room {
-        free((*slot).records)
-        (*slot).records = makes(Draw, room)
-        (*slot).room = room
+        for at in 0..old.drawn {
+            moved.records[at] = old.records[at]
+        }
+        born.fns.unmap_memory(born.handle, old.staging.chunk.memory)
+        alloc.destroy_buffer(born, &old.staging)
+        alloc.destroy_buffer(born, &old.vertex)
+        free(old.records)
+        moved.cursor = old.cursor
+        moved.drawn = old.drawn
+        *slot = moved
     }
 }
 
@@ -198,6 +202,229 @@ fn grid(gfx: *core.Gfx, kit: *Kit, turn: usize, span: f32, step: f32, colour: ma
     }
     flat := math.Vec3 { x: edge, y: 0.0, z: edge }
     note(slot, first, ropes as u32, true, colour, math.AABB.from_center_extents(math.Vec3.zero(), flat))
+}
+
+const AROUND: usize = 24
+const OVER: usize = 16
+const BAND_VERTS: usize = AROUND * OVER * 6
+
+private fn ring_point(at: math.Vec3, radius: f32, tilt: f32, wedge: f32) -> math.Vec3 {
+    girth := math.sin(tilt)
+    return math.vec3(at.x + radius * girth * math.cos(wedge),
+        at.y + radius * math.cos(tilt),
+        at.z + radius * girth * math.sin(wedge))
+}
+
+private fn spin_frame(from: math.Vec3, to: math.Vec3) -> (math.Vec3, math.Vec3, math.Vec3) {
+    spine := to.sub(from)
+    reach := spine.length()
+    if reach == 0.0 {
+        return (math.vec3(from.x, from.y + 1.0, from.z), math.Vec3.unit_z(), math.Vec3.unit_x())
+    }
+    axis := spine.scaled(1.0 / reach)
+    flat := axis.abs()
+    ref := math.Vec3.unit_z()
+    if flat.x <= flat.y && flat.x <= flat.z {
+        ref = math.Vec3.unit_x()
+    } else if flat.y <= flat.z {
+        ref = math.Vec3.unit_y()
+    }
+    wide := axis.cross(ref).normalized()
+    deep := wide.cross(axis)
+    return (axis, wide, deep)
+}
+
+fn sphere(gfx: *core.Gfx, kit: *Kit, turn: usize, at: math.Vec3, radius: f32, colour: math.Color) {
+    slot := &(*kit).slots[turn]
+    need := (BAND_VERTS as u64) * VERTEX_BYTES
+    if !room_for(slot, need, 1) {
+        grow(gfx, kit, turn, need, 1)
+        slot = &(*kit).slots[turn]
+    }
+    first := (slot.cursor / VERTEX_BYTES) as u32
+    for band in 0..OVER {
+        near := (band as f32 / OVER as f32) * math.PI
+        far := ((band + 1) as f32 / OVER as f32) * math.PI
+        for wedge in 0..AROUND {
+            left := (wedge as f32 / AROUND as f32) * math.TAU
+            right := ((wedge + 1) as f32 / AROUND as f32) * math.TAU
+            a := ring_point(at, radius, near, left)
+            b := ring_point(at, radius, near, right)
+            c := ring_point(at, radius, far, right)
+            d := ring_point(at, radius, far, left)
+            emit(slot, a.x, a.y, a.z, left / math.TAU, near / math.PI)
+            emit(slot, b.x, b.y, b.z, right / math.TAU, near / math.PI)
+            emit(slot, c.x, c.y, c.z, right / math.TAU, far / math.PI)
+            emit(slot, a.x, a.y, a.z, left / math.TAU, near / math.PI)
+            emit(slot, c.x, c.y, c.z, right / math.TAU, far / math.PI)
+            emit(slot, d.x, d.y, d.z, left / math.TAU, far / math.PI)
+        }
+    }
+    note(slot, first, BAND_VERTS as u32, false, colour, math.AABB.from_center_extents(at, math.Vec3.splat(radius)))
+}
+
+fn cylinder(gfx: *core.Gfx, kit: *Kit, turn: usize, at: math.Vec3, radius: f32, tall: f32, colour: math.Color) {
+    slot := &(*kit).slots[turn]
+    need := (AROUND as u64 * 8) * VERTEX_BYTES
+    if !room_for(slot, need, 1) {
+        grow(gfx, kit, turn, need, 1)
+        slot = &(*kit).slots[turn]
+    }
+    first := (slot.cursor / VERTEX_BYTES) as u32
+    half := tall * 0.5
+    for wedge in 0..AROUND {
+        left := (wedge as f32 / AROUND as f32) * math.TAU
+        right := ((wedge + 1) as f32 / AROUND as f32) * math.TAU
+        down := math.vec3(at.x + radius * math.cos(left), at.y - half, at.z + radius * math.sin(left))
+        across := math.vec3(at.x + radius * math.cos(right), at.y - half, at.z + radius * math.sin(right))
+        up := math.vec3(at.x + radius * math.cos(left), at.y + half, at.z + radius * math.sin(left))
+        over := math.vec3(at.x + radius * math.cos(right), at.y + half, at.z + radius * math.sin(right))
+        emit(slot, down.x, down.y, down.z, left / math.TAU, 0.0)
+        emit(slot, up.x, up.y, up.z, left / math.TAU, 1.0)
+        emit(slot, over.x, over.y, over.z, right / math.TAU, 1.0)
+        emit(slot, down.x, down.y, down.z, left / math.TAU, 0.0)
+        emit(slot, over.x, over.y, over.z, right / math.TAU, 1.0)
+        emit(slot, across.x, across.y, across.z, right / math.TAU, 0.0)
+        for lid in 0..2 {
+            crown := half
+            if lid == 0 {
+                crown = -half
+            }
+            fan := 0.0
+            if lid == 1 {
+                fan = 1.0
+            }
+            a := math.vec3(at.x + radius * math.cos(left), at.y + crown, at.z + radius * math.sin(left))
+            b := math.vec3(at.x + radius * math.cos(right), at.y + crown, at.z + radius * math.sin(right))
+            if lid == 1 {
+                emit(slot, at.x, at.y + crown, at.z, fan, fan)
+                emit(slot, b.x, b.y, b.z, 0.0, 0.0)
+                emit(slot, a.x, a.y, a.z, 0.0, 0.0)
+            } else {
+                emit(slot, at.x, at.y + crown, at.z, fan, fan)
+                emit(slot, a.x, a.y, a.z, 0.0, 0.0)
+                emit(slot, b.x, b.y, b.z, 0.0, 0.0)
+            }
+        }
+    }
+    note(slot, first, (slot.cursor / VERTEX_BYTES) as u32 - first, false, colour,
+        math.AABB.from_center_extents(at, math.Vec3 { x: radius, y: half, z: radius }))
+}
+
+fn capsule(gfx: *core.Gfx, kit: *Kit, turn: usize, from: math.Vec3, to: math.Vec3, radius: f32, colour: math.Color) {
+    slot := &(*kit).slots[turn]
+    need := (BAND_VERTS as u64) * VERTEX_BYTES
+    if !room_for(slot, need, 1) {
+        grow(gfx, kit, turn, need, 1)
+        slot = &(*kit).slots[turn]
+    }
+    spine := to.sub(from)
+    reach := spine.length()
+    if reach < 0.0001 {
+        sphere(gfx, kit, turn, from, radius, colour)
+        return
+    }
+    first := (slot.cursor / VERTEX_BYTES) as u32
+    middle := math.vec3((from.x + to.x) * 0.5, (from.y + to.y) * 0.5, (from.z + to.z) * 0.5)
+    parts := spin_frame(from, to)
+    axis := parts.0
+    wide := parts.1
+    deep := parts.2
+    half := reach * 0.5
+    for band in 0..OVER {
+        near := (band as f32 / OVER as f32) * math.PI
+        far := ((band + 1) as f32 / OVER as f32) * math.PI
+        for wedge in 0..AROUND {
+            left := (wedge as f32 / AROUND as f32) * math.TAU
+            right := ((wedge + 1) as f32 / AROUND as f32) * math.TAU
+            a := shell(middle, axis, wide, deep, half, radius, near, left)
+            b := shell(middle, axis, wide, deep, half, radius, near, right)
+            c := shell(middle, axis, wide, deep, half, radius, far, right)
+            d := shell(middle, axis, wide, deep, half, radius, far, left)
+            emit(slot, a.x, a.y, a.z, left / math.TAU, near / math.PI)
+            emit(slot, b.x, b.y, b.z, right / math.TAU, near / math.PI)
+            emit(slot, c.x, c.y, c.z, right / math.TAU, far / math.PI)
+            emit(slot, a.x, a.y, a.z, left / math.TAU, near / math.PI)
+            emit(slot, c.x, c.y, c.z, right / math.TAU, far / math.PI)
+            emit(slot, d.x, d.y, d.z, left / math.TAU, far / math.PI)
+        }
+    }
+    box := math.AABB.empty()
+    box.include(from.sub(math.Vec3.splat(radius)))
+    box.include(from.add(math.Vec3.splat(radius)))
+    box.include(to.sub(math.Vec3.splat(radius)))
+    box.include(to.add(math.Vec3.splat(radius)))
+    note(slot, first, BAND_VERTS as u32, false, colour, box)
+}
+
+private fn shell(middle: math.Vec3, axis: math.Vec3, wide: math.Vec3, deep: math.Vec3,
+    half: f32, radius: f32, tilt: f32, wedge: f32) -> math.Vec3 {
+    girth := math.sin(tilt)
+    drift := half
+    if tilt > math.PI * 0.5 {
+        drift = -half
+    }
+    drift = drift + radius * math.cos(tilt)
+    around := wide.scaled(girth * math.cos(wedge)).add(deep.scaled(girth * math.sin(wedge)))
+    return middle.add(axis.scaled(drift)).add(around)
+}
+
+fn cone(gfx: *core.Gfx, kit: *Kit, turn: usize, at: math.Vec3, radius: f32, tall: f32, colour: math.Color) {
+    slot := &(*kit).slots[turn]
+    need := (AROUND as u64 * 4) * VERTEX_BYTES
+    if !room_for(slot, need, 1) {
+        grow(gfx, kit, turn, need, 1)
+        slot = &(*kit).slots[turn]
+    }
+    first := (slot.cursor / VERTEX_BYTES) as u32
+    half := tall * 0.5
+    for wedge in 0..AROUND {
+        left := (wedge as f32 / AROUND as f32) * math.TAU
+        right := ((wedge + 1) as f32 / AROUND as f32) * math.TAU
+        emit(slot, at.x, at.y + half, at.z, left / math.TAU, 1.0)
+        emit(slot, at.x + radius * math.cos(left), at.y - half, at.z + radius * math.sin(left), left / math.TAU, 0.0)
+        emit(slot, at.x + radius * math.cos(right), at.y - half, at.z + radius * math.sin(right), right / math.TAU, 0.0)
+        emit(slot, at.x, at.y - half, at.z, 0.5, 0.0)
+        emit(slot, at.x + radius * math.cos(left), at.y - half, at.z + radius * math.sin(left), 0.5 + math.cos(left) * 0.5, 0.5 + math.sin(left) * 0.5)
+        emit(slot, at.x + radius * math.cos(right), at.y - half, at.z + radius * math.sin(right), 0.5 + math.cos(right) * 0.5, 0.5 + math.sin(right) * 0.5)
+    }
+    note(slot, first, (slot.cursor / VERTEX_BYTES) as u32 - first, false, colour,
+        math.AABB.from_center_extents(at, math.Vec3 { x: radius, y: half, z: radius }))
+}
+
+fn torus(gfx: *core.Gfx, kit: *Kit, turn: usize, at: math.Vec3, major: f32, minor: f32, colour: math.Color) {
+    slot := &(*kit).slots[turn]
+    need := BAND_VERTS * VERTEX_BYTES
+    if !room_for(slot, need, 1) {
+        grow(gfx, kit, turn, need, 1)
+        slot = &(*kit).slots[turn]
+    }
+    first := (slot.cursor / VERTEX_BYTES) as u32
+    for band in 0..OVER {
+        near := (band as f32 / OVER as f32) * math.TAU
+        far := ((band + 1) as f32 / OVER as f32) * math.TAU
+        for wedge in 0..AROUND {
+            left := (wedge as f32 / AROUND as f32) * math.TAU
+            right := ((wedge + 1) as f32 / AROUND as f32) * math.TAU
+            a := donut(at, major, minor, near, left)
+            b := donut(at, major, minor, near, right)
+            c := donut(at, major, minor, far, right)
+            d := donut(at, major, minor, far, left)
+            emit(slot, a.x, a.y, a.z, near / math.TAU, left / math.TAU)
+            emit(slot, b.x, b.y, b.z, far / math.TAU, left / math.TAU)
+            emit(slot, c.x, c.y, c.z, far / math.TAU, right / math.TAU)
+            emit(slot, a.x, a.y, a.z, near / math.TAU, left / math.TAU)
+            emit(slot, c.x, c.y, c.z, far / math.TAU, right / math.TAU)
+            emit(slot, d.x, d.y, d.z, near / math.TAU, right / math.TAU)
+        }
+    }
+    note(slot, first, BAND_VERTS as u32, false, colour,
+        math.AABB.from_center_extents(at, math.Vec3 { x: major + minor, y: minor, z: major + minor }))
+}
+
+private fn donut(at: math.Vec3, major: f32, minor: f32, ring: f32, wedge: f32) -> math.Vec3 {
+    reach := major + minor * math.cos(ring)
+    return math.vec3(at.x + reach * math.cos(wedge), at.y + minor * math.sin(ring), at.z + reach * math.sin(wedge))
 }
 
 fn upload(gfx: *core.Gfx, kit: *Kit, turn: usize, worker: rawptr) {
@@ -451,18 +678,26 @@ fn grow_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, bytes: u64, records: usize)
     for room < (*slot).drawn + records {
         room = room * 2
     }
-    if want != (*slot).capacity || room != (*slot).room {
-        born := &gfx.device
-        old := *slot
-        fresh := open_slot5(born, want, room)
-        if fresh.is_ok() {
-            born.fns.unmap_memory(born.handle, old.staging.chunk.memory)
-            alloc.destroy_buffer(born, &old.staging)
-            alloc.destroy_buffer(born, &old.vertex)
-            free(old.records)
-            free(old.blank)
-            *slot = fresh.unwrap()
+    born := &gfx.device
+    old := *slot
+    fresh := open_slot5(born, want, room)
+    if fresh.is_ok() {
+        moved := fresh.unwrap()
+        words := (old.cursor / 4) as usize
+        for at in 0..words {
+            poke(moved.mapped, at as u64, *((old.mapped as *f32).offset(at as i64)))
         }
+        for at in 0..old.drawn {
+            moved.records[at] = old.records[at]
+        }
+        born.fns.unmap_memory(born.handle, old.staging.chunk.memory)
+        alloc.destroy_buffer(born, &old.staging)
+        alloc.destroy_buffer(born, &old.vertex)
+        free(old.records)
+        free(old.blank)
+        moved.cursor = old.cursor
+        moved.drawn = old.drawn
+        *slot = moved
     }
 }
 
@@ -571,6 +806,204 @@ fn grid_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, span: f32, step: f32, look:
         min: math.vec3(-span, 0.0, -span),
         max: math.vec3(span, 0.0, span),
     })
+}
+
+private fn band_normal(tilt: f32, wedge: f32) -> math.Vec3 {
+    girth := math.sin(tilt)
+    return math.vec3(girth * math.cos(wedge), math.cos(tilt), girth * math.sin(wedge))
+}
+
+fn sphere_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, at: math.Vec3, radius: f32, look: Look) {
+    slot := &(*kit).slots[turn]
+    need := (BAND_VERTS as u64) * LIT_BYTES
+    if !room_for5(slot, need, 1) {
+        grow_lit(gfx, kit, turn, need, 1)
+        slot = &(*kit).slots[turn]
+    }
+    first := (slot.cursor / LIT_BYTES) as u32
+    for band in 0..OVER {
+        near := (band as f32 / OVER as f32) * math.PI
+        far := ((band + 1) as f32 / OVER as f32) * math.PI
+        for wedge in 0..AROUND {
+            left := (wedge as f32 / AROUND as f32) * math.TAU
+            right := ((wedge + 1) as f32 / AROUND as f32) * math.TAU
+            a := ring_point(at, radius, near, left)
+            an := band_normal(near, left)
+            b := ring_point(at, radius, near, right)
+            bn := band_normal(near, right)
+            c := ring_point(at, radius, far, right)
+            cn := band_normal(far, right)
+            d := ring_point(at, radius, far, left)
+            dn := band_normal(far, left)
+            emit5(slot, a.x, a.y, a.z, an.x, an.y, an.z, left / math.TAU, near / math.PI)
+            emit5(slot, b.x, b.y, b.z, bn.x, bn.y, bn.z, right / math.TAU, near / math.PI)
+            emit5(slot, c.x, c.y, c.z, cn.x, cn.y, cn.z, right / math.TAU, far / math.PI)
+            emit5(slot, a.x, a.y, a.z, an.x, an.y, an.z, left / math.TAU, near / math.PI)
+            emit5(slot, c.x, c.y, c.z, cn.x, cn.y, cn.z, right / math.TAU, far / math.PI)
+            emit5(slot, d.x, d.y, d.z, dn.x, dn.y, dn.z, left / math.TAU, far / math.PI)
+        }
+    }
+    note_lit(slot, first, false, look, math.AABB.from_center_extents(at, math.Vec3.splat(radius)))
+}
+
+fn cylinder_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, at: math.Vec3, radius: f32, tall: f32, look: Look) {
+    slot := &(*kit).slots[turn]
+    need := (AROUND as u64 * 8) * LIT_BYTES
+    if !room_for5(slot, need, 1) {
+        grow_lit(gfx, kit, turn, need, 1)
+        slot = &(*kit).slots[turn]
+    }
+    first := (slot.cursor / LIT_BYTES) as u32
+    half := tall * 0.5
+    for wedge in 0..AROUND {
+        left := (wedge as f32 / AROUND as f32) * math.TAU
+        right := ((wedge + 1) as f32 / AROUND as f32) * math.TAU
+        lx := math.cos(left)
+        lz := math.sin(left)
+        rx := math.cos(right)
+        rz := math.sin(right)
+        emit5(slot, at.x + radius * lx, at.y - half, at.z + radius * lz, lx, 0.0, lz, left / math.TAU, 0.0)
+        emit5(slot, at.x + radius * lx, at.y + half, at.z + radius * lz, lx, 0.0, lz, left / math.TAU, 1.0)
+        emit5(slot, at.x + radius * rx, at.y + half, at.z + radius * rz, rx, 0.0, rz, right / math.TAU, 1.0)
+        emit5(slot, at.x + radius * lx, at.y - half, at.z + radius * lz, lx, 0.0, lz, left / math.TAU, 0.0)
+        emit5(slot, at.x + radius * rx, at.y + half, at.z + radius * rz, rx, 0.0, rz, right / math.TAU, 1.0)
+        emit5(slot, at.x + radius * rx, at.y - half, at.z + radius * rz, rx, 0.0, rz, right / math.TAU, 0.0)
+        emit5(slot, at.x, at.y + half, at.z, 0.0, 1.0, 0.0, 0.5, 1.0)
+        emit5(slot, at.x + radius * rx, at.y + half, at.z + radius * rz, 0.0, 1.0, 0.0, rx * 0.5 + 0.5, rz * 0.5 + 0.5)
+        emit5(slot, at.x + radius * lx, at.y + half, at.z + radius * lz, 0.0, 1.0, 0.0, lx * 0.5 + 0.5, lz * 0.5 + 0.5)
+        emit5(slot, at.x, at.y - half, at.z, 0.0, -1.0, 0.0, 0.5, 0.0)
+        emit5(slot, at.x + radius * lx, at.y - half, at.z + radius * lz, 0.0, -1.0, 0.0, lx * 0.5 + 0.5, lz * 0.5 + 0.5)
+        emit5(slot, at.x + radius * rx, at.y - half, at.z + radius * rz, 0.0, -1.0, 0.0, rx * 0.5 + 0.5, rz * 0.5 + 0.5)
+    }
+    note_lit(slot, first, false, look,
+        math.AABB.from_center_extents(at, math.Vec3 { x: radius, y: half, z: radius }))
+}
+
+private fn shell_normal(axis: math.Vec3, wide: math.Vec3, deep: math.Vec3, tilt: f32, wedge: f32) -> math.Vec3 {
+    girth := math.sin(tilt)
+    return axis.scaled(math.cos(tilt)).add(wide.scaled(girth * math.cos(wedge))).add(deep.scaled(girth * math.sin(wedge)))
+}
+
+fn capsule_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, from: math.Vec3, to: math.Vec3, radius: f32, look: Look) {
+    slot := &(*kit).slots[turn]
+    need := (BAND_VERTS as u64) * LIT_BYTES
+    if !room_for5(slot, need, 1) {
+        grow_lit(gfx, kit, turn, need, 1)
+        slot = &(*kit).slots[turn]
+    }
+    spine := to.sub(from)
+    reach := spine.length()
+    if reach < 0.0001 {
+        sphere_lit(gfx, kit, turn, from, radius, look)
+        return
+    }
+    first := (slot.cursor / LIT_BYTES) as u32
+    middle := math.vec3((from.x + to.x) * 0.5, (from.y + to.y) * 0.5, (from.z + to.z) * 0.5)
+    parts := spin_frame(from, to)
+    axis := parts.0
+    wide := parts.1
+    deep := parts.2
+    half := reach * 0.5
+    for band in 0..OVER {
+        near := (band as f32 / OVER as f32) * math.PI
+        far := ((band + 1) as f32 / OVER as f32) * math.PI
+        for wedge in 0..AROUND {
+            left := (wedge as f32 / AROUND as f32) * math.TAU
+            right := ((wedge + 1) as f32 / AROUND as f32) * math.TAU
+            a := shell(middle, axis, wide, deep, half, radius, near, left)
+            an := shell_normal(axis, wide, deep, near, left)
+            b := shell(middle, axis, wide, deep, half, radius, near, right)
+            bn := shell_normal(axis, wide, deep, near, right)
+            c := shell(middle, axis, wide, deep, half, radius, far, right)
+            cn := shell_normal(axis, wide, deep, far, right)
+            d := shell(middle, axis, wide, deep, half, radius, far, left)
+            dn := shell_normal(axis, wide, deep, far, left)
+            emit5(slot, a.x, a.y, a.z, an.x, an.y, an.z, left / math.TAU, near / math.PI)
+            emit5(slot, b.x, b.y, b.z, bn.x, bn.y, bn.z, right / math.TAU, near / math.PI)
+            emit5(slot, c.x, c.y, c.z, cn.x, cn.y, cn.z, right / math.TAU, far / math.PI)
+            emit5(slot, a.x, a.y, a.z, an.x, an.y, an.z, left / math.TAU, near / math.PI)
+            emit5(slot, c.x, c.y, c.z, cn.x, cn.y, cn.z, right / math.TAU, far / math.PI)
+            emit5(slot, d.x, d.y, d.z, dn.x, dn.y, dn.z, left / math.TAU, far / math.PI)
+        }
+    }
+    box := math.AABB.empty()
+    box.include(from.sub(math.Vec3.splat(radius)))
+    box.include(from.add(math.Vec3.splat(radius)))
+    box.include(to.sub(math.Vec3.splat(radius)))
+    box.include(to.add(math.Vec3.splat(radius)))
+    note_lit(slot, first, false, look, box)
+}
+
+fn cone_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, at: math.Vec3, radius: f32, tall: f32, look: Look) {
+    slot := &(*kit).slots[turn]
+    need := (AROUND as u64 * 4) * LIT_BYTES
+    if !room_for5(slot, need, 1) {
+        grow_lit(gfx, kit, turn, need, 1)
+        slot = &(*kit).slots[turn]
+    }
+    first := (slot.cursor / LIT_BYTES) as u32
+    half := tall * 0.5
+    slope := math.sqrt(tall * tall + radius * radius)
+    for wedge in 0..AROUND {
+        left := (wedge as f32 / AROUND as f32) * math.TAU
+        right := ((wedge + 1) as f32 / AROUND as f32) * math.TAU
+        lx := math.cos(left)
+        lz := math.sin(left)
+        rx := math.cos(right)
+        rz := math.sin(right)
+        nlx := tall * lx / slope
+        nlz := tall * lz / slope
+        nrx := tall * rx / slope
+        nrz := tall * rz / slope
+        rise := radius / slope
+        emit5(slot, at.x, at.y + half, at.z, nlx, rise, nlz, left / math.TAU, 1.0)
+        emit5(slot, at.x + radius * lx, at.y - half, at.z + radius * lz, nlx, rise, nlz, left / math.TAU, 0.0)
+        emit5(slot, at.x + radius * rx, at.y - half, at.z + radius * rz, nrx, rise, nrz, right / math.TAU, 0.0)
+        emit5(slot, at.x, at.y - half, at.z, 0.0, -1.0, 0.0, 0.5, 0.0)
+        emit5(slot, at.x + radius * lx, at.y - half, at.z + radius * lz, 0.0, -1.0, 0.0, 0.5 + lx * 0.5, 0.5 + lz * 0.5)
+        emit5(slot, at.x + radius * rx, at.y - half, at.z + radius * rz, 0.0, -1.0, 0.0, 0.5 + rx * 0.5, 0.5 + rz * 0.5)
+    }
+    note_lit(slot, first, false, look,
+        math.AABB.from_center_extents(at, math.Vec3 { x: radius, y: half, z: radius }))
+}
+
+private fn donut_normal(ring: f32, wedge: f32) -> math.Vec3 {
+    girth := math.cos(ring)
+    return math.vec3(girth * math.cos(wedge), math.sin(ring), girth * math.sin(wedge))
+}
+
+fn torus_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, at: math.Vec3, major: f32, minor: f32, look: Look) {
+    slot := &(*kit).slots[turn]
+    need := BAND_VERTS * LIT_BYTES
+    if !room_for5(slot, need, 1) {
+        grow_lit(gfx, kit, turn, need, 1)
+        slot = &(*kit).slots[turn]
+    }
+    first := (slot.cursor / LIT_BYTES) as u32
+    for band in 0..OVER {
+        near := (band as f32 / OVER as f32) * math.TAU
+        far := ((band + 1) as f32 / OVER as f32) * math.TAU
+        for wedge in 0..AROUND {
+            left := (wedge as f32 / AROUND as f32) * math.TAU
+            right := ((wedge + 1) as f32 / AROUND as f32) * math.TAU
+            a := donut(at, major, minor, near, left)
+            an := donut_normal(near, left)
+            b := donut(at, major, minor, near, right)
+            bn := donut_normal(near, right)
+            c := donut(at, major, minor, far, right)
+            cn := donut_normal(far, right)
+            d := donut(at, major, minor, far, left)
+            dn := donut_normal(far, left)
+            emit5(slot, a.x, a.y, a.z, an.x, an.y, an.z, near / math.TAU, left / math.TAU)
+            emit5(slot, b.x, b.y, b.z, bn.x, bn.y, bn.z, far / math.TAU, left / math.TAU)
+            emit5(slot, c.x, c.y, c.z, cn.x, cn.y, cn.z, far / math.TAU, right / math.TAU)
+            emit5(slot, a.x, a.y, a.z, an.x, an.y, an.z, near / math.TAU, left / math.TAU)
+            emit5(slot, c.x, c.y, c.z, cn.x, cn.y, cn.z, far / math.TAU, right / math.TAU)
+            emit5(slot, d.x, d.y, d.z, dn.x, dn.y, dn.z, near / math.TAU, right / math.TAU)
+        }
+    }
+    note_lit(slot, first, false, look,
+        math.AABB.from_center_extents(at, math.Vec3 { x: major + minor, y: minor, z: major + minor }))
 }
 
 fn upload_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr) {

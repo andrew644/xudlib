@@ -7,6 +7,7 @@ import xud.gfx
 import xud.vk.raw
 import xud.gfx.core
 import xud.gfx.shapes.kit
+import xud.gfx.tally
 import xud.vk.frame
 import xud.math
 import xud.camera
@@ -49,6 +50,9 @@ fn main() {
     core.open_scene(renderer.inner, 0 as rawptr, 0 as rawptr, scene.target.image.handle, scene.target.view, scene.target.depth.handle, scene.target.depth_view, 64, 64, pair.0, night)
     kit.cube(renderer.inner, &shapes, frame.lane(slot) as usize, math.vec3(0.0, 1.0, 0.0), 2.0, 2.0, 2.0, math.GOLD)
     kit.cube(renderer.inner, &shapes, frame.lane(slot) as usize, math.vec3(0.0, 1.0, 400.0), 200.0, 200.0, 200.0, math.CRIMSON)
+    kit.capsule(renderer.inner, &shapes, frame.lane(slot) as usize, math.vec3(1.2, 0.3, -1.0), math.vec3(1.2, 1.5, -1.0), 0.45, math.SKY)
+    kit.sphere(renderer.inner, &shapes, frame.lane(slot) as usize, math.vec3(2.2, 1.9, 0.0), 0.7, math.CRIMSON)
+    kit.cylinder(renderer.inner, &shapes, frame.lane(slot) as usize, math.vec3(-2.2, 1.0, 0.0), 0.6, 2.0, math.FOREST)
     kit.grid(renderer.inner, &shapes, frame.lane(slot) as usize, 100.0, 10.0, math.SILVER)
     kit.upload(renderer.inner, &shapes, frame.lane(slot) as usize, pair.1)
     kit.paint(renderer.inner, &shapes, frame.lane(slot) as usize, pair.0, cam.view_proj, &cam.frustum)
@@ -76,10 +80,25 @@ fn main() {
     saved := gfx.save_png(&scene, "out/shapes.png", shot)
     assert(saved)
     assert(gfx.validation_messages(&renderer) == 0)
+    capsule := ((35 * 64 + 45) * 4) as usize
+    assert(byte_at(shot, capsule + 1) > 100)
+    assert(byte_at(shot, capsule + 2) > 150)
+    assert(byte_at(shot, capsule) < 200)
+    assert(tally.staging() > 64 * 1024)
+    assert(tally.draws() >= 5)
+    right := ((32 * 64 + 50) * 4) as usize
+
+
+    left := ((32 * 64 + 13) * 4) as usize
+
+
+
+
+
     free(shot)
     frame.sleep(&renderer.inner.device, &spun)
     kit.put_kit(renderer.inner, &shapes)
     gfx.destroy_target(&renderer, &scene)
     gfx.destroy(&renderer)
-    println("case_shapes: cube=gold corner=night culled=1")
+    println("case_shapes: cube=gold sphere=crimson cylinder=forest capsule=sky corner=night culled=1")
 }

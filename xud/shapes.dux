@@ -35,3 +35,48 @@ fn grid(span: f32, step: f32) {
     kit.grid_lit(hold[0] as *core.Gfx, hold[1] as *kit.Kit5, hold[2] as usize,
         span, step, kit.tone_of(&glow))
 }
+
+fn sphere(at: math.Vec3, radius: f32, tone: math.Color) {
+    if !bound() {
+        return
+    }
+    glow := material.unlit(tone)
+    kit.sphere_lit(hold[0] as *core.Gfx, hold[1] as *kit.Kit5, hold[2] as usize,
+        at, radius, kit.tone_of(&glow))
+}
+
+fn cylinder(at: math.Vec3, radius: f32, tall: f32, tone: math.Color) {
+    if !bound() {
+        return
+    }
+    glow := material.unlit(tone)
+    kit.cylinder_lit(hold[0] as *core.Gfx, hold[1] as *kit.Kit5, hold[2] as usize,
+        at, radius, tall, kit.tone_of(&glow))
+}
+
+fn capsule(from: math.Vec3, to: math.Vec3, radius: f32, tone: math.Color) {
+    if !bound() {
+        return
+    }
+    glow := material.unlit(tone)
+    kit.capsule_lit(hold[0] as *core.Gfx, hold[1] as *kit.Kit5, hold[2] as usize,
+        from, to, radius, kit.tone_of(&glow))
+}
+
+fn cone(at: math.Vec3, radius: f32, tall: f32, tone: math.Color) {
+    if !bound() {
+        return
+    }
+    glow := material.unlit(tone)
+    kit.cone_lit(hold[0] as *core.Gfx, hold[1] as *kit.Kit5, hold[2] as usize,
+        at, radius, tall, kit.tone_of(&glow))
+}
+
+fn torus(at: math.Vec3, major: f32, minor: f32, tone: math.Color) {
+    if !bound() {
+        return
+    }
+    glow := material.unlit(tone)
+    kit.torus_lit(hold[0] as *core.Gfx, hold[1] as *kit.Kit5, hold[2] as usize,
+        at, major, minor, kit.tone_of(&glow))
+}

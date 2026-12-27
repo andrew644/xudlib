@@ -42,6 +42,62 @@ grid rather than eating the arena. Like `cube`, it is a per-frame call, and it i
 its own bounding box — centred at the origin, it appears whenever the ground plane is anywhere
 in front of the camera.
 
+## The solid shelf
+
+The five solids join `cube` as per-frame, per-record calls: each bakes its vertices into
+the frame's arena, carries the tone as a bare record, and is culled by its own AABB. They
+meet the same budget — a `sphere` and a `cube` are one record each.
+
+### `sphere`
+
+```dux
+fn sphere(at: math.Vec3, radius: f32, tone: math.Color)
+```
+
+A UV sphere centred at `at`: 24 slices around, 16 stacks over, smooth-shaded by its own
+radial normals. Its record's AABB is the exact bounding box, so a sphere half out of view
+culls like any other shape.
+
+### `cylinder`
+
+```dux
+fn cylinder(at: math.Vec3, radius: f32, tall: f32, tone: math.Color)
+```
+
+An upright capsule's straight brother, centred at `at` with caps at `±tall/2`: 24 side
+quads plus a cap fan top and bottom, radial sides and flat caps. Columns, barrels and
+pillars all answer to this one call.
+
+### `cone`
+
+```dux
+fn cone(at: math.Vec3, radius: f32, tall: f32, tone: math.Color)
+```
+
+The upright cone: base ring at `at.y - tall/2`, apex above the centre, one smooth side
+normal that slopes with the true half-angle, and a capped bottom. Trees' classics included.
+
+### `capsule`
+
+```dux
+fn capsule(from: math.Vec3, to: math.Vec3, radius: f32, tone: math.Color)
+```
+
+The swept sphere from `from` to `to`: hemisphere caps and a straight band between, aimed
+along any axis (the frame rolls its own orthonormal basis, picking the steadiest reference
+axis). A `from` on top of `to` degrades honestly to a sphere; the AABB wraps both caps.
+This is the shape `math.sweep_sphere` casts and `xud/audio`'s listener inhabits.
+
+### `torus`
+
+```dux
+fn torus(at: math.Vec3, major: f32, minor: f32, tone: math.Color)
+```
+
+The donut lying flat on XZ at `at`: a `minor` tube swept `major` around the Y axis, 24
+wedges around the ring and 16 around the tube, the normals pointing out of the tube like
+any honest doughnut. Rings, portals and life-buoys share the call.
+
 ## The engine seam
 
 ### `bind`
@@ -61,5 +117,5 @@ so a stray `cube` outside a loop cannot corrupt a frame.
 `shapes.line`, `shapes.tri`, and `shapes.text` (the §11 overlay's tenant) arrive as their
 first callers do; the arena and the cull they would share are already built. The colours
 arrive at the HDR frame as bare — glowing — records, so the tone map has the last word on
-them; lit materials and per-shape transforms are door-2 territory: `xud/gfx` publishes the
-same kit's pieces for anyone who wants them directly.
+them; posed transforms and per-shape materials are door-2 territory: `xud/gfx` publishes
+the same kit's pieces for anyone who wants them directly.
