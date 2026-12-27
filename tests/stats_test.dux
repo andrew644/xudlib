@@ -1,0 +1,47 @@
+package stats_test
+
+import xud.stats
+import xud.gfx.tally
+
+#[test]
+fn stats_answer_without_an_overlay() {
+    frames_before := stats.frames()
+    draws_before := stats.draws()
+    batches_before := stats.batches()
+    pipelines_before := stats.pipelines()
+    tally.began_frame()
+    tally.drew()
+    tally.drew()
+    tally.batch()
+    tally.baked()
+    assert(stats.frames() == frames_before + 1)
+    assert(stats.draws() == draws_before + 2)
+    assert(stats.batches() == batches_before + 1)
+    assert(stats.pipelines() == pipelines_before + 1)
+    assert(stats.pipelines_new() == 1)
+    tally.staged(512)
+    assert(stats.staging() == 512)
+}
+
+#[test]
+fn adapter_and_api_survive_the_tally() {
+    name := makes(u8, 5)
+    name[0] = 86
+    name[1] = 69
+    name[2] = 78
+    name[3] = 83
+    name[4] = 0
+    tally.named(name, 4210731)
+    free(name)
+    room := stats.adapter()
+    assert(room.len() == 4)
+    assert(room[0] == 86)
+    assert(room[3] == 83)
+    assert(stats.api() == 4210731)
+    free(room)
+}
+
+#[test]
+fn validation_starts_quiet() {
+    assert(stats.validation() == 0)
+}

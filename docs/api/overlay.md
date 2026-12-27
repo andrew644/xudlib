@@ -6,8 +6,10 @@ plain face through the atlas, the same pipeline every other word in the frame us
 `xud/shapes`, it is a per-frame draw list: no font handles, no layout objects, no free.
 Coordinates are screen pixels — x from the left, y from the top.
 
-`xud/game` draws two lines itself, `NN FPS` and the window extent at the top-left corner, so
-every game has a clock and a resolution before it asks for one.
+`xud/game` hangs its own stat line at the top-left corner — fps, extent, and the `xud/stats`
+fields (draws and batches, pipelines total and new, staging bytes, validation messages, the
+adapter and its API version) — so every game has a clock, a resolution and the engine's own
+numbers before it asks for one.
 
 ```dux
 g.begin_frame()

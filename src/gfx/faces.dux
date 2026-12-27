@@ -1,4 +1,5 @@
 package xud.gfx.faces
+import xud.gfx.tally
 
 import xud.vk.raw
 import xud.vk.error
@@ -202,6 +203,7 @@ fn upload(made: *Faces, worker: rawptr) {
             raw.vk.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, raw.vk.VK_ACCESS_2_SHADER_READ_BIT,
             raw.vk.VK_PIPELINE_STAGE_2_TRANSFER_BIT, raw.vk.VK_ACCESS_2_TRANSFER_WRITE_BIT)
         span := (*made).used_row * SIDE
+        tally.staged(span as u64 + ((*made).written * 4) as u64)
         byte_at(lane.stage_mapped, 0, (*made).bytes)
         region := raw.vk.VkBufferImageCopy {
             bufferOffset: 0, bufferRowLength: SIDE as u32, bufferImageHeight: SIDE as u32,
@@ -448,6 +450,7 @@ fn paint(made: *Faces, worker: rawptr) {
     offsets: [c_ulong, 1] = [0]
     handles: [rawptr, 1] = [(*lane).mesh.handle]
     fns.cmd_bind_vertex_buffers(worker, 0, 1, &handles[0] as rawptr, Some(&offsets[0] as rawptr))
+    tally.batch()
     fns.cmd_bind_pipeline(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS, (*made).rite.pipeline)
     fns.cmd_bind_descriptor_sets(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS,
         (*made).rite.layout, 0, 1, Some(&(*made).set as rawptr), 0, None)
@@ -461,6 +464,7 @@ fn paint(made: *Faces, worker: rawptr) {
     push[13] = 1.0
     push[15] = 1.0
     fns.cmd_push_constants(worker, (*made).rite.layout, raw.vk.VK_SHADER_STAGE_ALL, 0, 64, &push[0] as rawptr)
+    tally.drew()
     fns.cmd_draw(worker, ((*made).written / 8) as u32, 1, 0, 0)
     free(push)
 }

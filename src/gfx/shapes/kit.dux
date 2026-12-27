@@ -1,4 +1,5 @@
 package xud.gfx.shapes.kit
+import xud.gfx.tally
 
 import xud.vk.raw
 import xud.vk.error
@@ -205,6 +206,7 @@ fn upload(gfx: *core.Gfx, kit: *Kit, turn: usize, worker: rawptr) {
     if slot.cursor == 0 {
         return
     }
+    tally.staged(slot.cursor as u64)
     copy := raw.vk.VkBufferCopy { srcOffset: 0, dstOffset: 0, size: slot.cursor as c_ulong }
     fns.cmd_copy_buffer(worker, slot.staging.handle, slot.vertex.handle, 1, &copy as rawptr)
     to_vertex := raw.vk.VkMemoryBarrier2 {
@@ -258,10 +260,12 @@ fn paint(gfx: *core.Gfx, kit: *Kit, turn: usize, worker: rawptr, view_proj: math
             if record.lines {
                 ceremony = &(*kit).line
             }
+            tally.batch()
             fns.cmd_bind_pipeline(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS, ceremony.pipeline)
             bound_lines = record.lines
             bound_once = true
         }
+        tally.drew()
         fns.cmd_draw(worker, record.count, 1, record.first, 0)
     }
     free(push)
@@ -576,6 +580,7 @@ fn upload_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr) {
         return
     }
     if slot.cursor > 0 {
+        tally.staged(slot.cursor as u64)
         copy := raw.vk.VkBufferCopy { srcOffset: 0, dstOffset: 0, size: slot.cursor as c_ulong }
         fns.cmd_copy_buffer(worker, slot.staging.handle, slot.vertex.handle, 1, &copy as rawptr)
         to_vertex := raw.vk.VkMemoryBarrier2 {
@@ -659,11 +664,13 @@ fn paint_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, view_proj:
             push[31] = 1.0
         }
         if bound != rite.pipeline {
+            tally.batch()
             fns.cmd_bind_pipeline(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS, rite.pipeline)
             scene.bind_scene(gfx, (*kit).rig, worker, rite.layout)
             bound = rite.pipeline
         }
         fns.cmd_push_constants(worker, rite.layout, raw.vk.VK_SHADER_STAGE_ALL, 0, LIT_PUSH, &push[0] as rawptr)
+        tally.drew()
         fns.cmd_draw(worker, record.count, 1, record.first, 0)
     }
     free(push)
@@ -693,10 +700,12 @@ fn cast_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, light_view_
             rite = &(*kit).shaded
         }
         if bound != rite.pipeline {
+            tally.batch()
             fns.cmd_bind_pipeline(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS, rite.pipeline)
             bound = rite.pipeline
         }
         fns.cmd_push_constants(worker, rite.layout, raw.vk.VK_SHADER_STAGE_ALL, 0, 64, &push[0] as rawptr)
+        tally.drew()
         fns.cmd_draw(worker, record.count, 1, record.first, 0)
     }
     free(push)

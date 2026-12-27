@@ -1,0 +1,40 @@
+package xud.stats
+
+import xud.gfx.tally
+import xud.vk.instance
+
+fn draws() -> u64 {
+    return tally.draws()
+}
+
+fn batches() -> u64 {
+    return tally.batches()
+}
+
+fn pipelines() -> u64 {
+    return tally.pipelines()
+}
+
+fn pipelines_new() -> u64 {
+    return tally.new_pipelines()
+}
+
+fn staging() -> u64 {
+    return tally.staging()
+}
+
+fn frames() -> u64 {
+    return tally.frames()
+}
+
+fn validation() -> u64 {
+    return instance.validation_count() as u64
+}
+
+fn adapter() -> []u8 {
+    return tally.adapter()
+}
+
+fn api() -> u32 {
+    return tally.api()
+}

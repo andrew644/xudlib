@@ -1,0 +1,91 @@
+package xud.gfx.tally
+
+private const NAME_ROOM: usize = 256
+
+private global counts: [u64, 6] = [0 # 6]
+private global name_room: [u8, NAME_ROOM] = [0 # NAME_ROOM]
+private global name_len: usize = 0
+private global made_api: u32 = 0
+
+private const DRAWS: usize = 0
+private const BATCHES: usize = 1
+private const PIPELINES: usize = 2
+private const NEW_PIPELINES: usize = 3
+private const STAGING: usize = 4
+private const FRAMES: usize = 5
+
+fn drew() {
+    counts[DRAWS] = counts[DRAWS] + 1
+}
+
+fn batch() {
+    counts[BATCHES] = counts[BATCHES] + 1
+}
+
+fn baked() {
+    counts[PIPELINES] = counts[PIPELINES] + 1
+    counts[NEW_PIPELINES] = counts[NEW_PIPELINES] + 1
+}
+
+fn staged(bytes: u64) {
+    counts[STAGING] = counts[STAGING] + bytes
+}
+
+fn began_frame() {
+    counts[NEW_PIPELINES] = 0
+    counts[STAGING] = 0
+    counts[FRAMES] = counts[FRAMES] + 1
+}
+
+fn named(name: []u8, version: u32) {
+    span := name.len()
+    if span > 0 {
+        if name[span - 1] == 0 {
+            span = span - 1
+        }
+    }
+    if span > NAME_ROOM {
+        span = NAME_ROOM
+    }
+    for at in 0..span {
+        name_room[at] = name[at]
+    }
+    name_len = span
+    made_api = version
+}
+
+fn adapter() -> []u8 {
+    room := makes(u8, name_len)
+    for at in 0..name_len {
+        room[at] = name_room[at]
+    }
+    return room
+}
+
+fn api() -> u32 {
+    return made_api
+}
+
+fn draws() -> u64 {
+    return counts[DRAWS]
+}
+
+fn batches() -> u64 {
+    return counts[BATCHES]
+}
+
+fn pipelines() -> u64 {
+    return counts[PIPELINES]
+}
+
+fn new_pipelines() -> u64 {
+    return counts[NEW_PIPELINES]
+}
+
+fn staging() -> u64 {
+    return counts[STAGING]
+}
+
+fn frames() -> u64 {
+    return counts[FRAMES]
+}

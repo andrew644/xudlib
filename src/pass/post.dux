@@ -1,4 +1,5 @@
 package xud.pass.post
+import xud.gfx.tally
 
 // `src/pass/post`. The back half of the fixed frame (§8.12 passes 2, 3
 // and the door out): the bloom chain's two mip ladders and their passes,
@@ -186,9 +187,11 @@ private fn shut_pass(gfx: *core.Gfx, worker: rawptr, image: rawptr) {
 
 private fn draw_face(gfx: *core.Gfx, worker: rawptr, rite: *pipeline.Rite, set: rawptr) {
     fns := &gfx.device.fns
+    tally.batch()
     fns.cmd_bind_pipeline(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS, (*rite).pipeline)
     fns.cmd_bind_descriptor_sets(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS,
         (*rite).layout, 0, 1, Some(&set as rawptr), 0, None)
+    tally.drew()
     fns.cmd_draw(worker, 3, 1, 0, 0)
 }
 
@@ -364,10 +367,12 @@ fn run(gfx: *core.Gfx, rig: *scene.Scene, post: *Post, worker: rawptr,
         raw.vk.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
         raw.vk.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT)
     open_pass(gfx, worker, target_view, (*post).width, (*post).height)
+    tally.batch()
     fns.cmd_bind_pipeline(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS, (*tone).pipeline)
     fns.cmd_bind_descriptor_sets(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS,
         (*tone).layout, 0, 1, Some(&(*rig).set_tone as rawptr), 0, None)
     fns.cmd_push_constants(worker, (*tone).layout, raw.vk.VK_SHADER_STAGE_ALL, 0, 16, &grade[0] as rawptr)
+    tally.drew()
     fns.cmd_draw(worker, 3, 1, 0, 0)
     fns.cmd_end_rendering(worker)
 

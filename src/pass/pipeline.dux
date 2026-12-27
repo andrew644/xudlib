@@ -1,4 +1,5 @@
 package xud.pass.pipeline
+import xud.gfx.tally
 
 // `src/pass/pipeline`. Every pipeline the frame graph wants is declared as
 // a Recipe and baked once; the builder keeps what it made and answers a
@@ -466,6 +467,7 @@ private fn birth(mind: *Builder, wish: *Recipe, key: u64) -> Result<Rite, error.
     pin2 := &every
     error.check(fns.create_graphics_pipelines(gfx.device.handle,
         (*mind).cache, 1, Some(pin2), None, &pipeline), "vkCreateGraphicsPipelines")?
+    tally.baked()
     fns.destroy_shader_module(gfx.device.handle, vs, None)
     if lit {
         fns.destroy_shader_module(gfx.device.handle, fs, None)
@@ -536,6 +538,7 @@ fn bake_compute(mind: *Builder, name: string, sets: []rawptr) -> Result<Rite, er
     pin2 := &every
     error.check(fns.create_compute_pipelines(gfx.device.handle,
         (*mind).cache, 1, Some(pin2), None, &pipeline), "vkCreateComputePipelines")?
+    tally.baked()
     fns.destroy_shader_module(gfx.device.handle, code, None)
     free(desks)
     made := Rite { layout: layout, pipeline: pipeline }

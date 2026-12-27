@@ -1,9 +1,5 @@
 # TODO
 
-- `xud/stats` (§11, §13.5): the overlay shows fps and extent only. The full field set —
-  draw calls, batches, pipelines total and born-this-frame, validation messages, staging
-  bytes, adapter name and API version — owes a `stats` module whose fields are functions
-  callable without the overlay, and the overlay lines grow to match.
 - `xud/text` kerning (§11): advances come from hmtx alone; `stbtt_GetCodepointKernAdvance`
   is never called, so pairs like AV sit wide in real fonts.
 - `xud/text` atlas flush is whole-atlas: every face arrival re-writes 4 MB of staging bytes

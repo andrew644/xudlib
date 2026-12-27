@@ -108,8 +108,10 @@ A stale-swapchain `OUT_OF_DATE`/`SUBOPTIMAL` here skips the frame quietly; the n
 
 ## The overlay line
 
-Since M8 the loop hangs its own stat line: two lines of the plain face at the top-left —
-`NN FPS` and the window extent — batched by `xud/text`, uploaded on the spare, and painted
+Since M8 the loop hangs its own stat line: lines of the plain face at the top-left — `NN FPS`,
+the window extent, and the `xud/stats` fields (draws, batches and frames; pipelines total and
+born this frame; staging bytes; validation messages; the adapter and its API version) — batched
+by `xud/text`, uploaded on the spare, and painted
 after the shapes. A game draws its own words between `begin_frame` and `end_frame` with
 `overlay.text` or `xud/text` directly.
 

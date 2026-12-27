@@ -9,6 +9,7 @@ import xud.vk.error
 import xud.vk.instance
 import xud.vk.raw
 import xud.shapes
+import xud.stats
 import xud.text
 import xud.audio
 import xud.args
@@ -215,13 +216,31 @@ impl Game {
     plain := text.plain()
     line := $"{(*self).fps} FPS"
     size := $"{(*self).window.width} x {(*self).window.height}"
+    drawn := $"{stats.draws()} draws {stats.batches()} batches {stats.frames()} frames"
+    rites := $"{stats.pipelines()} pipelines {stats.pipelines_new()} new"
+    bytes := $"{stats.staging()} staging bytes"
+    said := $"{stats.validation()} validation"
+    name := stats.adapter()
+    label := name as string
+    api := $"{label} {stats.api() >> 22}.{(stats.api() >> 12) & 0x3FF}"
     text.draw(plain, 8.0, 8.0, line, math.SILVER)
     text.draw(plain, 8.0, 28.0, size, math.SILVER)
+    text.draw(plain, 8.0, 48.0, drawn, math.SILVER)
+    text.draw(plain, 8.0, 68.0, rites, math.SILVER)
+    text.draw(plain, 8.0, 88.0, bytes, math.SILVER)
+    text.draw(plain, 8.0, 108.0, said, math.SILVER)
+    text.draw(plain, 8.0, 128.0, api, math.SILVER)
     text.upload((*self).the_pass.spare())
     text.paint(home.buffer)
     (*self).the_pass.end()
     free(line)
     free(size)
+    free(drawn)
+    free(rites)
+    free(bytes)
+    free(said)
+    free(api)
+    free(name)
     trace := shot_path()
     taking := (*self).limit != 0 && (*self).counted + 1 == (*self).limit && trace.len() > 0
     room := make(door2.Shot)

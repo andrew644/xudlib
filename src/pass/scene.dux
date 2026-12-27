@@ -9,6 +9,7 @@ package xud.pass.scene
 
 import xud.gfx.core
 import xud.gfx.maps
+import xud.gfx.tally
 import xud.math
 import xud.vk.device
 import xud.vk.raw
@@ -571,9 +572,11 @@ fn end_main(gfx: *core.Gfx, scene: *Scene, worker: rawptr) {
 
 fn cull(gfx: *core.Gfx, scene: *Scene, worker: rawptr, pipeline: rawptr, layout: rawptr) {
     fns := &gfx.device.fns
+    tally.batch()
     fns.cmd_bind_pipeline(worker, raw.vk.VK_PIPELINE_BIND_POINT_COMPUTE, pipeline)
     fns.cmd_bind_descriptor_sets(worker, raw.vk.VK_PIPELINE_BIND_POINT_COMPUTE,
         layout, 0, 1, Some(&(*scene).set_cull as rawptr), 0, None)
+    tally.drew()
     fns.cmd_dispatch(worker, (TILE_X / 8) as u32, (TILE_Y / 8 + 1) as u32, SLICES as u32)
     wrote := raw.vk.VkMemoryBarrier2 {
         sType: raw.vk.VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,

@@ -2,6 +2,7 @@ package case_wheel
 
 import xud.gfx
 import xud.gfx.core
+import xud.stats
 import xud.vk.frame
 
 fn byte_at(pixels: []u8, index: usize) -> i64 {
@@ -59,8 +60,18 @@ fn main() {
     assert(byte_at(shot, 0) < 80)
     assert(byte_at(shot, 2) > 200)
     free(shot)
+    assert(stats.frames() == 7)
+    assert(stats.draws() == 7)
+    assert(stats.batches() == 7)
+    assert(stats.pipelines() >= 1)
+    assert(stats.pipelines_new() == 0)
+    assert(stats.staging() == 0)
+    assert(stats.api() != 0)
+    plate := stats.adapter()
+    assert(plate.len() > 0)
     gfx.destroy_target(&renderer, &scene)
     assert(gfx.validation_messages(&renderer) == 0)
     gfx.destroy(&renderer)
-    println("case_wheel: rounds=7 saved=1")
+    println($"case_wheel: rounds=7 saved=1 draws={stats.draws()} batches={stats.batches()} adapter={plate as string}")
+    free(plate)
 }

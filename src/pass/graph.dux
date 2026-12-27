@@ -1,4 +1,5 @@
 package xud.pass.graph
+import xud.gfx.tally
 
 // `src/pass.graph` — §8.12's escape hatch, door 2's own. A Target is an
 // offscreen image a game renders into and samples afterwards; a UserPass
@@ -203,6 +204,7 @@ fn begin(gfx: *core.Gfx, worker: rawptr, pass: *UserPass) {
     }
     fns.cmd_set_viewport(worker, 0, 1, Some(&viewport as rawptr))
     fns.cmd_set_scissor(worker, 0, 1, Some(&scissor as rawptr))
+    tally.batch()
     fns.cmd_bind_pipeline(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS, (*pass).pipeline)
     if (*pass).set != 0 as rawptr {
         fns.cmd_bind_descriptor_sets(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS,
@@ -218,6 +220,7 @@ fn begin(gfx: *core.Gfx, worker: rawptr, pass: *UserPass) {
 }
 
 fn end(gfx: *core.Gfx, worker: rawptr, pass: *UserPass) {
+    tally.drew()
     gfx.device.fns.cmd_draw(worker, (*pass).drawn, 1, 0, 0)
     gfx.device.fns.cmd_end_rendering(worker)
     if (*pass).sampled {
