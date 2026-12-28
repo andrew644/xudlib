@@ -4,8 +4,10 @@
 
 ## 14. Budgets (so "powerful" means something)
 
-Numbers to hold in review, measured where this box can measure (headless, llvmpipe = correctness
-only) and on real hardware later (`ADMIN.md`).
+Numbers to hold in review. §3 found only `llvmpipe` on this box; it no longer does — the engine
+selects the laptop's Iris Xe (ANV) and `case_budgets` prints `budget adapter=…` into the gate to
+keep that honest. So these are measured for real, headless, on the integrated GPU, and the lines
+that read `over` are engine work, not a CPU renderer's artefact.
 
 | Budget | v1 target | How it is checked |
 |---|---|---|

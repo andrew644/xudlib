@@ -5,6 +5,7 @@ import xud.shapes
 import xud.camera
 import xud.stats
 import xud.math
+import xud.gfx
 
 private struct TimeSpec {
     tv_sec: i64,
@@ -99,6 +100,8 @@ fn main() {
     verdict("staging_bytes_per_frame", staging as f64, 8388608.0, true)
     verdict("pipelines_warm", stats.pipelines() as f64, 24.0, true)
     verdict("startup_ms", first_ms, 150.0, false)
+    plate := stats.adapter()
+    println($"budget adapter={plate as string}")
     println($"case_budgets: nodes={NODES} frames={STEADY} green")
     g.close()
 }
