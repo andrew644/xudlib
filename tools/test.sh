@@ -108,6 +108,8 @@ grep -qi "validation" out/leak_gate.log && { echo "the leak gate drew complaints
 
 step "the budgets, measured"
 duxc run tests/render/case_budgets.dux
+duxc build tests/render/case_budgets.dux -o out/case_budgets_release --release
+XUD_RELEASE=1 out/case_budgets_release
 duxc build examples/anchor.dux -o out/anchor_release --release
 size=$(stat -c%s out/anchor_release)
 if [ "$size" -le 1572864 ]; then verdict=ok; else verdict=over; fi

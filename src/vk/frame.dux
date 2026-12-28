@@ -5,8 +5,36 @@ import xud.vk.error
 import xud.vk.device
 import xud.vk.cmd
 
+private struct TimeTag {
+    seconds: i64,
+    nanos: i64,
+}
+
+private extern "C" {
+    fn clock_gettime(clock_id: c_int, tp: *TimeTag) -> c_int
+}
+
+fn clock_ns() -> u64 {
+    mark := TimeTag { seconds: 0, nanos: 0 }
+    clock_gettime(1, &mark)
+    return (mark.seconds as u64) * 1000000000 + (mark.nanos as u64)
+}
+
+private global waited: u64 = 0
+
 const IN_FLIGHT: usize = 3
 const FOREVER: u64 = 18446744073709551615
+
+// How long the engine has sat in vkWaitForFences since the process started:
+// the part of a frame's wall clock that is the GPU's, not the CPU's. §14's
+// door-1 CPU budget subtracts it.
+fn waits_ns() -> u64 {
+    return waited
+}
+
+fn saw_wait(before: u64) {
+    waited = waited + (clock_ns() - before)
+}
 
 fn image_count() -> usize {
     return IN_FLIGHT
@@ -98,14 +126,18 @@ fn turn(wheel: *Wheel) {
 }
 
 fn begin(born: *device.Device, wheel: *Wheel, slot: *Cell) -> Result<(rawptr, rawptr), error.Error> {
+    woke := clock_ns()
     error.check(born.fns.wait_fences(born.handle, 1, Some(&(*slot).fence), raw.vk.VK_TRUE as c_uint, FOREVER), "vkWaitForFences")?
+    saw_wait(woke)
     for other in 0..(*wheel).cells.len() {
         if other == (*wheel).index {
             continue
         }
         peer := &(*wheel).cells[other]
         if (*peer).lane == (*slot).lane {
+            woke = clock_ns()
             error.check(born.fns.wait_fences(born.handle, 1, Some(&(*peer).fence), raw.vk.VK_TRUE as c_uint, FOREVER), "vkWaitForFences")?
+            saw_wait(woke)
         }
     }
     error.check(born.fns.reset_fences(born.handle, 1, Some(&(*slot).fence)), "vkResetFences")?

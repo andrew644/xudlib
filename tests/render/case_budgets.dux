@@ -15,12 +15,13 @@ private struct TimeSpec {
 private extern "C" {
     fn clock_gettime(clock_id: c_int, tp: *TimeSpec) -> c_int
     fn setenv(name: *c_char, value: *c_char, overwrite: c_int) -> c_int
+    fn getenv(name: *c_char) -> *c_char
 }
 
 private fn nanos() -> u64 {
-    stamp := TimeSpec { tv_sec: 0, tv_nsec: 0 }
-    clock_gettime(1, &stamp)
-    return (stamp.tv_sec as u64) * 1000000000 + (stamp.tv_nsec as u64)
+    mark := TimeSpec { tv_sec: 0, tv_nsec: 0 }
+    clock_gettime(1, &mark)
+    return (mark.tv_sec as u64) * 1000000000 + (mark.tv_nsec as u64)
 }
 
 private fn ms(started: u64, ended: u64) -> f64 {
@@ -57,6 +58,8 @@ fn main() {
     cpu_ns: u64 = 0
     warm_draws: u64 = 0
     warm_scene: u64 = 0
+    warm_cpu: u64 = 0
+    warm_wait: u64 = 0
     last_draws: u64 = 0
     real: u64 = 0
     staging: u64 = 0
@@ -79,6 +82,8 @@ fn main() {
         if tick == WARM - 1 {
             warm_draws = stats.draws()
             warm_scene = stats.scene_draws()
+            warm_cpu = g.cpu_ns()
+            warm_wait = g.waits_ns()
         }
         if tick >= WARM {
             if stats.draws() > before {
@@ -95,8 +100,14 @@ fn main() {
     steady_draws := last_draws - warm_draws
     per_frame_draws := (steady_draws as f64) / (let_frames as f64)
 
-    cpu_ms := ms(0, cpu_ns / let_frames)
-    verdict("cpu_ms_per_frame", cpu_ms, 1.5, false)
+    verdict("wall_ms_per_frame", ms(0, cpu_ns / let_frames), 1.5, false)
+    cpu_ms := (g.cpu_ns() - warm_cpu) - (g.waits_ns() - warm_wait)
+    // The CPU line is a release-build figure: duxlang's debug allocator mmaps
+    // every block behind a guard page, which is ~5 µs an allocation and is
+    // what makes the leak gate and the overrun traps possible at all.
+    strict := (getenv(c"XUD_RELEASE") as u64) != 0
+    verdict("cpu_ms_per_frame", ms(0, cpu_ms / let_frames), 1.5, strict)
+    verdict("fence_wait_ms_per_frame", ms(0, (g.waits_ns() - warm_wait) / let_frames), 16.7, false)
     verdict("draw_calls_per_frame", per_frame_draws, 8.0, false)
     verdict("folded_records_per_frame", (stats.folded() as f64) / (let_frames as f64), 0.0, false)
     scene_per_frame := ((stats.scene_draws() - warm_scene) as f64) / (let_frames as f64)
@@ -107,6 +118,7 @@ fn main() {
     verdict("startup_ms", first_ms, 150.0, false)
     plate := stats.adapter()
     println($"budget adapter={plate as string}")
+    free(plate)
     println($"case_budgets: nodes={NODES} frames={STEADY} green")
     g.close()
 }

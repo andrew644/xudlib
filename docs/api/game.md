@@ -118,6 +118,28 @@ by `xud/text` and painted in the frame's own overlay pass, over the toned image 
 shapes. A game draws its own words between `begin_frame` and `end_frame` with
 `overlay.text` or `xud/text` directly.
 
+## Frame timing
+
+### `cpu_ns`
+
+```dux
+fn cpu_ns(self: *Game) -> u64
+```
+
+Nanoseconds the process spent inside `begin_frame` and `end_frame` since the window opened —
+the wall clock of the two calls, so it includes any `vkWaitForFences` the engine sat in. Subtract
+`waits_ns()` for §14's door-1 CPU figure, and read the difference between two snapshots to cover a
+steady run of frames rather than the first few.
+
+### `waits_ns`
+
+```dux
+fn waits_ns(self: *Game) -> u64
+```
+
+The part of the above the engine surrendered to the GPU: nanos spent inside `vkWaitForFences`.
+`frame.waits_ns` is the same tally for code that drives the doors without a `Game`.
+
 ## Picking and projecting
 
 The cursor's side of §10.2 and §10.4, with the window's real extents applied. A game picking

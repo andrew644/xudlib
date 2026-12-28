@@ -564,14 +564,28 @@ struct Kit5 {
     rig: *scene.Scene,
 }
 
-fn tone_of(tone: *material.Material) -> Look {
-    row := makes(f32, 12)
-    (*tone).pack(row)
-    made := Look { words: [0.0 # 12], glow: (*tone).glow, bare: (*tone).bare, map: maps.VOID }
-    for word in 0..12 {
-        made.words[word] = row[word]
+fn write_words(into: []f32, tone: *material.Material) {
+    into[0] = (*tone).base.r
+    into[1] = (*tone).base.g
+    into[2] = (*tone).base.b
+    into[3] = (*tone).base.a
+    into[4] = (*tone).emissive.r
+    into[5] = (*tone).emissive.g
+    into[6] = (*tone).emissive.b
+    into[7] = (*tone).glow
+    into[8] = (*tone).metallic
+    into[9] = (*tone).roughness
+    into[10] = match (*tone).alpha {
+        material.Alpha::Mask => 1.0,
+        material.Alpha::Blend => 2.0,
+        material.Alpha::Opaque => 0.0,
     }
-    free(row)
+    into[11] = (*tone).cutoff
+}
+
+fn tone_of(tone: *material.Material) -> Look {
+    made := Look { words: [0.0 # 12], glow: (*tone).glow, bare: (*tone).bare, map: maps.VOID }
+    write_words(made.words, tone)
     return made
 }
 

@@ -6,6 +6,7 @@ import xud.gfx.display
 import xud.gfx.shapes.kit
 import xud.platform.glfw
 import xud.vk.error
+import xud.vk.frame
 import xud.vk.instance
 import xud.vk.raw
 import xud.pass.pipeline
@@ -52,6 +53,10 @@ struct Game {
     chain: *post.Post,
     ground_field: *ground.Field,
     ground_laid: bool,
+    clocked: bool,
+    since: u64,
+    waited: u64,
+    work: u64,
 }
 
 private fn wants_hidden() -> bool {
@@ -216,6 +221,10 @@ fn start(title: string) -> Game {
         chain: 0 as *post.Post,
         ground_field: 0 as *ground.Field,
         ground_laid: false,
+        clocked: false,
+        since: 0,
+        waited: 0,
+        work: 0,
     }
     forge(&game, win.width, win.height)
     text.forge(engine, door2.screen_format(&board) as u32,
@@ -300,6 +309,12 @@ impl Game {
     }
 
     fn begin_frame(self: *Game) {
+    woke := frame.clock_ns()
+    if !(*self).clocked {
+        (*self).since = woke
+        (*self).waited = frame.waits_ns()
+        (*self).clocked = true
+    }
     glfw.pump()
     if input.tapped(input.ESCAPE) {
         glfw.ask_to_close(&(*self).window)
@@ -409,6 +424,7 @@ impl Game {
     marks[2] = scene.write_bounds(rig, turn as i64, boxes)
     scene.land(engine, rig, worker, turn as i64, marks)
     kit.upload_lit(engine, spun, turn, worker)
+
     for sheet_at in 0..(scene.SHEETS as usize) {
         scene.begin_shadow(engine, rig, worker, sheet_at)
         kit.cast_lit(engine, spun, turn, worker, light_vp)
@@ -442,6 +458,7 @@ impl Game {
     text.draw(plain, 8.0, 88.0, bytes, math.SILVER)
     text.draw(plain, 8.0, 108.0, said, math.SILVER)
     text.draw(plain, 8.0, 128.0, api, math.SILVER)
+    free(name)
     free(line)
     free(size)
     free(drawn)
@@ -500,7 +517,6 @@ impl Game {
             }
         },
     }
-    glfw.settle()
     now := glfw.now()
     (*self).seconds = (now - (*self).previous) as f32
     (*self).previous = now
@@ -512,5 +528,23 @@ impl Game {
         (*self).laps = 0
         (*self).clock = 0.0
     }
+    done := frame.clock_ns()
+    (*self).work = (*self).work + (done - (*self).since)
+    (*self).since = done
+    (*self).waited = frame.waits_ns() - (*self).waited
+    }
+
+    // The frame clock, kept for §14's CPU budget: wall nanoseconds spent
+    // inside `begin_frame`/`end_frame` since the first frame, and the part
+    // of them the engine surrendered to `vkWaitForFences` — the GPU's
+    // bill, not the CPU's. `cpu_ns() - waits_ns()` over the frames drawn is
+    // the door-1 CPU per frame: the game's own work and the engine's
+    // recording, without the stalls that only say how fast the card is.
+    fn cpu_ns(self: *Game) -> u64 {
+        return (*self).work
+    }
+
+    fn waits_ns(self: *Game) -> u64 {
+        return (*self).waited
     }
 }
