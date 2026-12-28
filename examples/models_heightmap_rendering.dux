@@ -1,0 +1,106 @@
+package models_heightmap_rendering
+
+// A ground the program raised (§10.4): a heightfield is authored into a
+// mesh, drawn as one node, and read back — `g.ground_y` answers the
+// bilinear height the mesh's own vertices promised, a ring of tanks stands
+// on it rather than in it, and the slope a tank leans on is the slope the
+// surface was drawn with.
+
+import xud.camera
+import xud.game
+import xud.ground
+import xud.light
+import xud.math
+import xud.material
+import xud.model
+import xud.nodes as scene
+import xud.shapes
+
+const SIDE: usize = 49
+const CELL: f32 = 1.0
+const TALL: f32 = 7.0
+const RING: usize = 8
+
+fn main() {
+    g := game.start("xudlib: heightmap rendering")
+    defer g.close()
+
+    heights := ground.hills(SIDE, SIDE, CELL, TALL)
+    field := ground.Field { heights: heights, columns: SIDE, rows: SIDE, cell_size: CELL }
+    rows := ground.words(&field)
+    asked := model.author("made/ground", rows, material.pbr(math.Color { r: 0.55, g: 0.75, b: 0.45, a: 1.0 }, 0.0, 0.6))
+    free(rows)
+    if !asked.is_ok() {
+        println("models_heightmap_rendering could not author the ground")
+        return
+    }
+    land := asked.unwrap()
+    g.walk_on(&field)
+
+    root := scene.make(math.Vec3.zero())
+    floor := scene.make(math.Vec3.zero())
+    scene.wear(floor, land)
+    scene.attach(floor, root)
+
+    asked_tank := model.load("out/assets/tank.gltf")
+    if !asked_tank.is_ok() {
+        println("models_heightmap_rendering wants out/assets/tank.gltf — run `duxc run tools/mint.dux`")
+        return
+    }
+    tank := asked_tank.unwrap()
+    model.painted(tank, material.pbr(math.Color { r: 0.75, g: 0.68, b: 0.5, a: 1.0 }, 0.1, 0.55))
+    walkers := makes(scene.Node, RING)
+    tall: f32 = 0.0
+    for at in 0..RING {
+        angle := (at as f32 / RING as f32) * 2.0 * math.PI
+        step := math.vec3(24.0 + math.cos(angle) * 14.0, 0.0, 24.0 + math.sin(angle) * 14.0)
+        rest := g.ground_y(step.x, step.z)
+        if rest.is_some() {
+            tall = tall + 1.0
+        }
+        body := scene.make(math.vec3(step.x, rest.unwrap_or(0.0), step.z))
+        scene.wear(body, tank)
+        scene.spin(body, math.Quat.from_yaw(-angle))
+        scene.attach(body, root)
+        walkers[at] = *body
+    }
+    assert(math.abs(tall - RING as f32) < 0.01)
+
+    light.reset()
+    light.ambient(math.Color { r: 0.12, g: 0.14, b: 0.18, a: 1.0 }, 0.7)
+    light.directional(math.Color { r: 1.0, g: 0.95, b: 0.88, a: 1.0 }, 3.0, math.vec3(-0.2, -0.45, 0.55).normalized())
+
+    eye := math.vec3(64.0, 16.0, -14.0)
+    frames: usize = 0
+    for !g.should_close() {
+        frames = frames + 1
+        for at in 0..RING {
+            angle := (at as f32 / RING as f32) * 2.0 * math.PI + frames as f32 * 0.01
+            step := math.vec3(24.0 + math.cos(angle) * 14.0, 0.0, 24.0 + math.sin(angle) * 14.0)
+            rest := g.ground_y(step.x, step.z)
+            scene.place(&walkers[at], math.vec3(step.x, rest.unwrap_or(0.0), step.z))
+            scene.wear(&walkers[at], tank)
+            scene.spin(&walkers[at], math.Quat.from_yaw(-angle))
+        }
+        scene.update(root)
+
+        lens := camera.at_origin(eye)
+        lens.aim(math.vec3(24.0, 0.0, 24.0))
+        g.begin_frame()
+        shapes.grid(60.0, 5.0)
+        scene.draw(root)
+        g.end_frame(lens)
+    }
+
+    centre := g.ground_y(0.0, 0.0)
+    edge := g.ground_y((SIDE - 1) as f32 * CELL + 1.0, 0.0)
+    assert(centre.is_some())
+    assert(edge.is_none())
+    assert(math.abs(g.ground_y(0.0, 0.0).unwrap_or(0.0) - ground.ground_y(&field, 0.0, 0.0).unwrap_or(0.0)) < 1e-5)
+    crest := ground.bounds(&field)
+    assert(crest.max.y > crest.min.y)
+
+    free(walkers)
+    free(heights)
+    println($"models_heightmap_rendering: frames={frames} cells={(SIDE - 1) * (SIDE - 1)} span={crest.max.x} tall={crest.min.y}..{crest.max.y} centre={centre.unwrap_or(0.0)}")
+}

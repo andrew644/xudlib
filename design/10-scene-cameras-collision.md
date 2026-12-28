@@ -89,7 +89,7 @@ difference between "2 000 objects" and "2 000 draws".
 | Ray ↔ AABB, ray ↔ sphere, ray ↔ triangle | `math.ray_hits_aabb(..) -> Option<f32>` | slab test, Möller–Trumbore |
 | Ray ↔ scene | `g.pick_ray(ray, PickFilter) -> Result<Pick, Error>` | AABB broad phase over the visible nodes, then triangle narrow phase on the hit meshes; returns node, triangle index, `t`, UV, world point |
 | Ray ↔ screen point | `g.pick_at(px, py)` | `cam.pick_ray` + the above |
-| Ground snap | `g.ground_y(x, z)` on a heightmap mesh (`models_heightmap_rendering.c`) | bilinear on the cached height row |
+| Ground snap | `g.ground_y(x, z)` after `g.walk_on(field)` (`models_heightmap_rendering.c`) | bilinear on the game's own height grid (`xud/ground`) |
 | Box overlap resolution | `math.resolve_aabb(motion, collider) -> Vec3` | smallest-axis push-out, the axis-aligned version of `models_box_collisions.c` |
 | Swept sphere vs static AABBs | `math.sweep_sphere(origin, velocity, radius, colliders) -> f32` | per-axis clip; enough for a character controller, not a physics engine |
 

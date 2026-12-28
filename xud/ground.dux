@@ -1,0 +1,184 @@
+package xud.ground
+
+// Ground (§10.4): heightfield data, the mesh it authors, and the bilinear
+// lookup that answers a walking game's feet. Heights are a grid of rows,
+// cell_size apiece, the first corner at the origin; a game that keeps its
+// heights keeps its ground — the mesh is authored from them, `ground_y` is
+// read from them, and the same grid can wear a second mesh at another place.
+
+import xud.vk.error
+import xud.material
+import xud.math
+import xud.model
+
+private const WORDS: usize = 14
+
+struct Field {
+    heights: []f32,
+    columns: usize,
+    rows: usize,
+    cell_size: f32,
+}
+
+// A field is a view onto heights the game owns: the grid is asked through a
+// pointer everywhere, so nothing copies a slice header behind the game's
+// back. Keep the heights alive as long as anything reads the ground.
+
+// `tall` rises and falls by three wrapped sines over a plane the size of
+// the field — the shelf's own weather, for a game that wants hills without
+// writing the weather itself. The sheet it answers is the game's to free.
+fn hills(columns: usize, rows: usize, cell_size: f32, tall: f32) -> []f32 {
+    sheet := makes(f32, columns * rows)
+    span_x := (columns - 1) as f32 * cell_size
+    span_z := (rows - 1) as f32 * cell_size
+    for row in 0..rows {
+        for column in 0..columns {
+            fx := column as f32 / (columns - 1) as f32
+            fz := row as f32 / (rows - 1) as f32
+            fold := math.sin(fx * 2.0 * math.PI) * math.cos(fz * 3.0 * math.PI)
+            swell := math.sin((fx + fz) * 5.0) * 0.5
+            crest := math.cos(fx * 7.0 - fz * 4.0) * 0.25
+            sheet[row * columns + column] = tall * (fold * 0.5 + swell + crest) * 0.5
+        }
+    }
+    return sheet
+}
+
+// The ground under one place: bilinear between the four heights standing
+// around it, and nothing outside the field's own ground.
+fn ground_y(land: *Field, x: f32, z: f32) -> Option<f32> {
+    gx := x / (*land).cell_size
+    gz := z / (*land).cell_size
+    if gx < 0.0 || gz < 0.0 {
+        return None
+    }
+    row := gx as usize
+    strip := gz as usize
+    if row + 1 >= (*land).columns || strip + 1 >= (*land).rows {
+        return None
+    }
+    fx := gx - row as f32
+    fz := gz - strip as f32
+    near := (*land).heights[strip * (*land).columns + row]
+    east := (*land).heights[strip * (*land).columns + row + 1]
+    far := (*land).heights[(strip + 1) * (*land).columns + row]
+    corner := (*land).heights[(strip + 1) * (*land).columns + row + 1]
+    low := near + (east - near) * fx
+    high := far + (corner - far) * fx
+    return Some(low + (high - low) * fz)
+}
+
+// The ground's slope answered as a unit normal, the same four heights read
+// between: what a ball rolls along, and what a turret stands upright on.
+fn normal_at(land: *Field, x: f32, z: f32) -> math.Vec3 {
+    step := (*land).cell_size
+    west := plain_y(land, x - step, z)
+    east := plain_y(land, x + step, z)
+    near := plain_y(land, x, z - step)
+    far := plain_y(land, x, z + step)
+    lean := math.vec3((west - east) / (2.0 * step), 1.0, (near - far) / (2.0 * step))
+    return lean.normalized()
+}
+
+// The field filed as a mesh (§10.1): two triangles a cell, every vertex
+// normal averaged from the four cells it stands in, uv running 0 to 1
+// across the whole ground so one tiling covers it.
+fn words(land: *Field) -> []f32 {
+    tris := ((*land).columns - 1) * ((*land).rows - 1) * 2
+    rows := makes(f32, tris * 3 * WORDS)
+    leaf := 0
+    span_x := ((*land).columns - 1) as f32 * (*land).cell_size
+    span_z := ((*land).rows - 1) as f32 * (*land).cell_size
+    for row in 0..((*land).rows - 1) {
+        for column in 0..((*land).columns - 1) {
+            ax := column as f32 * (*land).cell_size
+            az := row as f32 * (*land).cell_size
+            bx := ax + (*land).cell_size
+            bz := az + (*land).cell_size
+            a := math.vec3(ax, plain_y(land, ax, az), az)
+            b := math.vec3(bx, plain_y(land, bx, az), az)
+            c := math.vec3(bx, plain_y(land, bx, bz), bz)
+            d := math.vec3(ax, plain_y(land, ax, bz), bz)
+            ua := (ax / span_x, az / span_z)
+            ub := (bx / span_x, az / span_z)
+            uc := (bx / span_x, bz / span_z)
+            ud := (ax / span_x, bz / span_z)
+            face := a.sub(d).cross(a.sub(b)).normalized()
+            set(rows, leaf, a, face, ua.0, ua.1)
+            set(rows, (leaf + 1) as usize, c, face, uc.0, uc.1)
+            set(rows, (leaf + 2) as usize, d, face, ud.0, ud.1)
+            set(rows, (leaf + 3) as usize, a, face, ua.0, ua.1)
+            set(rows, (leaf + 4) as usize, b, face, ub.0, ub.1)
+            set(rows, (leaf + 5) as usize, c, face, uc.0, uc.1)
+            leaf = leaf + 6
+        }
+    }
+    return rows
+}
+
+// Both: the heights authored and filed, the handle a node can wear. The
+// name is filed like any authored mesh, so asking twice pays once.
+fn mesh(land: *Field, name: string, tone: material.Material) -> Result<model.MeshHandle, error.Error> {
+    rows := words(land)
+    asked := model.author(name, rows, tone)
+    free(rows)
+    return asked
+}
+
+fn bounds(land: *Field) -> math.AABB {
+    low := math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    high := math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    floor: f32 = 0.0
+    roof: f32 = 0.0
+    for at in 0..(*land).heights.len() {
+        if at == 0 || (*land).heights[at] < floor {
+            floor = (*land).heights[at]
+        }
+        if at == 0 || (*land).heights[at] > roof {
+            roof = (*land).heights[at]
+        }
+    }
+    low = math.Vec3 { x: 0.0, y: floor, z: 0.0 }
+    high = math.Vec3 {
+        x: ((*land).columns - 1) as f32 * (*land).cell_size,
+        y: roof,
+        z: ((*land).rows - 1) as f32 * (*land).cell_size,
+    }
+    return math.AABB { min: low, max: high }
+}
+
+// A corner's height where it stands, clamped to the field's own ground: the
+// normal's reading of a place just past an edge, where bilinear has no row.
+fn plain_y(land: *Field, x: f32, z: f32) -> f32 {
+    got := ground_y(land, x, z)
+    if got.is_some() {
+        return got.unwrap()
+    }
+    column := clamp_to(x / (*land).cell_size, (*land).columns - 1)
+    row := clamp_to(z / (*land).cell_size, (*land).rows - 1)
+    return (*land).heights[row * (*land).columns + column]
+}
+
+private fn clamp_to(place: f32, last: usize) -> usize {
+    if place < 0.0 {
+        return 0
+    }
+    if place as usize >= last {
+        return last
+    }
+    return place as usize
+}
+
+private fn set(rows: []f32, at: usize, p: math.Vec3, n: math.Vec3, u: f32, v: f32) {
+    rows[at * WORDS + 0] = p.x
+    rows[at * WORDS + 1] = p.y
+    rows[at * WORDS + 2] = p.z
+    rows[at * WORDS + 3] = n.x
+    rows[at * WORDS + 4] = n.y
+    rows[at * WORDS + 5] = n.z
+    rows[at * WORDS + 6] = u
+    rows[at * WORDS + 7] = v
+    for tail in 8..WORDS {
+        rows[at * WORDS + tail] = 0.0
+    }
+}

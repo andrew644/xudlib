@@ -1,0 +1,125 @@
+package ground_test
+
+import xud.ground
+import xud.math
+
+fn same(a: f32, b: f32) -> bool {
+    return math.approx(a, b, 0.0001)
+}
+
+fn ladder(columns: usize, rows: usize, cell: f32) -> []f32 {
+    sheet := makes(f32, columns * rows)
+    for row in 0..rows {
+        for column in 0..columns {
+            sheet[row * columns + column] = (row as f32) * 2.0 + (column as f32)
+        }
+    }
+    return sheet
+}
+
+#[test]
+fn a_place_between_four_heights_answers_between_them() {
+    sheet := ladder(4, 4, 1.0)
+    field := ground.Field { heights: sheet, columns: 4, rows: 4, cell_size: 1.0 }
+    corner := ground.ground_y(&field, 0.0, 0.0)
+    assert(corner.is_some())
+    assert(same(corner.unwrap(), 0.0))
+    half := ground.ground_y(&field, 0.5, 0.0)
+    assert(same(half.unwrap(), 0.5))
+    across := ground.ground_y(&field, 0.0, 0.5)
+    assert(same(across.unwrap(), 1.0))
+    middle := ground.ground_y(&field, 1.5, 2.5)
+    assert(same(middle.unwrap(), 6.5))
+    last := ground.ground_y(&field, 2.0, 2.0)
+    assert(same(last.unwrap(), 6.0))
+    free(sheet)
+}
+
+#[test]
+fn a_place_off_the_field_answers_nothing() {
+    sheet := ladder(4, 4, 1.0)
+    field := ground.Field { heights: sheet, columns: 4, rows: 4, cell_size: 1.0 }
+    assert(ground.ground_y(&field, 0.0 - 0.5, 1.0).is_none())
+    assert(ground.ground_y(&field, 1.0, 0.0 - 0.5).is_none())
+    assert(ground.ground_y(&field, 3.5, 1.0).is_none())
+    assert(ground.ground_y(&field, 1.0, 3.5).is_none())
+    far := ground.plain_y(&field, 9.0, 9.0)
+    west := ground.plain_y(&field, 0.0 - 3.0, 1.0)
+    high := same(far, 9.0)
+    low := same(west, 2.0)
+    free(sheet)
+    assert(high)
+    assert(low)
+}
+
+#[test]
+fn a_sloped_field_answers_a_leaning_normal() {
+    sheet := ladder(4, 4, 1.0)
+    field := ground.Field { heights: sheet, columns: 4, rows: 4, cell_size: 1.0 }
+    lean := ground.normal_at(&field, 1.5, 1.5)
+    upright := math.approx(lean.length(), 1.0, 0.0001)
+    slopes := math.approx(lean.x, 0.0 - 0.4082, 0.001) && math.approx(lean.y, 0.4082, 0.001) && math.approx(lean.z, 0.0 - 0.8165, 0.001)
+    free(sheet)
+    assert(upright)
+    assert(slopes)
+}
+
+#[test]
+fn a_field_authors_two_triangles_a_cell() {
+    sheet := ladder(5, 4, 2.0)
+    field := ground.Field { heights: sheet, columns: 5, rows: 4, cell_size: 2.0 }
+    rows := ground.words(&field)
+    cells := (5 - 1) * (4 - 1)
+    shelf := ground.bounds(&field)
+    room := rows.len() == cells * 6 * 14
+    second := same(rows[1 * 14 + 6], 0.25) && same(rows[1 * 14 + 2], 2.0)
+    first := same(rows[0], 0.0) && same(rows[1], 0.0) && same(rows[2], 0.0)
+    bare := true
+    for leaf in 0..cells * 3 {
+        for tail in 8..14 {
+            if !same(rows[leaf * 14 + tail], 0.0) {
+                bare = false
+            }
+        }
+    }
+    box := same(shelf.min.x, 0.0) && same(shelf.max.x, 8.0) && same(shelf.max.z, 6.0)
+    range := same(shelf.min.y, 0.0) && same(shelf.max.y, 10.0)
+    shape := true
+    for stop in 0..12 {
+        row := stop / 4
+        column := stop % 4
+        at := stop * 6 * 14
+        want := 2.0 * row as f32 + column as f32
+        if !same(rows[at + 1], want) {
+            shape = false
+        }
+    }
+    free(rows)
+    free(sheet)
+    assert(room)
+    assert(first)
+    assert(second)
+    assert(bare)
+    assert(box)
+    assert(range)
+    assert(shape)
+}
+
+#[test]
+fn the_hills_answer_their_own_field() {
+    sheet := ground.hills(9, 7, 2.0, 3.0)
+    field := ground.Field { heights: sheet, columns: 9, rows: 7, cell_size: 2.0 }
+    assert(sheet.len() == 63)
+    inside := ground.ground_y(&field, 8.0, 6.0)
+    shelf := ground.bounds(&field)
+    read := inside.is_some()
+    height := inside.unwrap_or(0.0)
+    near := height > 0.0 - 3.5 && height < 3.5
+    outside := ground.ground_y(&field, 16.5, 0.0).is_none()
+    span := shelf.max.x > 15.9 && shelf.max.y >= height && shelf.min.y <= height
+    free(sheet)
+    assert(read)
+    assert(near)
+    assert(outside)
+    assert(span)
+}

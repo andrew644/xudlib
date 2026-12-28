@@ -21,6 +21,7 @@ import xud.audio
 import xud.args
 import xud.input
 import xud.camera
+import xud.ground
 import xud.math
 import std.strings
 
@@ -49,6 +50,8 @@ struct Game {
     cull: *pipeline.Rite,
     tone: *pipeline.Rite,
     chain: *post.Post,
+    ground_field: *ground.Field,
+    ground_laid: bool,
 }
 
 private fn wants_hidden() -> bool {
@@ -211,6 +214,8 @@ fn start(title: string) -> Game {
         spun: 0 as *kit.Kit5, rig: 0 as *scene.Scene,
         cull: 0 as *pipeline.Rite, tone: 0 as *pipeline.Rite,
         chain: 0 as *post.Post,
+        ground_field: 0 as *ground.Field,
+        ground_laid: false,
     }
     forge(&game, win.width, win.height)
     text.forge(engine, door2.screen_format(&board) as u32,
@@ -265,6 +270,22 @@ impl Game {
         lens := cam
         lens.fit((*self).window.width as f32, (*self).window.height as f32)
         return lens.project(at, (*self).window.width as f32, (*self).window.height as f32)
+    }
+
+    // The ground a walking game stands on (§10.4): the heightfield whose
+    // mesh is in the scene. `ground_y` answers its bilinear height; a game
+    // with no ground laid, or a place past its edge, is answered with
+    // nothing and keeps falling.
+    fn walk_on(self: *Game, land: *ground.Field) {
+        (*self).ground_field = land
+        (*self).ground_laid = true
+    }
+
+    fn ground_y(self: *Game, x: f32, z: f32) -> Option<f32> {
+        if !(*self).ground_laid {
+            return None
+        }
+        return ground.ground_y((*self).ground_field, x, z)
     }
 
     fn should_close(self: *Game) -> bool {
@@ -322,7 +343,6 @@ impl Game {
         (*self).seen_at = home
     }
     *(*self).seen_at = see
-    light.reset()
     turn := door2.frame_of(&see) as usize
     scene.open_lane((*self).rig, turn as i64)
     kit.open_frame_lit((*self).spun, turn)

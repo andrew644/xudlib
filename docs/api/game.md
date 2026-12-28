@@ -160,6 +160,29 @@ fn project(self: *Game, cam: camera.Camera, at: math.Vec3) -> Option<(f32, f32, 
 A world place answered as `x, y, depth` pixels of this window — `None` behind the eye, depth
 `-1` off the frame's edge — for labels that track a node.
 
+## The ground
+
+### `walk_on`
+
+```dux
+fn walk_on(self: *Game, land: *ground.Field)
+```
+
+Lay a heightfield under the game (§10.4): `g.ground_y` answers its height from then on. The
+field is a view onto heights the game owns, so they must outlive the loop; laying a second
+ground replaces the first.
+
+### `ground_y`
+
+```dux
+fn ground_y(self: *Game, x: f32, z: f32) -> Option<f32>
+```
+
+The bilinear height of the ground laid with `walk_on` — a walking game's feet, the bottom of a
+character's box, the place to stand a lamp. `None` when no ground is laid or the place is past
+its edge, which is how a game says *still falling* or *off the map* without keeping a copy of
+the grid itself. `xud/ground` answers the same question for a field the game has not laid.
+
 ## Not yet
 
 `g.clear(color)` will name the clear tone, and `g.pick(px, py)` will arrive with the first

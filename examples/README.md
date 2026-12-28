@@ -5,7 +5,7 @@ doors — plus a handful of our own. Every one builds and runs headless under Vu
 under the leak checks. The design doc's 1.0 bar (§16) is: every one of the 24 ported, or
 dropped with a reason written down.
 
-## Ported (21)
+## Ported (22)
 
 | xudlibc | xudlib | What proves it |
 |---|---|---|
@@ -30,6 +30,7 @@ dropped with a reason written down.
 | `models_mesh_generation.c` | `models_mesh_generation.dux` | `model.author` files fourteen words a vertex; wave, cone and slab ring wear the nodes (§10.1) |
 | `core_world_screen.c` | `core_world_screen.dux` | `g.project` answers pixels, `cam.pick_ray` answers a world ray, and the round trip points back at what it saw (§10.2) |
 | `core_3d_picking.c` | `core_3d_picking.dux` | `nodes.pick_ray`: AABB broad phase, triangle narrow phase, nearest wins with uv and world point (§10.4) |
+| `models_heightmap_rendering.c` | `models_heightmap_rendering.dux` | `ground.words` authors 2 304 cells into one mesh; a ring of tanks stands on `g.ground_y`, not in it (§10.4) |
 
 ## Dropped with a reason (1)
 
@@ -37,7 +38,7 @@ dropped with a reason written down.
 |---|---|
 | `hello_ui.c` | §1.1 puts an immediate-mode UI toolkit out of v1 ("no 2D engine", and ImGui is C++ which §9.1's interop rules exclude). The stat overlay and `xud/text` are the HUD surface a 3D engine owes; a widget library is a project in disguise. |
 
-## Waiting on their feature (2)
+## Waiting on their feature (1)
 
 Each of these is blocked on one named §10 feature, and the feature is the milestone, not the
 example:
@@ -45,4 +46,3 @@ example:
 | xudlibc | Waiting on |
 |---|---|
 | `models_mesh_picking.c` | a mesh-library pick without a node arena — the picking core is ported (`core_3d_picking`), this one wants the original's part-indexed mesh API |
-| `models_heightmap_rendering.c` | a heightmap mesh and `ground_y` bilinear lookup (§10.4) |
