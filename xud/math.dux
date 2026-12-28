@@ -1398,3 +1398,65 @@ impl Frustum {
         return sky
     }
 }
+
+struct MeshHit {
+    t: f32,
+    triangle: usize,
+    point: Vec3,
+    normal: Vec3,
+}
+
+// A ray against a mesh the caller holds in hand: §8.10 vertices — fourteen
+// words apiece, the first three the corner — thrown through `where`, and
+// crossed triangle by triangle. This is the CPU twin of what the GPU draws:
+// the same array a mesh was uploaded from answers the pick, through the same
+// matrix the draw poses with, so the click and the picture cannot drift.
+// The nearest crossing wins; `normal` is the triangle's own face.
+fn ray_hits_mesh(ray: Ray, words: []f32, where: Mat4) -> Option<MeshHit> {
+    best := Ray { origin: ray.origin, direction: ray.direction }
+    near: f32 = 0.0
+    corner: usize = 0
+    found := false
+    for at in 0..words.len() / 14 / 3 {
+        base := (at * 3 * 14) as usize
+        a := stood(where, words, base)
+        b := stood(where, words, base + 14)
+        c := stood(where, words, base + 28)
+        hit := ray_hits_triangle(best, a, b, c)
+        if !hit.is_some() {
+            continue
+        }
+        t := hit.unwrap()
+        if found && t >= near {
+            continue
+        }
+        found = true
+        near = t
+        corner = base
+    }
+    if !found {
+        return None
+    }
+    base := corner
+    a := stood(where, words, base)
+    b := stood(where, words, base + 14)
+    c := stood(where, words, base + 28)
+    edge := b.sub(a)
+    over := c.sub(a)
+    face := edge.cross(over).normalized()
+    if ray.direction.dot(face) > 0.0 {
+        face = face.scaled(-1.0)
+    }
+    return Some(MeshHit {
+        t: near,
+        triangle: corner / 42,
+        point: ray.point_at(near),
+        normal: face,
+    })
+}
+
+private fn stood(where: Mat4, words: []f32, at: usize) -> Vec3 {
+    flat := Vec4 { x: words[at], y: words[at + 1], z: words[at + 2], w: 1.0 }
+    out := where.project(flat)
+    return Vec3 { x: out.x, y: out.y, z: out.z }
+}

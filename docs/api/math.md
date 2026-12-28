@@ -805,6 +805,36 @@ fn ray_hits_triangle(ray: Ray, a: Vec3, b: Vec3, c: Vec3) -> Option<f32>
 Möller–Trumbore: the distance to a triangle from either side (geometry is two-sided until
 a material says otherwise), or `None` for parallel, missed, and behind.
 
+### `MeshHit`
+
+```dux
+struct MeshHit {
+    t: f32,
+    triangle: usize,
+    point: Vec3,
+    normal: Vec3,
+}
+```
+
+What `ray_hits_mesh` found: how far along the ray, which triangle of the mesh (the third corner
+of the three the words carry), the world point, and the triangle's face turned to point back at
+the ray — the normal a decal or a bounce wants.
+
+### `ray_hits_mesh`
+
+```dux
+fn ray_hits_mesh(ray: Ray, words: []f32, where: Mat4) -> Option<MeshHit>
+```
+
+A ray against a mesh the caller holds in hand: §8.10 vertices — fourteen words apiece, the first
+three the corner — thrown through `where` and crossed triangle by triangle. `MeshHit` carries the
+distance, the triangle index, the world point and the triangle's own face as the normal (turned
+to point back at the ray). This is the CPU twin of what the GPU draws: the array a mesh was
+uploaded from answers the pick through the same matrix the draw poses with, so the click and the
+picture cannot drift. `nodes.pick_ray` walks a tree this way; a game with a single solid and no
+node arena asks here. There is no acceleration structure — a hundred-thousand-triangle mesh is
+a hundred thousand Möller–Trumbore tests per ray, and that is the whole contract.
+
 ### `resolve_aabb`
 
 ```dux

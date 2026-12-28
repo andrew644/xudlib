@@ -517,3 +517,44 @@ fn a_ray_finds_the_near_side_of_a_ball() {
     distant := math.Ray.new(math.Vec3 { x: 6.0, y: 0.0, z: 0.0 }, math.Vec3 { x: 1.0, y: 0.0, z: 0.0 })
     assert(math.ray_hits_sphere(distant, ball).is_none())
 }
+
+#[test]
+fn a_ray_meets_a_mesh_through_its_placement() {
+    words := makes(f32, 3 * 14)
+    corner(words, 0, math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }, math.Vec3 { x: 0.0, y: 0.0, z: 1.0 })
+    corner(words, 1, math.Vec3 { x: 2.0, y: 0.0, z: 0.0 }, math.Vec3 { x: 0.0, y: 0.0, z: 1.0 })
+    corner(words, 2, math.Vec3 { x: 0.0, y: 2.0, z: 0.0 }, math.Vec3 { x: 0.0, y: 0.0, z: 1.0 })
+    flat := math.Mat4.identity()
+    stood := math.Mat4.translate(math.vec3(0.0, 0.0, 5.0))
+    aim := math.Ray.new(math.vec3(0.5, 0.5, -3.0), math.vec3(0.0, 0.0, 1.0))
+    near := math.ray_hits_mesh(aim, words, flat)
+    past := math.ray_hits_mesh(aim, words, stood)
+    behind := math.Ray.new(math.vec3(0.5, 0.5, 8.0), math.vec3(0.0, 0.0, 1.0))
+    gone := math.ray_hits_mesh(behind, words, stood)
+    side := math.Ray.new(math.vec3(9.0, 9.0, -3.0), math.vec3(0.0, 0.0, 1.0))
+    missed := math.ray_hits_mesh(side, words, flat)
+    free(words)
+    assert(near.is_some())
+    assert(same(near.unwrap().t, 3.0))
+    assert(past.is_some())
+    assert(same(past.unwrap().t, 8.0))
+    assert(math.abs(past.unwrap().point.z - 5.0) < 0.001)
+    assert(same(past.unwrap().normal.z, -1.0))
+    assert(past.unwrap().triangle == 0)
+    assert(gone.is_none())
+    assert(missed.is_none())
+}
+
+fn words_at(at: usize) -> usize {
+    return at * 14
+}
+
+fn corner(rows: []f32, at: usize, p: math.Vec3, n: math.Vec3) {
+    base := words_at(at)
+    rows[base + 0] = p.x
+    rows[base + 1] = p.y
+    rows[base + 2] = p.z
+    rows[base + 3] = n.x
+    rows[base + 4] = n.y
+    rows[base + 5] = n.z
+}
