@@ -536,6 +536,7 @@ struct Draw5 {
     bones: []f32,
     field: []math.Mat4,
     field_base: i64,
+    arena_end: u64,
 }
 
 struct Slot5 {
@@ -753,7 +754,7 @@ fn note_lit(slot: *Slot5, first: u32, lines: bool, look: Look, box: math.AABB) {
         first: first,
         count: (slot.cursor / LIT_BYTES) as u32 - first,
         lines: lines, look: look, box: box, held: None, bone: -1, bones: (*slot).blank,
-        field: (*slot).blanks, field_base: -1,
+        field: (*slot).blanks, field_base: -1, arena_end: slot.cursor / LIT_BYTES,
     }
     (*slot).drawn = (*slot).drawn + 1
 }
@@ -774,7 +775,7 @@ fn draw_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, held: *mesh.Mesh, look: Loo
         first: 0,
         count: (*held).marks,
         lines: false, look: look, box: box, held: Some(held), bone: bone, bones: bones,
-        field: (*slot).blanks, field_base: -1,
+        field: (*slot).blanks, field_base: -1, arena_end: slot.cursor / LIT_BYTES,
     }
     (*slot).drawn = (*slot).drawn + 1
 }
@@ -796,7 +797,7 @@ fn field_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, held: *mesh.Mesh, look: Lo
         first: 0,
         count: (*held).marks,
         lines: false, look: look, box: box, held: Some(held), bone: -1, bones: slot.blank,
-        field: mine, field_base: -2,
+        field: mine, field_base: -2, arena_end: slot.cursor / LIT_BYTES,
     }
     (*slot).drawn = (*slot).drawn + 1
 }
@@ -1164,6 +1165,10 @@ fn paint_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, view_proj:
     push[28] = 0.0
     push[29] = 0.0
     bound: rawptr = 0 as rawptr
+    open := Run {
+        first: 0, count: 0, look: Look { words: [0.0 # 12], glow: 0.0, bare: false, map: maps.VOID },
+        rite: &(*kit).pbr, sheet: 0 as rawptr, laid: false, arena_end: 0,
+    }
     for at in 0..slot.drawn {
         record := slot.records[at]
         if record.field.len() == 0 && !(*frustum).has_aabb(record.box) {
@@ -1183,6 +1188,15 @@ fn paint_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, view_proj:
         if Some(carried) := record.held {
             sheet = (*carried).sheet.handle
         }
+        foldable := !record.lines && record.held.is_none() && record.field.len() == 0
+        if foldable && open.laid && record.first == open.arena_end as u32 &&
+            same_run(&open, &record, rite, sheet) {
+            open.count = open.count + record.count
+            open.arena_end = record.arena_end
+            tally.folded_away(1)
+            continue
+        }
+        flush_run(gfx, worker, &open, &push[0], LIT_PUSH)
         if seen != sheet {
             handles[0] = sheet
             fns.cmd_bind_vertex_buffers(worker, 0, 1, &handles[0] as rawptr, Some(&offsets[0] as rawptr))
@@ -1206,32 +1220,13 @@ fn paint_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, view_proj:
                 scene.bind_scene(gfx, (*kit).rig, worker, (*kit).pbr_field.layout)
                 bound = (*kit).pbr_field.pipeline
             }
-            sheet := slot.vertex.handle
-            if Some(carried) := record.held {
-                sheet = (*carried).sheet.handle
-            }
-            if seen != sheet {
-                handles[0] = sheet
-                fns.cmd_bind_vertex_buffers(worker, 0, 1, &handles[0] as rawptr, Some(&offsets[0] as rawptr))
-                seen = sheet
-            }
-            for word in 0..12 {
-                push[16 + word] = record.look.words[word]
-            }
             push[28] = 0.0
             push[29] = (record.field_base / 16) as f32
-            push[30] = record.look.map as f32
-            push[31] = 0.0
-            if record.look.bare {
-                push[31] = 1.0
-            }
             fns.cmd_push_constants(worker, (*kit).pbr_field.layout, raw.vk.VK_SHADER_STAGE_ALL, 0, LIT_PUSH, &push[0] as rawptr)
             tally.drew()
+            tally.scene_drew()
             tally.instanced(record.field.len() as u64)
             fns.cmd_draw(worker, record.count, record.field.len() as u32, record.first, 0)
-            continue
-        }
-        if !(*frustum).has_aabb(record.box) {
             continue
         }
         if bound != rite.pipeline {
@@ -1240,11 +1235,78 @@ fn paint_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, view_proj:
             scene.bind_scene(gfx, (*kit).rig, worker, rite.layout)
             bound = rite.pipeline
         }
+        if foldable {
+            open.first = record.first
+            open.count = record.count
+            open.look = record.look
+            open.rite = rite
+            open.sheet = sheet
+            open.laid = true
+            open.arena_end = record.arena_end
+            continue
+        }
         fns.cmd_push_constants(worker, rite.layout, raw.vk.VK_SHADER_STAGE_ALL, 0, LIT_PUSH, &push[0] as rawptr)
         tally.drew()
+        tally.scene_drew()
         fns.cmd_draw(worker, record.count, 1, record.first, 0)
     }
+    flush_run(gfx, worker, &open, &push[0], LIT_PUSH)
     free(push)
+}
+
+// A run of baked records a single draw can cover: the same pipeline, the
+// same vertex buffer, the same material, and nothing else between them in
+// the arena. A model's piece is never foldable — it reads its own vertex
+// buffer and names its own world in the push block, so every piece owes its
+// own draw no matter whose tone it wears.
+struct Run {
+    first: u32,
+    count: u32,
+    look: Look,
+    rite: *pipeline.Rite,
+    sheet: rawptr,
+    laid: bool,
+    arena_end: u64,
+}
+
+private fn same_run(run: *Run, record: *Draw5, rite: *pipeline.Rite, sheet: rawptr) -> bool {
+    return (*run).rite == rite && (*run).sheet == sheet &&
+        looks_like(&(*run).look, &(*record).look)
+}
+
+private fn flush_run(gfx: *core.Gfx, worker: rawptr, run: *Run, push: *f32, span: u32) {
+    if !(*run).laid {
+        return
+    }
+    for word in 0..12 {
+        push[16 + word] = (*run).look.words[word]
+    }
+    push[30] = (*run).look.map as f32
+    push[31] = 0.0
+    if (*run).look.bare {
+        push[31] = 1.0
+    }
+    fns := &gfx.device.fns
+    fns.cmd_push_constants(worker, (*run).rite.layout, raw.vk.VK_SHADER_STAGE_ALL, 0, span, &push[0] as rawptr)
+    tally.drew()
+    tally.scene_drew()
+    fns.cmd_draw(worker, (*run).count, 1, (*run).first, 0)
+    run.laid = false
+}
+
+// Whether one look can ride another record's draw: the paint hands a
+// record's material to the shader as push constants, so two records whose
+// twelve words, glow, bare flag and map all agree need no new command.
+private fn looks_like(a: *Look, b: *Look) -> bool {
+    if (*a).glow != (*b).glow || (*a).bare != (*b).bare || (*a).map != (*b).map {
+        return false
+    }
+    for word in 0..12 {
+        if (*a).words[word] != (*b).words[word] {
+            return false
+        }
+    }
+    return true
 }
 
 fn cast_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, light_view_proj: math.Mat4) {
@@ -1261,23 +1323,60 @@ fn cast_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, light_view_
         push[word] = light_view_proj.m[word]
     }
     bound: rawptr = 0 as rawptr
+    open_run := Cast_Run { first: 0, count: 0, rite: &(*kit).shade, laid: false, arena_end: 0 }
     for at in 0..slot.drawn {
         record := slot.records[at]
         if Some(_) := record.held {
+            continue
+        }
+        if record.field.len() > 0 {
             continue
         }
         rite := &(*kit).shade
         if record.lines {
             rite = &(*kit).shaded
         }
+        if open_run.laid && open_run.rite == rite && record.first == open_run.arena_end as u32 {
+            open_run.count = open_run.count + record.count
+            open_run.arena_end = record.arena_end
+            tally.folded_away(1)
+            continue
+        }
+        flush_cast(gfx, worker, &open_run, &push[0])
         if bound != rite.pipeline {
             tally.batch()
             fns.cmd_bind_pipeline(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS, rite.pipeline)
             bound = rite.pipeline
         }
-        fns.cmd_push_constants(worker, rite.layout, raw.vk.VK_SHADER_STAGE_ALL, 0, 64, &push[0] as rawptr)
-        tally.drew()
-        fns.cmd_draw(worker, record.count, 1, record.first, 0)
+        open_run.first = record.first
+        open_run.count = record.count
+        open_run.rite = rite
+        open_run.laid = true
+        open_run.arena_end = record.arena_end
     }
+    flush_cast(gfx, worker, &open_run, &push[0])
     free(push)
+}
+
+// The depth-only twin of the lit run: the shadow sheet needs no material,
+// so every baked record on the shelf's own vertex buffer folds into the run
+// — one draw per cascade for the whole arena.
+struct Cast_Run {
+    first: u32,
+    count: u32,
+    rite: *pipeline.Rite,
+    laid: bool,
+    arena_end: u64,
+}
+
+private fn flush_cast(gfx: *core.Gfx, worker: rawptr, run: *Cast_Run, push: *f32) {
+    if !(*run).laid {
+        return
+    }
+    fns := &gfx.device.fns
+    fns.cmd_push_constants(worker, (*run).rite.layout, raw.vk.VK_SHADER_STAGE_ALL, 0, 64, &push[0] as rawptr)
+    tally.drew()
+    tally.scene_drew()
+    fns.cmd_draw(worker, (*run).count, 1, (*run).first, 0)
+    run.laid = false
 }

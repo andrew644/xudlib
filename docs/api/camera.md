@@ -126,9 +126,10 @@ camera has no distance and answers with doing nothing.
 fn fit(self: *Camera, width: f32, height: f32)
 ```
 
-Sets the aspect to `width / height` and settles. `xud/game` calls it every frame before drawing
-with the real extent, so a camera that never set an aspect still projects correctly through a
-resize.
+Sets the aspect to `width / height` — when the height is worth dividing by — and settles, so a
+camera moved by hand since the last frame is rebuilt along with its aspect. `xud/game` calls it
+every frame before drawing with the real extent, so a camera that never set an aspect still
+projects correctly through a resize.
 
 ## The recomputed fields
 
@@ -165,8 +166,10 @@ camera, whose position is its own.
 fn settle(self: *Camera)
 ```
 
-Rebuilds `view`, `proj`, `view_proj` and `frustum` from the numbers as they now stand. Every
-verb calls it; a game that writes the fields by hand calls it once before the frame ends.
+Re-derives the orbit `position` (a no-op for a free camera) and rebuilds `view`, `proj`,
+`view_proj` and `frustum` from the numbers as they now stand. Every verb calls it; a game that
+writes the fields by hand — a new `pitch`, a different `far` — calls it once before the frame
+ends, and the eye of an orbit camera follows the angles with it.
 
 ### `pick_ray`
 

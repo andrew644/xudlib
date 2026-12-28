@@ -46,3 +46,11 @@ fn instances() -> u64 {
 fn instanced_saved() -> u64 {
     return tally.instanced_saved()
 }
+
+fn folded() -> u64 {
+    return tally.folded()
+}
+
+fn scene_draws() -> u64 {
+    return tally.scene_draws()
+}

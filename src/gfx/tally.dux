@@ -2,7 +2,7 @@ package xud.gfx.tally
 
 private const NAME_ROOM: usize = 256
 
-private global counts: [u64, 8] = [0 # 8]
+private global counts: [u64, 10] = [0 # 10]
 private global name_room: [u8, NAME_ROOM] = [0 # NAME_ROOM]
 private global name_len: usize = 0
 private global made_api: u32 = 0
@@ -15,6 +15,8 @@ private const STAGING: usize = 4
 private const FRAMES: usize = 5
 private const INSTANCES: usize = 6
 private const SAVED: usize = 7
+private const FOLDED: usize = 8
+private const SCENE: usize = 9
 
 fn drew() {
     counts[DRAWS] = counts[DRAWS] + 1
@@ -38,6 +40,15 @@ fn instanced(shown: u64) {
     if shown > 1 {
         counts[SAVED] = counts[SAVED] + shown - 1
     }
+}
+
+fn scene_drew() {
+    counts[SCENE] = counts[SCENE] + 1
+}
+
+fn folded_away(merged: u64) {
+    counts[FOLDED] = counts[FOLDED] + merged
+    counts[SAVED] = counts[SAVED] + merged
 }
 
 fn began_frame() {
@@ -105,4 +116,12 @@ fn instances() -> u64 {
 
 fn instanced_saved() -> u64 {
     return counts[SAVED]
+}
+
+fn folded() -> u64 {
+    return counts[FOLDED]
+}
+
+fn scene_draws() -> u64 {
+    return counts[SCENE]
 }

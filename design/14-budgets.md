@@ -12,7 +12,7 @@ that read `over` are engine work, not a CPU renderer's artefact.
 | Budget | v1 target | How it is checked |
 |---|---|---|
 | Door-1 CPU per frame, 2 000 visible objects | < 1.5 ms | `g.stats()` CPU ms in an example that spawns 2 000 nodes |
-| Draw calls | ≤ 1 per `(pipeline, vbo, material)` run; a 2 000-cube static scene ≤ 8 | `stats().draws` |
+| Draw calls | ≤ 1 per `(pipeline, vbo, material)` run; a 2 000-cube static scene ≤ 8 | `stats().scene_draws` — the world's own draws; `stats().draws` also counts the fixed graph (cull, post, overlay), which is a constant per frame |
 | Pipelines | 0 created after frame 3 of any example | `stats().pipelines_created_this_frame` |
 | Per-frame host allocations | 0 outside the frame arena | debug counter on the persistent allocator |
 | `vkCmd*` calls per frame, 1 000 draws | ≤ 1 000 binds + 1 000 draws + one barrier per pass transition | debug counters, overlay |
@@ -21,6 +21,14 @@ that read `over` are engine work, not a CPU renderer's artefact.
 | Engine binary (release, with the SPIR-V table) | ≤ 1.5 MiB | CI size check |
 | Startup to first frame, warm cache | ≤ 150 ms | harness timestamp |
 | Shader variants | ≤ 24 pipelines warm for the example set | `xud-inspect` pipeline cache dump |
+
+The draw-call line is paid two ways, and both live in the kit rather than in the game: a field of
+instances (§10.3) folds into one `cmd_draw` per piece, and the shape shelf's baked records fold
+too — consecutive arena records sharing a pipeline, a vertex buffer and a material ride one draw,
+guarded so a model piece drawn between them breaks the run rather than being swallowed by it
+(`stats().folded` counts the absorbed records). The shadow cascades fold the same arena range once
+more, per sheet. What is left in `scene_draws` is the geometry itself: the 2 000-cube case draws
+3.
 
 The three that shape design decisions are already visible above: the pipeline budget is why the
 vertex layout is frozen (§8.10) and specialisation constants exist (§8.11); the allocation budget

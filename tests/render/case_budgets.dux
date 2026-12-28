@@ -56,6 +56,7 @@ fn main() {
 
     cpu_ns: u64 = 0
     warm_draws: u64 = 0
+    warm_scene: u64 = 0
     last_draws: u64 = 0
     real: u64 = 0
     staging: u64 = 0
@@ -77,6 +78,7 @@ fn main() {
         }
         if tick == WARM - 1 {
             warm_draws = stats.draws()
+            warm_scene = stats.scene_draws()
         }
         if tick >= WARM {
             if stats.draws() > before {
@@ -96,6 +98,9 @@ fn main() {
     cpu_ms := ms(0, cpu_ns / let_frames)
     verdict("cpu_ms_per_frame", cpu_ms, 1.5, false)
     verdict("draw_calls_per_frame", per_frame_draws, 8.0, false)
+    verdict("folded_records_per_frame", (stats.folded() as f64) / (let_frames as f64), 0.0, false)
+    scene_per_frame := ((stats.scene_draws() - warm_scene) as f64) / (let_frames as f64)
+    verdict("scene_draws_per_frame", scene_per_frame, 8.0, true)
     println("budget staging_zero_in_steady_scene note=over: the arena rebuilds its vertices every frame by design")
     verdict("staging_bytes_per_frame", staging as f64, 8388608.0, true)
     verdict("pipelines_warm", stats.pipelines() as f64, 24.0, true)

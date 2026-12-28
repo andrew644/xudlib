@@ -59,7 +59,30 @@ fn instanced_saved() -> u64
 ```
 
 The draws the instanced path did *not* have to record: each field of `n` instances saves
-`n - 1`. `draws() + instanced_saved()` is what an engine without instancing would have drawn.
+`n - 1`, and each baked shape record folded into its neighbour's vertex range saves one more —
+`folded()` counts that second kind on its own. `draws() + instanced_saved()` is what an engine
+without instancing or run folding would have drawn.
+
+### `folded`
+
+```dux
+fn folded() -> u64
+```
+
+Shape-shelf records that rode a neighbour's draw instead of issuing their own: same pipeline,
+same vertex buffer, same material, laid end to end in the frame arena. A 2 000-cube field of one
+tone folds to a single `vkCmdDraw` and counts 1 999 here.
+
+### `scene_draws`
+
+```dux
+fn scene_draws() -> u64
+```
+
+The draws the *world* cost — the shape kit's and the model batch's, main and shadow passes,
+instanced or folded — without the engine's fixed graph (cull dispatch, post chain, overlay) that
+`draws` also counts. §14's draw-call budget is measured against this: a 2 000-object static
+scene owes ≤ 8.
 
 ## Pipeline counts
 
