@@ -22,8 +22,8 @@ fn cube(at: math.Vec3, wide: f32, tall: f32, deep: f32, tone: math.Color) {
         return
     }
     glow := material.unlit(tone)
-    kit.cube_lit(hold[0] as *core.Gfx, hold[1] as *kit.Kit5, hold[2] as usize,
-        at, wide, tall, deep, kit.tone_of(&glow))
+    kit.shape_lit(hold[0] as *core.Gfx, hold[1] as *kit.Kit5, hold[2] as usize, kit.KIND_CUBE,
+        at, math.Vec3 { x: wide * 0.5, y: tall * 0.5, z: deep * 0.5 }, kit.tone_of(&glow))
 }
 
 fn grid(span: f32, step: f32) {
@@ -41,8 +41,8 @@ fn sphere(at: math.Vec3, radius: f32, tone: math.Color) {
         return
     }
     glow := material.unlit(tone)
-    kit.sphere_lit(hold[0] as *core.Gfx, hold[1] as *kit.Kit5, hold[2] as usize,
-        at, radius, kit.tone_of(&glow))
+    kit.shape_lit(hold[0] as *core.Gfx, hold[1] as *kit.Kit5, hold[2] as usize, kit.KIND_SPHERE,
+        at, math.Vec3.splat(radius), kit.tone_of(&glow))
 }
 
 fn cylinder(at: math.Vec3, radius: f32, tall: f32, tone: math.Color) {

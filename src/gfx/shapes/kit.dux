@@ -501,6 +501,7 @@ fn paint(gfx: *core.Gfx, kit: *Kit, turn: usize, worker: rawptr, view_proj: math
         tally.drew()
         fns.cmd_draw(worker, record.count, 1, record.first, 0)
     }
+    slot.drawn = 0
     free(push)
 }
 
@@ -534,6 +535,7 @@ struct Draw5 {
     held: Option<*mesh.Mesh>,
     bone: i64,
     bones: []f32,
+    unit: i64,
     field: []math.Mat4,
     field_base: i64,
     arena_end: u64,
@@ -550,6 +552,15 @@ struct Slot5 {
     drawn: usize,
     blank: []f32,
     blanks: []math.Mat4,
+    unit_first: [u32, 6],
+    baked: [u32, 6],
+    packed: usize,
+    groups: [Troupe, 16],
+    ropes: usize,
+    poses: []math.Mat4,
+    proom: usize,
+    pmade: usize,
+    relay: bool,
 }
 
 struct Kit5 {
@@ -557,11 +568,194 @@ struct Kit5 {
     pbr: pipeline.Rite,
     pbr_skin: pipeline.Rite,
     pbr_field: pipeline.Rite,
+    shadow_field: pipeline.Rite,
     ruled: pipeline.Rite,
     shade: pipeline.Rite,
     shaded: pipeline.Rite,
     slots: [Slot5, 3],
     rig: *scene.Scene,
+}
+
+// ——— the instance shelf ——————————————————————————————————————————————————
+//
+// The same six shapes drawn as a unit laid many times rather than baked once
+// each: a unit's vertices ride at the tail of the arena's vertex buffer,
+// baked the first frame they are asked for and never rewritten, and each
+// instance is one matrix in the scene's field table (§10.3). Shapes sharing
+// a material gather into a troupe, and a troupe is one draw — in the main
+// pass and in the shadow sheets alike.
+
+const KIND_CUBE: usize = 0
+const KIND_SPHERE: usize = 1
+const KIND_CYLINDER: usize = 2
+const KIND_CONE: usize = 3
+const KIND_CAPSULE: usize = 4
+const KIND_TORUS: usize = 5
+const KINDS: usize = 6
+const UNIT_VERTS: [usize, 6] = [36, BAND_VERTS, AROUND * 8, AROUND * 4, BAND_VERTS, BAND_VERTS]
+const UNIT_TOTAL: usize = 36 + BAND_VERTS * 3 + AROUND * 12
+const TROOPES: usize = 16
+const UNIT_HOME: math.AABB = math.AABB {
+    min: math.Vec3 { x: -1.0, y: -1.0, z: -1.0 },
+    max: math.Vec3 { x: 1.0, y: 1.0, z: 1.0 },
+}
+
+struct Troupe {
+    kind: usize,
+    look: Look,
+    base: usize,
+    made: usize,
+    drawn: bool,
+}
+
+// The arena tail, written in place rather than advanced: the units are
+// baked once and stay put for the life of the vertex buffer.
+struct Baker {
+    slot: *Slot5,
+    cursor: u64,
+}
+
+fn lay(baker: *Baker, x: f32, y: f32, z: f32, nx: f32, ny: f32, nz: f32, u: f32, v: f32) {
+    at := ((*baker).cursor / 4) as usize
+    poke((*baker).slot.mapped, at, x)
+    poke((*baker).slot.mapped, at + 1, y)
+    poke((*baker).slot.mapped, at + 2, z)
+    poke((*baker).slot.mapped, at + 3, nx)
+    poke((*baker).slot.mapped, at + 4, ny)
+    poke((*baker).slot.mapped, at + 5, nz)
+    poke((*baker).slot.mapped, at + 6, u)
+    poke((*baker).slot.mapped, at + 7, v)
+    for word in 8..14 {
+        poke((*baker).slot.mapped, at + word, 0.0)
+    }
+    (*baker).cursor = (*baker).cursor + LIT_BYTES
+}
+
+fn bake_shape(baker: *Baker, kind: usize) {
+    home := math.Vec3.zero()
+    if kind == KIND_CUBE {
+        box_of(baker, home, 1.0, 1.0, 1.0)
+        return
+    }
+    if kind == KIND_SPHERE {
+        ball_of(baker, home)
+        return
+    }
+    if kind == KIND_CYLINDER {
+        post_of(baker, home)
+        return
+    }
+    if kind == KIND_CONE {
+        wedge_of(baker, home)
+        return
+    }
+    if kind == KIND_CAPSULE {
+        husk_of(baker, home)
+        return
+    }
+    donut_of(baker, home)
+}
+
+// Where one kind's unit lives at the tail of the arena: the units sit in
+// kind order, packed back to back against the buffer's end.
+private fn unit_tail(capacity: u64, kind: usize) -> u64 {
+    tail: u64 = capacity - (UNIT_TOTAL as u64) * LIT_BYTES
+    for one in 0..KINDS {
+        if one < kind {
+            tail = tail + (UNIT_VERTS[one] as u64) * LIT_BYTES
+        }
+    }
+    return tail
+}
+
+fn bake_unit(gfx: *core.Gfx, kit: *Kit5, turn: usize, kind: usize) {
+    slot := &(*kit).slots[turn]
+    if slot.baked[kind] > 0 {
+        return
+    }
+    if slot.capacity < slot.cursor + (UNIT_TOTAL as u64) * LIT_BYTES {
+        grow_lit(gfx, kit, turn, (UNIT_TOTAL as u64) * LIT_BYTES, 0)
+        slot = &(*kit).slots[turn]
+        if slot.baked[kind] > 0 {
+            return
+        }
+    }
+    tail := unit_tail(slot.capacity, kind)
+    baker := Baker { slot: slot, cursor: tail }
+    bake_shape(&baker, kind)
+    slot.unit_first[kind] = (tail / LIT_BYTES) as u32
+    slot.baked[kind] = UNIT_VERTS[kind] as u32
+    slot.relay = true
+}
+
+fn troupe_of(slot: *Slot5, kind: usize, look: Look) -> usize {
+    for at in 0..slot.ropes {
+        mine := &slot.groups[at]
+        if (*mine).kind == kind && !(*mine).drawn && looks_like(&(*mine).look, &look) {
+            return at as usize
+        }
+    }
+    if slot.ropes >= TROOPES {
+        return TROOPES
+    }
+    mine := slot.ropes
+    slot.groups[mine] = Troupe {
+        kind: kind, look: look, base: slot.pmade, made: 0, drawn: false,
+    }
+    slot.ropes = slot.ropes + 1
+    return mine
+}
+
+fn room_for_poses(slot: *Slot5) {
+    if slot.pmade < slot.proom {
+        return
+    }
+    wide := slot.proom * 2
+    table := makes(math.Mat4, wide)
+    for at in 0..slot.pmade {
+        table[at] = slot.poses[at]
+    }
+    free(slot.poses)
+    slot.poses = table
+    slot.proom = wide
+}
+
+fn shape_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, kind: usize, at: math.Vec3,
+    wide: math.Vec3, look: Look) {
+    slot := &(*kit).slots[turn]
+    mine := troupe_of(slot, kind, look)
+    if mine >= TROOPES {
+        return
+    }
+    room_for_poses(slot)
+    slot.poses[slot.pmade] = math.Mat4.translate(at).mul(math.Mat4.scaled_by(wide))
+    slot.pmade = slot.pmade + 1
+    slot.groups[mine].made = slot.groups[mine].made + 1
+    bake_unit(gfx, kit, turn, kind)
+}
+
+fn flush_troupes(gfx: *core.Gfx, kit: *Kit5, turn: usize) {
+    slot := &(*kit).slots[turn]
+    for at in 0..slot.ropes {
+        mine := &slot.groups[at]
+        if (*mine).made == 0 || (*mine).drawn {
+            continue
+        }
+        (*mine).drawn = true
+        if !room_for5(slot, 0, 1) {
+            grow_lit(gfx, kit, turn, 0, 1)
+            slot = &(*kit).slots[turn]
+        }
+        slot.records[slot.drawn] = Draw5 {
+            first: slot.unit_first[(*mine).kind],
+            count: slot.baked[(*mine).kind],
+            lines: false, look: (*mine).look, box: UNIT_HOME, held: None, bone: -1,
+            bones: (*slot).blank, unit: (*mine).kind as i64,
+            field: slot.poses[(*mine).base..(*mine).base + (*mine).made],
+            field_base: -1, arena_end: slot.cursor / LIT_BYTES,
+        }
+        slot.drawn = slot.drawn + 1
+    }
 }
 
 fn write_words(into: []f32, tone: *material.Material) {
@@ -612,6 +806,9 @@ private fn open_slot5(born: *device.Device, capacity: u64, room: usize) -> Resul
         capacity: capacity, cursor: 0,
         records: records, room: room, drawn: 0, blank: makes(f32, 0),
         blanks: makes(math.Mat4, 0),
+        unit_first: [0 # 6], baked: [0 # 6], packed: 0,
+        groups: [Troupe { kind: 0, look: Look { words: [0.0 # 12], glow: 0.0, bare: false, map: 0 }, base: 0, made: 0, drawn: false } # 16],
+        ropes: 0, poses: makes(math.Mat4, 16), proom: 16, pmade: 0, relay: false,
     })
 }
 
@@ -642,10 +839,28 @@ fn make_lit(gfx: *core.Gfx, rig: *scene.Scene) -> Result<Kit5, error.Error> {
     wish.skinned = false
     wish.vs = "vs/model_field"
     pbr_field := pipeline.bake(&mind, &wish)?
+    wish.vs = "vs/model_field"
+    wish.fs = ""
+    wish.colours = plain
+    wish.depth = raw.vk.VK_FORMAT_D32_SFLOAT as u32
+    wish.samples = raw.vk.VK_SAMPLE_COUNT_1_BIT as u32
+    wish.test = true
+    wish.biased = true
+    wish.back_cull = true
+    wish.push = LIT_PUSH
+    wish.sets = lit_sets
+    shadow_field := pipeline.bake(&mind, &wish)?
     wish.vs = "vs/model_lit"
+    wish.fs = "fs/model_pbr"
+    wish.colours = hdr
+    wish.samples = (*rig).samples
+    wish.biased = false
+    wish.back_cull = false
+    wish.push = LIT_PUSH
     wish.lines = true
     ruled := pipeline.bake(&mind, &wish)?
     wish.lines = false
+    wish.vs = "vs/model_lit"
     wish.fs = ""
     wish.colours = plain
     wish.depth = raw.vk.VK_FORMAT_D32_SFLOAT as u32
@@ -675,7 +890,8 @@ fn make_lit(gfx: *core.Gfx, rig: *scene.Scene) -> Result<Kit5, error.Error> {
         device.name_buffer(&gfx.device, slots[turn].staging.handle, homes[turn])
     }
     return Ok(Kit5 {
-        mind: mind, pbr: pbr, pbr_skin: pbr_skin, pbr_field: pbr_field, ruled: ruled, shade: shade, shaded: shaded,
+        mind: mind, pbr: pbr, pbr_skin: pbr_skin, pbr_field: pbr_field,
+        shadow_field: shadow_field, ruled: ruled, shade: shade, shaded: shaded,
         slots: slots, rig: rig,
     })
 }
@@ -684,8 +900,8 @@ fn put_lit(gfx: *core.Gfx, kit: *Kit5) {
     pipeline.close_builder(&(*kit).mind)
     for turn in 0..3 {
         slot := &(*kit).slots[turn]
-        for at in 0..slot.drawn {
-            if slot.records[at].field.len() > 0 {
+        for at in 0..slot.packed {
+            if slot.records[at].unit < 0 && slot.records[at].field.len() > 0 {
                 free(slot.records[at].field)
             }
         }
@@ -695,18 +911,22 @@ fn put_lit(gfx: *core.Gfx, kit: *Kit5) {
         free((*slot).records)
         free((*slot).blank)
         free((*slot).blanks)
+        free(slot.poses)
     }
 }
 
 fn open_frame_lit(kit: *Kit5, turn: usize) {
     slot := &(*kit).slots[turn]
-    for at in 0..slot.drawn {
-        if slot.records[at].field.len() > 0 {
+    for at in 0..slot.packed {
+        if slot.records[at].unit < 0 && slot.records[at].field.len() > 0 {
             free(slot.records[at].field)
         }
     }
     slot.cursor = 0
     slot.drawn = 0
+    slot.packed = 0
+    slot.ropes = 0
+    slot.pmade = 0
 }
 
 fn room_for5(slot: *Slot5, bytes: u64, records: usize) -> bool {
@@ -735,14 +955,34 @@ fn grow_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, bytes: u64, records: usize)
         for at in 0..old.drawn {
             moved.records[at] = old.records[at]
         }
+        moved.ropes = old.ropes
+        free(moved.poses)
+        moved.proom = old.proom
+        moved.pmade = old.pmade
+        moved.poses = old.poses
+        for at in 0..TROOPES {
+            moved.groups[at] = old.groups[at]
+        }
         born.fns.unmap_memory(born.handle, old.staging.chunk.memory)
         alloc.destroy_buffer(born, &old.staging)
         alloc.destroy_buffer(born, &old.vertex)
         free(old.records)
         free(old.blank)
-    free(old.blanks)
+        free(old.blanks)
         moved.cursor = old.cursor
         moved.drawn = old.drawn
+        // The units live at the tail, and the tail moves with the buffer:
+        // a grown slot lays them again in the fresh arena's order.
+        for kind in 0..KINDS {
+            if old.baked[kind] > 0 {
+                home := unit_tail(moved.capacity, kind as usize)
+                baker := Baker { slot: &moved, cursor: home }
+                bake_shape(&baker, kind as usize)
+                moved.unit_first[kind] = (home / LIT_BYTES) as u32
+                moved.baked[kind] = UNIT_VERTS[kind] as u32
+                moved.relay = true
+            }
+        }
         *slot = moved
     }
 }
@@ -768,7 +1008,7 @@ fn note_lit(slot: *Slot5, first: u32, lines: bool, look: Look, box: math.AABB) {
         first: first,
         count: (slot.cursor / LIT_BYTES) as u32 - first,
         lines: lines, look: look, box: box, held: None, bone: -1, bones: (*slot).blank,
-        field: (*slot).blanks, field_base: -1, arena_end: slot.cursor / LIT_BYTES,
+        unit: -1, field: (*slot).blanks, field_base: -1, arena_end: slot.cursor / LIT_BYTES,
     }
     (*slot).drawn = (*slot).drawn + 1
 }
@@ -789,7 +1029,7 @@ fn draw_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, held: *mesh.Mesh, look: Loo
         first: 0,
         count: (*held).marks,
         lines: false, look: look, box: box, held: Some(held), bone: bone, bones: bones,
-        field: (*slot).blanks, field_base: -1, arena_end: slot.cursor / LIT_BYTES,
+        unit: -1, field: (*slot).blanks, field_base: -1, arena_end: slot.cursor / LIT_BYTES,
     }
     (*slot).drawn = (*slot).drawn + 1
 }
@@ -811,7 +1051,7 @@ fn field_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, held: *mesh.Mesh, look: Lo
         first: 0,
         count: (*held).marks,
         lines: false, look: look, box: box, held: Some(held), bone: -1, bones: slot.blank,
-        field: mine, field_base: -2, arena_end: slot.cursor / LIT_BYTES,
+        unit: -1, field: mine, field_base: -2, arena_end: slot.cursor / LIT_BYTES,
     }
     (*slot).drawn = (*slot).drawn + 1
 }
@@ -826,6 +1066,13 @@ fn cube_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, at: math.Vec3, wide: f32, t
     hx := wide * 0.5
     hy := tall * 0.5
     hz := deep * 0.5
+    baker := Baker { slot: slot, cursor: slot.cursor }
+    box_of(&baker, at, hx, hy, hz)
+    slot.cursor = baker.cursor
+    note_lit(slot, first, false, look, math.AABB.from_center_extents(at, math.Vec3 { x: hx, y: hy, z: hz }))
+}
+
+fn box_of(baker: *Baker, at: math.Vec3, hx: f32, hy: f32, hz: f32) {
     normals: [f32, 18] = [
         0.0, 0.0, -1.0,
         1.0, 0.0, 0.0,
@@ -851,11 +1098,10 @@ fn cube_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, at: math.Vec3, wide: f32, t
     for corner in 0..36 {
         base := corner * 5
         face := corner / 6
-        emit5(slot, at.x + faces[base], at.y + faces[base + 1], at.z + faces[base + 2],
-              normals[face * 3], normals[face * 3 + 1], normals[face * 3 + 2],
-              faces[base + 3], faces[base + 4])
+        lay(baker, at.x + faces[base], at.y + faces[base + 1], at.z + faces[base + 2],
+            normals[face * 3], normals[face * 3 + 1], normals[face * 3 + 2],
+            faces[base + 3], faces[base + 4])
     }
-    note_lit(slot, first, false, look, math.AABB.from_center_extents(at, math.Vec3 { x: hx, y: hy, z: hz }))
 }
 
 fn grid_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, span: f32, step: f32, look: Look) {
@@ -891,6 +1137,14 @@ fn sphere_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, at: math.Vec3, radius: f3
         slot = &(*kit).slots[turn]
     }
     first := (slot.cursor / LIT_BYTES) as u32
+    baker := Baker { slot: slot, cursor: slot.cursor }
+    ball_of(&baker, at)
+    slot.cursor = baker.cursor
+    note_lit(slot, first, false, look, math.AABB.from_center_extents(at, math.Vec3.splat(radius)))
+}
+
+fn ball_of(baker: *Baker, at: math.Vec3) {
+    radius := 1.0
     for band in 0..OVER {
         near := (band as f32 / OVER as f32) * math.PI
         far := ((band + 1) as f32 / OVER as f32) * math.PI
@@ -905,15 +1159,14 @@ fn sphere_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, at: math.Vec3, radius: f3
             cn := band_normal(far, right)
             d := ring_point(at, radius, far, left)
             dn := band_normal(far, left)
-            emit5(slot, a.x, a.y, a.z, an.x, an.y, an.z, left / math.TAU, near / math.PI)
-            emit5(slot, b.x, b.y, b.z, bn.x, bn.y, bn.z, right / math.TAU, near / math.PI)
-            emit5(slot, c.x, c.y, c.z, cn.x, cn.y, cn.z, right / math.TAU, far / math.PI)
-            emit5(slot, a.x, a.y, a.z, an.x, an.y, an.z, left / math.TAU, near / math.PI)
-            emit5(slot, c.x, c.y, c.z, cn.x, cn.y, cn.z, right / math.TAU, far / math.PI)
-            emit5(slot, d.x, d.y, d.z, dn.x, dn.y, dn.z, left / math.TAU, far / math.PI)
+            lay(baker, a.x, a.y, a.z, an.x, an.y, an.z, left / math.TAU, near / math.PI)
+            lay(baker, b.x, b.y, b.z, bn.x, bn.y, bn.z, right / math.TAU, near / math.PI)
+            lay(baker, c.x, c.y, c.z, cn.x, cn.y, cn.z, right / math.TAU, far / math.PI)
+            lay(baker, a.x, a.y, a.z, an.x, an.y, an.z, left / math.TAU, near / math.PI)
+            lay(baker, c.x, c.y, c.z, cn.x, cn.y, cn.z, right / math.TAU, far / math.PI)
+            lay(baker, d.x, d.y, d.z, dn.x, dn.y, dn.z, left / math.TAU, far / math.PI)
         }
     }
-    note_lit(slot, first, false, look, math.AABB.from_center_extents(at, math.Vec3.splat(radius)))
 }
 
 fn cylinder_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, at: math.Vec3, radius: f32, tall: f32, look: Look) {
@@ -924,7 +1177,16 @@ fn cylinder_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, at: math.Vec3, radius: 
         slot = &(*kit).slots[turn]
     }
     first := (slot.cursor / LIT_BYTES) as u32
-    half := tall * 0.5
+    baker := Baker { slot: slot, cursor: slot.cursor }
+    post_of(&baker, at)
+    slot.cursor = baker.cursor
+    note_lit(slot, first, false, look,
+        math.AABB.from_center_extents(at, math.Vec3 { x: radius, y: tall * 0.5, z: radius }))
+}
+
+fn post_of(baker: *Baker, at: math.Vec3) {
+    half := 1.0
+    radius := 1.0
     for wedge in 0..AROUND {
         left := (wedge as f32 / AROUND as f32) * math.TAU
         right := ((wedge + 1) as f32 / AROUND as f32) * math.TAU
@@ -932,21 +1194,19 @@ fn cylinder_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, at: math.Vec3, radius: 
         lz := math.sin(left)
         rx := math.cos(right)
         rz := math.sin(right)
-        emit5(slot, at.x + radius * lx, at.y - half, at.z + radius * lz, lx, 0.0, lz, left / math.TAU, 0.0)
-        emit5(slot, at.x + radius * lx, at.y + half, at.z + radius * lz, lx, 0.0, lz, left / math.TAU, 1.0)
-        emit5(slot, at.x + radius * rx, at.y + half, at.z + radius * rz, rx, 0.0, rz, right / math.TAU, 1.0)
-        emit5(slot, at.x + radius * lx, at.y - half, at.z + radius * lz, lx, 0.0, lz, left / math.TAU, 0.0)
-        emit5(slot, at.x + radius * rx, at.y + half, at.z + radius * rz, rx, 0.0, rz, right / math.TAU, 1.0)
-        emit5(slot, at.x + radius * rx, at.y - half, at.z + radius * rz, rx, 0.0, rz, right / math.TAU, 0.0)
-        emit5(slot, at.x, at.y + half, at.z, 0.0, 1.0, 0.0, 0.5, 1.0)
-        emit5(slot, at.x + radius * rx, at.y + half, at.z + radius * rz, 0.0, 1.0, 0.0, rx * 0.5 + 0.5, rz * 0.5 + 0.5)
-        emit5(slot, at.x + radius * lx, at.y + half, at.z + radius * lz, 0.0, 1.0, 0.0, lx * 0.5 + 0.5, lz * 0.5 + 0.5)
-        emit5(slot, at.x, at.y - half, at.z, 0.0, -1.0, 0.0, 0.5, 0.0)
-        emit5(slot, at.x + radius * lx, at.y - half, at.z + radius * lz, 0.0, -1.0, 0.0, lx * 0.5 + 0.5, lz * 0.5 + 0.5)
-        emit5(slot, at.x + radius * rx, at.y - half, at.z + radius * rz, 0.0, -1.0, 0.0, rx * 0.5 + 0.5, rz * 0.5 + 0.5)
+        lay(baker, at.x + radius * lx, at.y + -half, at.z + radius * lz, lx, 0.0, lz, left / math.TAU, 0.0)
+        lay(baker, at.x + radius * lx, at.y + half, at.z + radius * lz, lx, 0.0, lz, left / math.TAU, 1.0)
+        lay(baker, at.x + radius * rx, at.y + half, at.z + radius * rz, rx, 0.0, rz, right / math.TAU, 1.0)
+        lay(baker, at.x + radius * lx, at.y + -half, at.z + radius * lz, lx, 0.0, lz, left / math.TAU, 0.0)
+        lay(baker, at.x + radius * rx, at.y + half, at.z + radius * rz, rx, 0.0, rz, right / math.TAU, 1.0)
+        lay(baker, at.x + radius * rx, at.y + -half, at.z + radius * rz, rx, 0.0, rz, right / math.TAU, 0.0)
+        lay(baker, at.x, at.y + half, at.z, 0.0, 1.0, 0.0, 0.5, 1.0)
+        lay(baker, at.x + radius * rx, at.y + half, at.z + radius * rz, 0.0, 1.0, 0.0, rx * 0.5 + 0.5, rz * 0.5 + 0.5)
+        lay(baker, at.x + radius * lx, at.y + half, at.z + radius * lz, 0.0, 1.0, 0.0, lx * 0.5 + 0.5, lz * 0.5 + 0.5)
+        lay(baker, at.x, at.y - half, at.z, 0.0, -1.0, 0.0, 0.5, 0.0)
+        lay(baker, at.x + radius * lx, at.y + -half, at.z + radius * lz, 0.0, -1.0, 0.0, lx * 0.5 + 0.5, lz * 0.5 + 0.5)
+        lay(baker, at.x + radius * rx, at.y + -half, at.z + radius * rz, 0.0, -1.0, 0.0, rx * 0.5 + 0.5, rz * 0.5 + 0.5)
     }
-    note_lit(slot, first, false, look,
-        math.AABB.from_center_extents(at, math.Vec3 { x: radius, y: half, z: radius }))
 }
 
 private fn shell_normal(axis: math.Vec3, wide: math.Vec3, deep: math.Vec3, tilt: f32, wedge: f32) -> math.Vec3 {
@@ -961,19 +1221,30 @@ fn capsule_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, from: math.Vec3, to: mat
         grow_lit(gfx, kit, turn, need, 1)
         slot = &(*kit).slots[turn]
     }
-    spine := to.sub(from)
-    reach := spine.length()
-    if reach < 0.0001 {
+    if to.sub(from).length() < 0.0001 {
         sphere_lit(gfx, kit, turn, from, radius, look)
         return
     }
     first := (slot.cursor / LIT_BYTES) as u32
-    middle := math.vec3((from.x + to.x) * 0.5, (from.y + to.y) * 0.5, (from.z + to.z) * 0.5)
-    parts := spin_frame(from, to)
+    baker := Baker { slot: slot, cursor: slot.cursor }
+    husk_of(&baker, math.vec3(0.0, (from.y + to.y) * 0.5, 0.0))
+    slot.cursor = baker.cursor
+    box := math.AABB.empty()
+    box.include(from.sub(math.Vec3.splat(radius)))
+    box.include(from.add(math.Vec3.splat(radius)))
+    box.include(to.sub(math.Vec3.splat(radius)))
+    box.include(to.add(math.Vec3.splat(radius)))
+    note_lit(slot, first, false, look, box)
+}
+
+fn husk_of(baker: *Baker, at: math.Vec3) {
+    radius := 1.0
+    middle := math.vec3(0.0, at.y, 0.0)
+    parts := spin_frame(math.Vec3 { x: 0.0, y: -0.5, z: 0.0 }, math.Vec3 { x: 0.0, y: 0.5, z: 0.0 })
     axis := parts.0
     wide := parts.1
     deep := parts.2
-    half := reach * 0.5
+    half := 0.5
     for band in 0..OVER {
         near := (band as f32 / OVER as f32) * math.PI
         far := ((band + 1) as f32 / OVER as f32) * math.PI
@@ -988,20 +1259,14 @@ fn capsule_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, from: math.Vec3, to: mat
             cn := shell_normal(axis, wide, deep, far, right)
             d := shell(middle, axis, wide, deep, half, radius, far, left)
             dn := shell_normal(axis, wide, deep, far, left)
-            emit5(slot, a.x, a.y, a.z, an.x, an.y, an.z, left / math.TAU, near / math.PI)
-            emit5(slot, b.x, b.y, b.z, bn.x, bn.y, bn.z, right / math.TAU, near / math.PI)
-            emit5(slot, c.x, c.y, c.z, cn.x, cn.y, cn.z, right / math.TAU, far / math.PI)
-            emit5(slot, a.x, a.y, a.z, an.x, an.y, an.z, left / math.TAU, near / math.PI)
-            emit5(slot, c.x, c.y, c.z, cn.x, cn.y, cn.z, right / math.TAU, far / math.PI)
-            emit5(slot, d.x, d.y, d.z, dn.x, dn.y, dn.z, left / math.TAU, far / math.PI)
+            lay(baker, a.x, a.y, a.z, an.x, an.y, an.z, left / math.TAU, near / math.PI)
+            lay(baker, b.x, b.y, b.z, bn.x, bn.y, bn.z, right / math.TAU, near / math.PI)
+            lay(baker, c.x, c.y, c.z, cn.x, cn.y, cn.z, right / math.TAU, far / math.PI)
+            lay(baker, a.x, a.y, a.z, an.x, an.y, an.z, left / math.TAU, near / math.PI)
+            lay(baker, c.x, c.y, c.z, cn.x, cn.y, cn.z, right / math.TAU, far / math.PI)
+            lay(baker, d.x, d.y, d.z, dn.x, dn.y, dn.z, left / math.TAU, far / math.PI)
         }
     }
-    box := math.AABB.empty()
-    box.include(from.sub(math.Vec3.splat(radius)))
-    box.include(from.add(math.Vec3.splat(radius)))
-    box.include(to.sub(math.Vec3.splat(radius)))
-    box.include(to.add(math.Vec3.splat(radius)))
-    note_lit(slot, first, false, look, box)
 }
 
 fn cone_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, at: math.Vec3, radius: f32, tall: f32, look: Look) {
@@ -1012,8 +1277,17 @@ fn cone_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, at: math.Vec3, radius: f32,
         slot = &(*kit).slots[turn]
     }
     first := (slot.cursor / LIT_BYTES) as u32
-    half := tall * 0.5
-    slope := math.sqrt(tall * tall + radius * radius)
+    baker := Baker { slot: slot, cursor: slot.cursor }
+    wedge_of(&baker, at)
+    slot.cursor = baker.cursor
+    note_lit(slot, first, false, look,
+        math.AABB.from_center_extents(at, math.Vec3 { x: radius, y: tall * 0.5, z: radius }))
+}
+
+fn wedge_of(baker: *Baker, at: math.Vec3) {
+    half := 1.0
+    radius := 1.0
+    slope := math.sqrt(5.0)
     for wedge in 0..AROUND {
         left := (wedge as f32 / AROUND as f32) * math.TAU
         right := ((wedge + 1) as f32 / AROUND as f32) * math.TAU
@@ -1021,25 +1295,18 @@ fn cone_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, at: math.Vec3, radius: f32,
         lz := math.sin(left)
         rx := math.cos(right)
         rz := math.sin(right)
-        nlx := tall * lx / slope
-        nlz := tall * lz / slope
-        nrx := tall * rx / slope
-        nrz := tall * rz / slope
-        rise := radius / slope
-        emit5(slot, at.x, at.y + half, at.z, nlx, rise, nlz, left / math.TAU, 1.0)
-        emit5(slot, at.x + radius * lx, at.y - half, at.z + radius * lz, nlx, rise, nlz, left / math.TAU, 0.0)
-        emit5(slot, at.x + radius * rx, at.y - half, at.z + radius * rz, nrx, rise, nrz, right / math.TAU, 0.0)
-        emit5(slot, at.x, at.y - half, at.z, 0.0, -1.0, 0.0, 0.5, 0.0)
-        emit5(slot, at.x + radius * lx, at.y - half, at.z + radius * lz, 0.0, -1.0, 0.0, 0.5 + lx * 0.5, 0.5 + lz * 0.5)
-        emit5(slot, at.x + radius * rx, at.y - half, at.z + radius * rz, 0.0, -1.0, 0.0, 0.5 + rx * 0.5, 0.5 + rz * 0.5)
+        nlx := 2.0 * lx / slope
+        nlz := 2.0 * lz / slope
+        nrx := 2.0 * rx / slope
+        nrz := 2.0 * rz / slope
+        rise := 1.0 / slope
+        lay(baker, at.x, at.y + half, at.z, nlx, rise, nlz, left / math.TAU, 1.0)
+        lay(baker, at.x + radius * lx, at.y - half, at.z + radius * lz, nlx, rise, nlz, left / math.TAU, 0.0)
+        lay(baker, at.x + radius * rx, at.y - half, at.z + radius * rz, nrx, rise, nrz, right / math.TAU, 0.0)
+        lay(baker, at.x, at.y - half, at.z, 0.0, -1.0, 0.0, 0.5, 0.0)
+        lay(baker, at.x + radius * lx, at.y - half, at.z + radius * lz, 0.0, -1.0, 0.0, 0.5 + lx * 0.5, 0.5 + lz * 0.5)
+        lay(baker, at.x + radius * rx, at.y - half, at.z + radius * rz, 0.0, -1.0, 0.0, 0.5 + rx * 0.5, 0.5 + rz * 0.5)
     }
-    note_lit(slot, first, false, look,
-        math.AABB.from_center_extents(at, math.Vec3 { x: radius, y: half, z: radius }))
-}
-
-private fn donut_normal(ring: f32, wedge: f32) -> math.Vec3 {
-    girth := math.cos(ring)
-    return math.vec3(girth * math.cos(wedge), math.sin(ring), girth * math.sin(wedge))
 }
 
 fn torus_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, at: math.Vec3, major: f32, minor: f32, look: Look) {
@@ -1050,6 +1317,21 @@ fn torus_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, at: math.Vec3, major: f32,
         slot = &(*kit).slots[turn]
     }
     first := (slot.cursor / LIT_BYTES) as u32
+    baker := Baker { slot: slot, cursor: slot.cursor }
+    donut_of(&baker, at)
+    slot.cursor = baker.cursor
+    note_lit(slot, first, false, look,
+        math.AABB.from_center_extents(at, math.Vec3 { x: major + minor, y: minor, z: major + minor }))
+}
+
+private fn donut_normal(ring: f32, wedge: f32) -> math.Vec3 {
+    girth := math.cos(ring)
+    return math.vec3(girth * math.cos(wedge), math.sin(ring), girth * math.sin(wedge))
+}
+
+fn donut_of(baker: *Baker, at: math.Vec3) {
+    major := 0.8333333
+    minor := 0.1666667
     for band in 0..OVER {
         near := (band as f32 / OVER as f32) * math.TAU
         far := ((band + 1) as f32 / OVER as f32) * math.TAU
@@ -1064,28 +1346,47 @@ fn torus_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, at: math.Vec3, major: f32,
             cn := donut_normal(far, right)
             d := donut(at, major, minor, far, left)
             dn := donut_normal(far, left)
-            emit5(slot, a.x, a.y, a.z, an.x, an.y, an.z, near / math.TAU, left / math.TAU)
-            emit5(slot, b.x, b.y, b.z, bn.x, bn.y, bn.z, far / math.TAU, left / math.TAU)
-            emit5(slot, c.x, c.y, c.z, cn.x, cn.y, cn.z, far / math.TAU, right / math.TAU)
-            emit5(slot, a.x, a.y, a.z, an.x, an.y, an.z, near / math.TAU, left / math.TAU)
-            emit5(slot, c.x, c.y, c.z, cn.x, cn.y, cn.z, far / math.TAU, right / math.TAU)
-            emit5(slot, d.x, d.y, d.z, dn.x, dn.y, dn.z, near / math.TAU, right / math.TAU)
+            lay(baker, a.x, a.y, a.z, an.x, an.y, an.z, near / math.TAU, left / math.TAU)
+            lay(baker, b.x, b.y, b.z, bn.x, bn.y, bn.z, far / math.TAU, left / math.TAU)
+            lay(baker, c.x, c.y, c.z, cn.x, cn.y, cn.z, far / math.TAU, right / math.TAU)
+            lay(baker, a.x, a.y, a.z, an.x, an.y, an.z, near / math.TAU, left / math.TAU)
+            lay(baker, c.x, c.y, c.z, cn.x, cn.y, cn.z, far / math.TAU, right / math.TAU)
+            lay(baker, d.x, d.y, d.z, dn.x, dn.y, dn.z, near / math.TAU, right / math.TAU)
         }
     }
-    note_lit(slot, first, false, look,
-        math.AABB.from_center_extents(at, math.Vec3 { x: major + minor, y: minor, z: major + minor }))
 }
 
 fn upload_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr) {
+    upload_lit_seen(gfx, kit, turn, worker, 0 as *math.Frustum)
+}
+
+fn upload_lit_seen(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, sight: *math.Frustum) {
+    flush_troupes(gfx, kit, turn)
     slot := &(*kit).slots[turn]
     fns := &gfx.device.fns
     if slot.cursor == 0 && slot.drawn == 0 {
         return
     }
+    staged := slot.cursor > 0
     if slot.cursor > 0 {
         tally.staged(slot.cursor as u64)
         copy := raw.vk.VkBufferCopy { srcOffset: 0, dstOffset: 0, size: slot.cursor as c_ulong }
         fns.cmd_copy_buffer(worker, slot.staging.handle, slot.vertex.handle, 1, &copy as rawptr)
+    }
+    // The units at the tail are baked in place and copied once, the frame
+    // they are first asked for; the arena's own bytes are copied separately.
+    if slot.relay {
+        tally.staged((UNIT_TOTAL as u64) * LIT_BYTES)
+        tail := slot.capacity - (UNIT_TOTAL as u64) * LIT_BYTES
+        units := raw.vk.VkBufferCopy {
+            srcOffset: tail as c_ulong, dstOffset: tail as c_ulong,
+            size: ((UNIT_TOTAL as u64) * LIT_BYTES) as c_ulong,
+        }
+        fns.cmd_copy_buffer(worker, slot.staging.handle, slot.vertex.handle, 1, &units as rawptr)
+        slot.relay = false
+        staged = true
+    }
+    if staged {
         to_vertex := raw.vk.VkMemoryBarrier2 {
             sType: raw.vk.VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
             srcStageMask: raw.vk.VK_PIPELINE_STAGE_2_TRANSFER_BIT,
@@ -1110,38 +1411,45 @@ fn upload_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr) {
     // words land in the scene's bone buffer before the frame's first draw
     // reads them. Copies cannot be recorded inside the render pass, so they
     // are recorded here, where the vertices' copy already is.
-    widest: u64 = 0
-    for lean in 0..slot.drawn {
-        span := slot.records[lean].field.len()
-        if span > widest {
-            widest = span
-        }
-    }
-    table := makes(f32, widest * 16)
     for at in 0..slot.drawn {
         row := &slot.records[at]
         if row.bone >= 0 && !row.lines {
             scene.paint_bones(gfx, (*kit).rig, worker, turn as i64, row.bone as usize, row.bones)
         }
+        if row.unit >= 0 {
+            cull_instances(row, slot, sight)
+        }
         if row.field.len() > 0 {
-            for pose in 0..row.field.len() {
-                seat := &row.field[pose]
-                for word in 0..16 {
-                    table[pose * 16 + word] = seat.m[word]
-                }
-            }
             base := scene.fields_room((*kit).rig, row.field.len() * 16)
             if base < 0 {
                 row.field_base = -1
             } else {
-                span := row.field.len() * 64
-                tally.staged(span as u64)
-                scene.paint_fields(gfx, (*kit).rig, worker, turn as i64, base as usize, table[0..(row.field.len() * 16)])
+                tally.staged((row.field.len() * 64) as u64)
+                seat := &row.field[0]
+                scene.paint_fields_at(gfx, (*kit).rig, worker, turn as i64, base as usize, seat as *f32, row.field.len() * 16)
                 row.field_base = base
             }
         }
     }
-    free(table)
+}
+
+// A troupe's instances are culled one by one — the unit's box through the
+// instance's matrix, which is the shape as drawn — and the survivors are
+// packed down to the head of the pose table, where the draw reads them.
+fn cull_instances(row: *Draw5, slot: *Slot5, sight: *math.Frustum) {
+    live := 0
+    for at in 0..(*row).field.len() {
+        seat := &(*row).field[at]
+        if sight == 0 as *math.Frustum || (*sight).has_aabb(posed(UNIT_HOME, seat)) {
+            slot.poses[live] = (*row).field[at]
+            live = live + 1
+        }
+    }
+    if live == 0 {
+        (*row).field = slot.blanks
+        return
+    }
+    (*row).field = slot.poses[0..live]
 }
 
 fn posed(box: math.AABB, m: *math.Mat4) -> math.AABB {
@@ -1265,6 +1573,8 @@ fn paint_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, view_proj:
         fns.cmd_draw(worker, record.count, 1, record.first, 0)
     }
     flush_run(gfx, worker, &open, &push[0], LIT_PUSH)
+    slot.packed = slot.drawn
+    slot.drawn = 0
     free(push)
 }
 
@@ -1326,24 +1636,46 @@ private fn looks_like(a: *Look, b: *Look) -> bool {
 fn cast_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, light_view_proj: math.Mat4) {
     fns := &gfx.device.fns
     slot := &(*kit).slots[turn]
-    if slot.cursor == 0 {
+    if slot.cursor == 0 && slot.drawn == 0 {
         return
     }
     offsets: [c_ulong, 1] = [0]
     handles: [rawptr, 1] = [slot.vertex.handle]
     fns.cmd_bind_vertex_buffers(worker, 0, 1, &handles[0] as rawptr, Some(&offsets[0] as rawptr))
-    push := makes(f32, 16)
+    push := makes(f32, 32)
     for word in 0..16 {
         push[word] = light_view_proj.m[word]
+    }
+    for word in 16..32 {
+        push[word] = 0.0
     }
     bound: rawptr = 0 as rawptr
     open_run := Cast_Run { first: 0, count: 0, rite: &(*kit).shade, laid: false, arena_end: 0 }
     for at in 0..slot.drawn {
         record := slot.records[at]
+        if record.lines {
+            continue
+        }
         if Some(_) := record.held {
             continue
         }
         if record.field.len() > 0 {
+            if record.field_base < 0 {
+                continue
+            }
+            flush_cast(gfx, worker, &open_run, &push[0])
+            if bound != (*kit).shadow_field.pipeline {
+                tally.batch()
+                fns.cmd_bind_pipeline(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS, (*kit).shadow_field.pipeline)
+                scene.bind_scene(gfx, (*kit).rig, worker, (*kit).shadow_field.layout)
+                bound = (*kit).shadow_field.pipeline
+            }
+            push[29] = (record.field_base / 16) as f32
+            fns.cmd_push_constants(worker, (*kit).shadow_field.layout, raw.vk.VK_SHADER_STAGE_ALL, 0, LIT_PUSH, &push[0] as rawptr)
+            tally.drew()
+            tally.scene_drew()
+            tally.instanced(record.field.len() as u64)
+            fns.cmd_draw(worker, record.count, record.field.len() as u32, record.first, 0)
             continue
         }
         rite := &(*kit).shade

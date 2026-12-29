@@ -274,6 +274,15 @@ private fn spill(staging: *Staging, words: []f32) -> (u64, u64) {
     return (at, (words.len() * 4) as u64)
 }
 
+private fn spill_words(staging: *Staging, words: *f32, span: usize) -> (u64, u64) {
+    at := (*staging).cursor
+    for word in 0..span {
+        poke((*staging).mapped, (at / 4) as usize + word, *words.offset(word as i64))
+    }
+    (*staging).cursor = at + (span * 4) as u64
+    return (at, (span * 4) as u64)
+}
+
 fn open_lane(scene: *Scene, lane: i64) {
     (*scene).stagings[lane].cursor = 0
     (*scene).fields_used = 0
@@ -776,9 +785,13 @@ fn fields_room(scene: *Scene, words: usize) -> i64 {
 }
 
 fn paint_fields(gfx: *core.Gfx, scene: *Scene, worker: rawptr, lane: i64, at: usize, words: []f32) {
+    paint_fields_at(gfx, scene, worker, lane, at, &words[0], words.len())
+}
+
+fn paint_fields_at(gfx: *core.Gfx, scene: *Scene, worker: rawptr, lane: i64, at: usize, words: *f32, span: usize) {
     fns := &gfx.device.fns
     staging := &(*scene).stagings[lane]
-    pair := spill(staging, words)
+    pair := spill_words(staging, words, span)
     copy := raw.vk.VkBufferCopy {
         srcOffset: pair.0 as c_ulong,
         dstOffset: (at * 4) as c_ulong,

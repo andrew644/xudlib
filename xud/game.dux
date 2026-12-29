@@ -423,7 +423,7 @@ impl Game {
     marks[1] = scene.write_rig(rig, turn as i64, light.packed())
     marks[2] = scene.write_bounds(rig, turn as i64, boxes)
     scene.land(engine, rig, worker, turn as i64, marks)
-    kit.upload_lit(engine, spun, turn, worker)
+    kit.upload_lit_seen(engine, spun, turn, worker, &lens.frustum)
 
     for sheet_at in 0..(scene.SHEETS as usize) {
         scene.begin_shadow(engine, rig, worker, sheet_at)
@@ -458,7 +458,6 @@ impl Game {
     text.draw(plain, 8.0, 88.0, bytes, math.SILVER)
     text.draw(plain, 8.0, 108.0, said, math.SILVER)
     text.draw(plain, 8.0, 128.0, api, math.SILVER)
-    free(name)
     free(line)
     free(size)
     free(drawn)
@@ -467,6 +466,7 @@ impl Game {
     free(said)
     free(api)
     free(name)
+
     text.upload(worker)
     scene.begin_overlay(engine, rig, worker, (*home).image, (*home).view)
     text.paint(worker)

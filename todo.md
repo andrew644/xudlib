@@ -6,12 +6,11 @@ every `⚑` out of the design, the collision maths, the solid shelf, instanced d
 
 - §14's budgets, on this box's own GPU (`ADMIN.md`: the Iris Xe is reachable and is what the gate
   selects; the numbers below are its own measurements, not llvmpipe's).
-- Draw calls: 4 012 per frame for the 2 000-cube scene against a limit of 8. `shapes.cube` pushes
-  one unlit batch per call; the cube shelf needs §10.3's instanced path with the tone as a
-  per-instance attribute, the way `models_instanced_field` already does for nodes.
-- Door-1 CPU per frame: 43 ms measured as wall time around `begin_frame`/`end_frame`, which
-  includes the present's wait for the GPU. The budget is the CPU's own share — measure the CPU's
-  share, then the 1.5 ms verdict means what §14 says it means.
+- Draw calls: 15 per frame for the 2 000-cube scene against a limit of 8. §10.3's instanced path
+  is in — shapes of a kind and a material gather into a troupe and draw once, main pass and shadow
+  sheets alike — and the shelf's arena bakes its six units once at the vertex buffer's tail.
+  4 012 became 15; the rest are the frame's own passes: the shadow sheets, the cull, the post
+  chain, the overlay, and one instanced troupe draw to call its own.
 - Binary: 3.61 MB debug, 2.16 MB stripped, limit 1.5 MB. 1.69 MB of `.text` survives `strip`; the
   SPIR-V tables and miniaudio's whole codec family (FLAC alone is ~60 KB in one function) ride
   along. Needs section GC at link, and the codecs pruned to what `xud/audio` decodes.
