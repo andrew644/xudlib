@@ -369,9 +369,11 @@ private fn birth(mind: *Builder, wish: *Recipe, key: u64) -> Result<Rite, error.
     gates := makes(raw.vk.VkPipelineColorBlendAttachmentState, 1)
     source: c_uint = raw.vk.VK_BLEND_FACTOR_ONE
     target: c_uint = raw.vk.VK_BLEND_FACTOR_ZERO
+    open_gate: c_uint = 0
     if (*wish).blend {
         source = raw.vk.VK_BLEND_FACTOR_SRC_ALPHA
         target = raw.vk.VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA
+        open_gate = 1
     }
     gates[0] = raw.vk.VkPipelineColorBlendAttachmentState {
         srcColorBlendFactor: source,
@@ -379,7 +381,7 @@ private fn birth(mind: *Builder, wish: *Recipe, key: u64) -> Result<Rite, error.
         srcAlphaBlendFactor: source,
         dstAlphaBlendFactor: target,
         colorWriteMask: 0xF,
-        blendEnable: 0,
+        blendEnable: open_gate,
         colorBlendOp: 0,
         alphaBlendOp: 0,
     }
