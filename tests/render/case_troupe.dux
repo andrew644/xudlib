@@ -1,9 +1,9 @@
 package case_troupe
 // The troupe path through one frame: ground, a row of blocks, two balls,
-// and a slab, all baked units drawn from instance tables. The pixels must
-// land where the poses say, the slab's face normals must survive a
-// non-uniform scale, and seven shapes must draw as troupes, not as seven
-// calls.
+// a slab and a donut, all baked units and baked bands drawn from one
+// arena. The pixels must land where the poses say, the slab's face normals
+// must survive a non-uniform scale, seven shapes must draw as troupes, not
+// as seven calls, and the donut's bake must not trample the unit meshes.
 import xud.gfx.core
 import xud.gfx.shapes.kit
 import xud.gfx.tally
@@ -94,6 +94,7 @@ fn shot_of(slot: *core.Gfx, stage: *scene.Scene, spun: *kit.Kit5, mind: *pipelin
     kit.shape_lit(slot, spun, 0, kit.KIND_SPHERE, math.vec3(-1.5, 0.9, 2.5), math.vec3(0.9, 0.9, 0.9), brick_look)
     kit.shape_lit(slot, spun, 0, kit.KIND_SPHERE, math.vec3(1.5, 0.9, 2.5), math.vec3(0.9, 0.9, 0.9), brick_look)
     kit.shape_lit(slot, spun, 0, kit.KIND_CUBE, math.vec3(0.0, 0.25, -6.0), math.vec3(5.0, 0.25, 3.0), slab_look)
+    kit.torus_lit(slot, spun, 0, math.vec3(0.0, 1.2, 4.5), 1.0, 0.3, brick_look)
     light.reset()
     light.ambient(math.Color { r: 0.1, g: 0.12, b: 0.15, a: 1.0 }, 0.5)
     light.directional(math.Color { r: 1.0, g: 0.95, b: 0.9, a: 1.0 }, 3.0, math.vec3(-0.35, -1.0, -0.2))
@@ -233,6 +234,10 @@ fn main() {
         assert(col > 4 && col < SIDE - 4 && row > 4 && row < SIDE - 4)
         assert(red_on_blue(&pixels, col, row, SIDE) > 30)
     }
+    ring_col := screen_col(&view_proj, math.vec3(1.0, 1.2, 4.5), SIDE)
+    ring_row := screen_row(&view_proj, math.vec3(1.0, 1.2, 4.5), SIDE)
+    assert(ring_col > 4 && ring_col < SIDE - 4 && ring_row > 4 && ring_row < SIDE - 4)
+    assert(red_on_blue(&pixels, ring_col, ring_row, SIDE) > 30)
     ground_col := screen_col(&view_proj, math.vec3(-6.5, 0.0, -4.0), SIDE)
     ground_row := screen_row(&view_proj, math.vec3(-6.5, 0.0, -4.0), SIDE)
     assert(ground_col > 4 && ground_col < SIDE - 4 && ground_row > 4 && ground_row < SIDE - 4)
@@ -252,7 +257,7 @@ fn main() {
     println($"case_troupe: draws={(*told).draws} instances={(*told).shapes} saved={(*told).saved}")
     assert((*told).shapes >= 7)
     assert((*told).saved >= 3)
-    assert((*told).draws <= 14)
+    assert((*told).draws <= 17)
 
     free(pixels)
     free(told)

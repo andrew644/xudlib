@@ -595,6 +595,10 @@ const KIND_TORUS: usize = 5
 const KINDS: usize = 6
 const UNIT_VERTS: [usize, 6] = [36, BAND_VERTS, AROUND * 8, AROUND * 4, BAND_VERTS, BAND_VERTS]
 const UNIT_TOTAL: usize = 36 + BAND_VERTS * 3 + AROUND * 12
+
+private fn unit_arena() -> u64 {
+    return (UNIT_TOTAL as u64) * LIT_BYTES
+}
 const TROOPES: usize = 16
 const UNIT_HOME: math.AABB = math.AABB {
     min: math.Vec3 { x: -1.0, y: -1.0, z: -1.0 },
@@ -674,8 +678,8 @@ fn bake_unit(gfx: *core.Gfx, kit: *Kit5, turn: usize, kind: usize) {
     if slot.baked[kind] > 0 {
         return
     }
-    if slot.capacity < slot.cursor + (UNIT_TOTAL as u64) * LIT_BYTES {
-        grow_lit(gfx, kit, turn, (UNIT_TOTAL as u64) * LIT_BYTES, 0)
+    if slot.capacity < slot.cursor + unit_arena() {
+        grow_lit(gfx, kit, turn, 0, 0)
         slot = &(*kit).slots[turn]
         if slot.baked[kind] > 0 {
             return
@@ -936,14 +940,24 @@ fn open_frame_lit(kit: *Kit5, turn: usize) {
     slot.pmade = 0
 }
 
+private fn held_units(slot: *Slot5) -> u64 {
+    for kind in 0..KINDS {
+        if (*slot).baked[kind] > 0 {
+            return unit_arena()
+        }
+    }
+    return 0
+}
+
 fn room_for5(slot: *Slot5, bytes: u64, records: usize) -> bool {
-    return (*slot).cursor + bytes <= (*slot).capacity && (*slot).drawn + records <= (*slot).room
+    return (*slot).cursor + bytes + held_units(slot) <= (*slot).capacity &&
+        (*slot).drawn + records <= (*slot).room
 }
 
 fn grow_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, bytes: u64, records: usize) {
     slot := &(*kit).slots[turn]
     want := (*slot).capacity
-    for want < (*slot).cursor + bytes {
+    for want < (*slot).cursor + bytes + unit_arena() {
         want = want * 2
     }
     room := (*slot).room
