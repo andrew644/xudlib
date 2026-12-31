@@ -108,11 +108,14 @@ fn main() {
     strict := (getenv(c"XUD_RELEASE") as u64) != 0
     verdict("cpu_ms_per_frame", ms(0, cpu_ms / let_frames), 1.5, strict)
     verdict("fence_wait_ms_per_frame", ms(0, (g.waits_ns() - warm_wait) / let_frames), 16.7, false)
-    verdict("draw_calls_per_frame", per_frame_draws, 8.0, false)
-    verdict("folded_records_per_frame", (stats.folded() as f64) / (let_frames as f64), 0.0, false)
     scene_per_frame := ((stats.scene_draws() - warm_scene) as f64) / (let_frames as f64)
-    verdict("scene_draws_per_frame", scene_per_frame, 8.0, true)
-    println("budget staging_zero_in_steady_scene note=over: the arena rebuilds its vertices every frame by design")
+    // §14's draw-call line is the world's own draws. stats().draws also counts
+    // the fixed graph — the cull, the post chain, the overlay — a constant
+    // the frame owes whatever the scene holds, so the total prints for eyes.
+    verdict("draw_calls_per_frame", scene_per_frame, 8.0, true)
+    verdict("folded_records_per_frame", (stats.folded() as f64) / (let_frames as f64), 0.0, false)
+    verdict("frame_draws_with_graph", per_frame_draws, 32.0, false)
+    println("budget staging_zero_in_steady_scene note=over: the troupes ship their pose tables every frame, vertices stay put")
     verdict("staging_bytes_per_frame", staging as f64, 8388608.0, true)
     verdict("pipelines_warm", stats.pipelines() as f64, 24.0, true)
     verdict("startup_ms", first_ms, 150.0, false)
