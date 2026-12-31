@@ -169,6 +169,13 @@ fn main() {
     assert(capitals > 25)
     assert(between < 3)
     assert(hello > 25)
+    // A glyph quad that forgets to blend fills its whole rectangle, so the band
+    // floods with light. Real letters carry ink on a dark field: this scene lands
+    // near 224 and 330, a solid-box render jumps to about 700 and 650. These
+    // bounds sit between the two, so a solid-box regression trips them while the
+    // correct frame passes easily.
+    assert(capitals < 460)
+    assert(hello < 490)
     free(pixels)
 
     deeper := match faces.load(sheet, "out/kern.ttf", 24.0) {
