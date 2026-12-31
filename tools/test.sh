@@ -74,6 +74,9 @@ duxc run tests/render/case_shapes.dux
 step "the shadow case"
 duxc run tests/render/case_shadow.dux
 
+step "the troupe case"
+duxc run tests/render/case_troupe.dux
+
 step "the asset fixtures"
 duxc run tools/mint.dux
 

@@ -546,6 +546,7 @@ struct Slot5 {
     mapped: rawptr,
     vertex: alloc.Buffer,
     capacity: u64,
+    rows: u64,
     cursor: u64,
     records: []Draw5,
     room: usize,
@@ -658,8 +659,8 @@ fn bake_shape(baker: *Baker, kind: usize) {
 
 // Where one kind's unit lives at the tail of the arena: the units sit in
 // kind order, packed back to back against the buffer's end.
-private fn unit_tail(capacity: u64, kind: usize) -> u64 {
-    tail: u64 = capacity - (UNIT_TOTAL as u64) * LIT_BYTES
+private fn unit_tail(rows: u64, kind: usize) -> u64 {
+    tail: u64 = (rows - (UNIT_TOTAL as u64)) * LIT_BYTES
     for one in 0..KINDS {
         if one < kind {
             tail = tail + (UNIT_VERTS[one] as u64) * LIT_BYTES
@@ -680,7 +681,7 @@ fn bake_unit(gfx: *core.Gfx, kit: *Kit5, turn: usize, kind: usize) {
             return
         }
     }
-    tail := unit_tail(slot.capacity, kind)
+    tail := unit_tail(slot.rows, kind)
     baker := Baker { slot: slot, cursor: tail }
     bake_shape(&baker, kind)
     slot.unit_first[kind] = (tail / LIT_BYTES) as u32
@@ -794,6 +795,12 @@ fn toned(rig: *scene.Scene, tone: *material.Material) -> Look {
     return made
 }
 
+// The arena's whole vertices: a capacity is a power of two, and a vertex is
+// not, so the shelf parks the units at the last whole vertex line that fits.
+private fn lit_rows(capacity: u64) -> u64 {
+    return capacity / LIT_BYTES
+}
+
 private fn open_slot5(born: *device.Device, capacity: u64, room: usize) -> Result<Slot5, error.Error> {
     staging := alloc.create_buffer(born, capacity, raw.vk.VK_BUFFER_USAGE_TRANSFER_SRC_BIT as c_uint, HOST_CACHED)?
     mapped: rawptr = 0 as rawptr
@@ -806,7 +813,7 @@ private fn open_slot5(born: *device.Device, capacity: u64, room: usize) -> Resul
         capacity: capacity, cursor: 0,
         records: records, room: room, drawn: 0, blank: makes(f32, 0),
         blanks: makes(math.Mat4, 0),
-        unit_first: [0 # 6], baked: [0 # 6], packed: 0,
+        unit_first: [0 # 6], baked: [0 # 6], packed: 0, rows: lit_rows(capacity),
         groups: [Troupe { kind: 0, look: Look { words: [0.0 # 12], glow: 0.0, bare: false, map: 0 }, base: 0, made: 0, drawn: false } # 16],
         ropes: 0, poses: makes(math.Mat4, 16), proom: 16, pmade: 0, relay: false,
     })
@@ -973,9 +980,10 @@ fn grow_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, bytes: u64, records: usize)
         moved.drawn = old.drawn
         // The units live at the tail, and the tail moves with the buffer:
         // a grown slot lays them again in the fresh arena's order.
+        moved.rows = lit_rows(moved.capacity)
         for kind in 0..KINDS {
             if old.baked[kind] > 0 {
-                home := unit_tail(moved.capacity, kind as usize)
+                home := unit_tail(moved.rows, kind as usize)
                 baker := Baker { slot: &moved, cursor: home }
                 bake_shape(&baker, kind as usize)
                 moved.unit_first[kind] = (home / LIT_BYTES) as u32
@@ -1377,7 +1385,7 @@ fn upload_lit_seen(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, sigh
     // they are first asked for; the arena's own bytes are copied separately.
     if slot.relay {
         tally.staged((UNIT_TOTAL as u64) * LIT_BYTES)
-        tail := slot.capacity - (UNIT_TOTAL as u64) * LIT_BYTES
+        tail := (slot.rows - (UNIT_TOTAL as u64)) * LIT_BYTES
         units := raw.vk.VkBufferCopy {
             srcOffset: tail as c_ulong, dstOffset: tail as c_ulong,
             size: ((UNIT_TOTAL as u64) * LIT_BYTES) as c_ulong,
@@ -1518,7 +1526,7 @@ fn paint_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, view_proj:
             tally.folded_away(1)
             continue
         }
-        flush_run(gfx, worker, &open, &push[0], LIT_PUSH)
+        flush_run(gfx, (*kit).rig, worker, &open, &push[0], LIT_PUSH, &bound)
         if seen != sheet {
             handles[0] = sheet
             fns.cmd_bind_vertex_buffers(worker, 0, 1, &handles[0] as rawptr, Some(&offsets[0] as rawptr))
@@ -1572,7 +1580,7 @@ fn paint_lit(gfx: *core.Gfx, kit: *Kit5, turn: usize, worker: rawptr, view_proj:
         tally.scene_drew()
         fns.cmd_draw(worker, record.count, 1, record.first, 0)
     }
-    flush_run(gfx, worker, &open, &push[0], LIT_PUSH)
+    flush_run(gfx, (*kit).rig, worker, &open, &push[0], LIT_PUSH, &bound)
     slot.packed = slot.drawn
     slot.drawn = 0
     free(push)
@@ -1598,9 +1606,17 @@ private fn same_run(run: *Run, record: *Draw5, rite: *pipeline.Rite, sheet: rawp
         looks_like(&(*run).look, &(*record).look)
 }
 
-private fn flush_run(gfx: *core.Gfx, worker: rawptr, run: *Run, push: *f32, span: u32) {
+private fn flush_run(gfx: *core.Gfx, rig: *scene.Scene, worker: rawptr, run: *Run, push: *f32,
+    span: u32, bound: *rawptr) {
     if !(*run).laid {
         return
+    }
+    if *bound != (*run).rite.pipeline {
+        tally.batch()
+        gfx.device.fns.cmd_bind_pipeline(worker, raw.vk.VK_PIPELINE_BIND_POINT_GRAPHICS,
+            (*run).rite.pipeline)
+        scene.bind_scene(gfx, rig, worker, (*run).rite.layout)
+        *bound = (*run).rite.pipeline
     }
     for word in 0..12 {
         push[16 + word] = (*run).look.words[word]
